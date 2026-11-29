@@ -115,13 +115,22 @@ export class StreamHub {
     }
     const url = this.url()
     if (this.source && this.openedWith === url) return
+    // A reopen for a new topic set is not an outage, so the state is left as
+    // it was: a stream that was up stays up until its replacement fails.
+    // Reporting it down here flashed the "not updating" banner on every page
+    // change, for the few milliseconds the new connection took to open.
     this.source?.close()
-    this.setUp(false)
     const source = this.open(url)
     this.source = source
     this.openedWith = url
-    source.onopen = () => this.setUp(true)
-    source.onerror = () => this.setUp(false)
+    // A replaced source is closed, but a callback already queued for it must
+    // not speak for the one that replaced it.
+    source.onopen = () => {
+      if (this.source === source) this.setUp(true)
+    }
+    source.onerror = () => {
+      if (this.source === source) this.setUp(false)
+    }
     // Every topic of the connection gets its own named listener; a topic
     // subscribed later reopens the connection through `scheduleReopen`, so
     // the set here is complete for as long as this source lives.

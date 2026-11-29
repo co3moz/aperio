@@ -103,6 +103,31 @@ describe('StreamHub', () => {
     expect(h.isUp()).toBe(true)
   })
 
+  it('stays up across a reopen for a new topic set', () => {
+    // A page change subscribes new topics; the reopen it causes is not an
+    // outage, and reporting it as one flashed the stale-data banner.
+    const h = hub()
+    const states: boolean[] = []
+    h.onStatus((up) => states.push(up))
+    h.subscribe('stats', () => {})
+    vi.advanceTimersByTime(50)
+    const first = FakeSource.opened[0]
+    first.open()
+    h.subscribe('tokens', () => {})
+    vi.advanceTimersByTime(50)
+    const second = FakeSource.opened[1]
+    expect(first.closed).toBe(true)
+    expect(h.isUp()).toBe(true)
+    // A late error from the replaced source does not speak for the new one.
+    first.fail()
+    expect(h.isUp()).toBe(true)
+    second.open()
+    expect(states).toEqual([false, true])
+    // The replacement failing is an outage, and is reported as one.
+    second.fail()
+    expect(states).toEqual([false, true, false])
+  })
+
   it('drops a malformed frame and delivers the next one', () => {
     const h = hub()
     const seen: unknown[] = []
