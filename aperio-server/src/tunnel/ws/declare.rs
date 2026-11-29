@@ -735,13 +735,16 @@ impl ConnCtx {
         );
       }
     }
-    // The service nothing gates. Said once per connection, and only
-    // while the server is still open by default, because that is the
-    // configuration where an ungated service is reachable by anyone and
-    // nothing in the file says so: it is open because nothing closed it.
-    // Under `access: deny` this is not a warning but the stated policy, and
-    // the route is simply refused (planned_features #108).
+    // The service nothing gates, said once per connection. Under `access:
+    // deny` it is refused, and the client is told which line opens it; under
+    // an open default it is reachable by anyone, and the log says so.
+    //
+    // Only a service with a web target is told. The gate stands in front of
+    // HTTP routes, so a carrier of tunnels or messages has nothing a visitor
+    // reaches, and telling it to write `access: public` would ask for a line
+    // that opens nothing and that its author should not write.
     if !handle.service_at(service_index).ungated_warned
+      && handle.service_at(service_index).serves_http
       && !declares_access
       && !state.config().visitor_auth.gates()
     {
