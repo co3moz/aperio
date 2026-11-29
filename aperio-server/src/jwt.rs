@@ -94,8 +94,10 @@ pub(crate) async fn verify(
 ) -> Option<VerifiedToken> {
   let header = jsonwebtoken::decode_header(token).ok()?;
   let (key, algorithm) = match (&cfg.hmac_secret, &cfg.jwks_url) {
+    // A secret the library refuses as a key verifies nothing, so the token
+    // is refused rather than checked against a key that is not there.
     (Some(secret), _) => (
-      DecodingKey::from_secret(secret.as_bytes()),
+      DecodingKey::from_secret(secret.as_bytes()).ok()?,
       Algorithm::HS256,
     ),
     (None, Some(url)) => {

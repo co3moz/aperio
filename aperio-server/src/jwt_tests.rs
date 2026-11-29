@@ -16,7 +16,7 @@ fn token(claims: serde_json::Value) -> String {
   jsonwebtoken::encode(
     &jsonwebtoken::Header::new(Algorithm::HS256),
     &claims,
-    &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes()),
+    &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes()).unwrap(),
   )
   .expect("a signed token")
 }
@@ -69,7 +69,7 @@ async fn a_token_signed_by_somebody_else_is_refused() {
   let forged = jsonwebtoken::encode(
     &jsonwebtoken::Header::new(Algorithm::HS256),
     &serde_json::json!({"sub": "u-1", "exp": at(600)}),
-    &jsonwebtoken::EncodingKey::from_secret(b"a-different-secret-entirely-here"),
+    &jsonwebtoken::EncodingKey::from_secret(b"a-different-secret-entirely-here").unwrap(),
   )
   .unwrap();
   assert!(verify(&state, &hmac_config(), &forged).await.is_none());

@@ -226,7 +226,16 @@ async fn a_service_refused_by_the_closed_default_is_told_why() {
   let mut ws = connect(&url, "test").await;
   wait_client_id(&state).await;
 
-  send(&mut ws, &base_ping()).await;
+  // A web service with a hostname of its own and no `access:`.
+  let mut ping = base_ping();
+  if let TunnelMessage::Ping {
+    ref mut services, ..
+  } = ping
+  {
+    services[0].hostname_bind = Some("app.example.com".into());
+    services[0].http = true;
+  }
+  send(&mut ws, &ping).await;
   let notices = notices_until_pong(&mut ws).await;
   assert_eq!(notices.len(), 1, "{notices:?}");
   assert_eq!(notices[0].0, None, "an unnamed service is not named");
@@ -236,6 +245,26 @@ async fn a_service_refused_by_the_closed_default_is_told_why() {
     notices[0].1
   );
   assert!(notices[0].1.contains("access: public"), "{}", notices[0].1);
+}
+
+#[tokio::test]
+async fn a_tunnel_carrier_under_the_closed_default_is_not_told_to_open() {
+  // A client that only declares tunnels has no web target, so the gate has
+  // nothing of it to refuse, and `access: public` would open nothing.
+  let mut cfg = test_config();
+  cfg.default_access = crate::settings::DefaultAccess::Deny;
+  let state = Arc::new(test_state_with(cfg));
+  let url = start_server(state.clone()).await;
+  let mut ws = connect(&url, "test").await;
+  wait_client_id(&state).await;
+
+  // `base_ping` is such a client: no web target, no `access:`.
+  send(&mut ws, &base_ping()).await;
+  let notices = notices_until_pong(&mut ws).await;
+  assert!(
+    !said(&notices).contains("visitors are refused"),
+    "{notices:?}"
+  );
 }
 
 // --- Token pinning ----------------------------------------------------------
