@@ -58,7 +58,7 @@ chrono = "0.4"
 # fixed offset cannot do.
 chrono-tz = "0.10"
 # Single-file persistent store (tokens/webhooks/stats/users) at <data_dir>/aperio.db.
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 # Password hashing for dashboard users.
 argon2 = "0.5"
 # OpenAPI spec generation for the admin API (/aperio/api/openapi.json).
@@ -149,7 +149,7 @@ socket2 = "0.6.4"
 # for `aws-lc-rs` or the RustCrypto stack; either would be a third crypto
 # implementation here, and aws-lc-rs would be new build surface on musl and
 # Windows, the two targets #2 records as the openssl pain.
-jsonwebtoken = { version = "10.3", default-features = false, features = ["rust_crypto", "use_pem"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
 
 [features]
 # Used by the release workflow: build OpenSSL from source for the target

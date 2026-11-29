@@ -749,7 +749,7 @@ async fn a_jwt_gate_admits_the_token_a_visitor_already_holds() {
       "sub": "u-1", "email": "alice@example.com",
       "iss": "https://accounts.example.com", "exp": exp
     }),
-    &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+    &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()).unwrap(),
   )
   .unwrap();
 
@@ -775,7 +775,7 @@ async fn a_jwt_gate_admits_the_token_a_visitor_already_holds() {
   let wrong = jsonwebtoken::encode(
     &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
     &serde_json::json!({"sub": "u-1", "iss": "https://somewhere.else", "exp": exp}),
-    &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+    &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()).unwrap(),
   )
   .unwrap();
   let mut headers = HeaderMap::new();
@@ -815,7 +815,7 @@ async fn a_jwt_in_a_cookie_is_the_visitors_own_and_keeps_travelling() {
   let t = jsonwebtoken::encode(
     &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
     &serde_json::json!({"sub": "u-9", "exp": exp}),
-    &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+    &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()).unwrap(),
   )
   .unwrap();
 

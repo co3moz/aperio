@@ -8,6 +8,8 @@ project follows semantic versioning per release tag.
 
 ### Security
 
+- **Dependencies with published advisories are upgraded.** `cargo audit` reported ten advisories against the lockfile: in `rustls` (four, among them TLS secrets in `Debug` output and application data sent to the outer server after an ECH rejection), `rustls-webpki`, `webpki-roots`, `webpki-root-certs`, `url`, the bundled SQLite in `libsqlite3-sys`, and timing variability in `crypto-bigint`'s constant-time operations. `rusqlite` moves to 0.41 for the patched SQLite, and `jsonwebtoken` to 12 for the patched `crypto-bigint`. The JWT gate's behavior is unchanged for any configuration the server accepts.
+
 - **A visitor's single sign-on session is accepted by the `sso` gate that minted it and by no other gate.** A session minted by `access: {method: sso}` is scoped to one hostname, and the server read every host-scoped session as "signed in to this hostname". So on a hostname where one path asks for a single sign-on and another path, or a client's own service, asks for a password, the signed-in visitor reached the password-gated routes too, and where `sso` was listed beside a `basic` method, the session kept opening the route after its email left `allowed_emails`. A session an `sso` gate minted now counts only where that gate reads it: on its hostname, from the provider the gate names, for an email the gate still admits. Gates that are `sso` alone were already refusing it correctly.
 
 ### Fixed
