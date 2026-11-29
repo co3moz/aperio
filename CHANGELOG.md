@@ -12,6 +12,8 @@ project follows semantic versioning per release tag.
 
 ### Fixed
 
+- **The "Token created" dialog no longer scrolls sideways.** The command it shows for running a client is one long line, and the dialog's layout widened to fit it, past the dialog's own edge, so the whole dialog grew a horizontal scrollbar. Every dialog now keeps its content to its own width, and a long line scrolls inside its box.
+
 - **The dashboard no longer flashes "Dashboard data isn't updating" on every page change.** Each page subscribes the live stream to the topics it shows, and a change of topics reopens the one connection. The reopen reported the stream as down until the new connection opened, which started the fallback poll and showed the stale-data banner for a moment on every navigation. A reopen now leaves the state as it was, and only the new connection failing reports the stream down.
 
 - **A client that only declares tunnels is no longer told to write `access: public`.** Under the closed default (`access: deny`) the server warned every connection that declared no `access:` that its visitors were refused, and a client carrying only tunnels has no web target for a visitor to reach. The notice told its author to open a service that does not exist. The warning is now said only to a service with a web target, the one the gate stands in front of.
