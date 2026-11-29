@@ -310,7 +310,6 @@ impl ResponseCache {
   /// budget are refused outright (one huge body must not flush the whole
   /// cache); past the budget, entries closest to expiry are evicted first.
   #[allow(clippy::too_many_arguments)]
-  #[allow(clippy::too_many_arguments)]
   pub(crate) fn insert(
     &mut self,
     key: String,
