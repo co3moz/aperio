@@ -4,7 +4,7 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
-## [Unreleased]
+## [0.13.1] - 2026-12-01
 
 ### Security
 
@@ -13,6 +13,10 @@ project follows semantic versioning per release tag.
 - **The client's tunnel encryption no longer uses the `curve25519-dalek` release with the AVX-512 arithmetic bug.** `RUSTSEC-2026-0620` reports wrong scalar multiplication results from the AVX-512 backend of `curve25519-dalek` 4.1.3, which the client pulled in through `x25519-dalek` 2 for the key exchange of an end-to-end encrypted emergency tunnel. The client moves to `x25519-dalek` 3, built on the patched `curve25519-dalek` 5.1, and the yanked `sha2` 0.11.2 under the server's `jsonwebtoken` moves to 0.11.3. The handshake is unchanged on the wire.
 
 - **A visitor's single sign-on session is accepted by the `sso` gate that minted it and by no other gate.** A session minted by `access: {method: sso}` is scoped to one hostname, and the server read every host-scoped session as "signed in to this hostname". So on a hostname where one path asks for a single sign-on and another path, or a client's own service, asks for a password, the signed-in visitor reached the password-gated routes too, and where `sso` was listed beside a `basic` method, the session kept opening the route after its email left `allowed_emails`. A session an `sso` gate minted now counts only where that gate reads it: on its hostname, from the provider the gate names, for an email the gate still admits. Gates that are `sso` alone were already refusing it correctly.
+
+### Changed
+
+- **The Helm chart is 0.2.1 and defaults to the 0.13.1 image.** Its `appVersion` names the release an install with no `image.tag` runs, so it moves with the release.
 
 ### Fixed
 
