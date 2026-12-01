@@ -52,7 +52,7 @@ impl Handshake {
   /// Starts a handshake: generates an ephemeral key pair and the frame that
   /// must be sent to the peer.
   pub(crate) fn new(role: Role, psk: Option<String>) -> Self {
-    let secret = EphemeralSecret::random_from_rng(rand_core::OsRng);
+    let secret = EphemeralSecret::random();
     let public = PublicKey::from(&secret);
     let mut frame = Vec::with_capacity(HANDSHAKE_LEN);
     frame.extend_from_slice(HANDSHAKE_MAGIC);

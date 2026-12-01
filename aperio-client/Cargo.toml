@@ -42,11 +42,10 @@ clap = { version = "4", features = ["derive", "wrap_help"] }
 clap_complete = "4"
 aperio-config = { path = "../aperio-config" }
 # End-to-end encryption of emergency tunnels (X25519 + ChaCha20-Poly1305).
-x25519-dalek = "2"
+x25519-dalek = { version = "3", features = ["getrandom"] }
 chacha20poly1305 = "0.10"
 hkdf = "0.12"
 sha2 = "0.10"
-rand_core = { version = "0.6", features = ["getrandom"] }
 hyper = { version = "1.10.1", features = ["client", "server", "http1", "http2"] }
 hyper-util = { version = "0.1.20", features = ["client-legacy", "http2", "tokio"] }
 http-body-util = "0.1.3"
