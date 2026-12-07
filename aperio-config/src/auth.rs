@@ -129,9 +129,9 @@ impl Access {
 }
 
 /// The server's `access`: what a route answers when nothing more specific
-/// says. `deny` (the default) refuses a route nothing declares; otherwise the
-/// grammar of [`Access`], so `public` serves it to anyone and a method gates
-/// it.
+/// says. `aperio` (the default) gates undeclared routes behind an Aperio
+/// dashboard login; `deny` refuses them outright; otherwise the grammar of
+/// [`Access`], so `public` serves it to anyone and a method gates it.
 ///
 /// It replaces three settings that each said a part of this:
 /// `access.default` (`deny` or `allow`), `access.gate` (the gate for a route
@@ -139,8 +139,10 @@ impl Access {
 /// `access` does now, per hostname rather than for the whole server).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum ServerAccess {
-  /// A route nothing declares is not published.
+  /// Visitors sign in with an Aperio dashboard account (the default).
   #[default]
+  Aperio,
+  /// A route nothing declares is not published.
   Deny,
   /// `public`, or a gate, for a route nothing declares.
   Declared(Access),
@@ -154,9 +156,9 @@ impl JsonSchema for ServerAccess {
   fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let method = generator.subschema_for::<AuthMethodSpec>();
     schemars::json_schema!({
-      "description": "`deny` (the default), `public`, one method block, or a list of them (any one admits).",
+      "description": "`aperio` (the default), `deny`, `public`, one method block, or a list of them (any one admits).",
       "anyOf": [
-        { "type": "string", "enum": ["deny", "public"] },
+        { "type": "string", "enum": ["aperio", "deny", "public"] },
         method,
         { "type": "array", "items": method }
       ]
@@ -167,6 +169,7 @@ impl JsonSchema for ServerAccess {
 impl Serialize for ServerAccess {
   fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
     match self {
+      ServerAccess::Aperio => s.serialize_str("aperio"),
       ServerAccess::Deny => s.serialize_str("deny"),
       ServerAccess::Declared(access) => access.serialize(s),
     }
@@ -178,11 +181,14 @@ impl<'de> Deserialize<'de> for ServerAccess {
     use serde::de::Error;
     let value = serde_json::Value::deserialize(d)?;
     match &value {
+      serde_json::Value::String(word) if word.trim() == "aperio" => {
+        return Ok(ServerAccess::Aperio);
+      }
       serde_json::Value::String(word) if word.trim() == "deny" => return Ok(ServerAccess::Deny),
       serde_json::Value::String(word) if word.trim() != "public" => {
         return Err(D::Error::custom(format!(
-          "`{word}` is not an access policy; write `deny`, `public`, or a method block such \
-           as {{method: aperio}}"
+          "`{word}` is not an access policy; write `aperio`, `deny`, `public`, or a method block \
+           such as {{method: basic, users: [...]}}"
         )));
       }
       // The block `access` was before 0.13.0. Said in full, because read as a

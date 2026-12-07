@@ -3737,10 +3737,11 @@
     "type": "object",
     "properties": {
       "access": {
-        "description": "Who may reach a proxied route when nothing more specific says: `deny`\n(the default) refuses a route nothing declares, `public` serves it to\nanyone, and a method block or a list of them gates it. A client's\n`access:` speaks for its own service, and a site's `access` speaks for\nits hostname over both.",
+        "description": "Who may reach a proxied route when nothing more specific says: `aperio`\n(the default) requires an Aperio dashboard session, `deny` refuses a\nroute nothing declares, `public` serves it to anyone, and a method block\nor a list of them gates it. A client's `access:` speaks for its own\nservice, and a site's `access` speaks for its hostname over both.",
         "$ref": "#/$defs/ServerAccess",
-        "default": "deny",
+        "default": "aperio",
         "examples": [
+          "aperio",
           "deny",
           "public",
           {
@@ -3851,15 +3852,15 @@
         "description": "Ceilings that protect the server: body size, concurrency, tunnels.",
         "$ref": "#/$defs/Limits",
         "default": {
-          "concurrent_requests": 100,
+          "concurrent_requests": 1000,
           "connections_per_service": 16,
           "ip_rate": {
-            "burst": 100,
-            "per_second": 5
+            "burst": 500,
+            "per_second": 50
           },
-          "request_body": "10MB",
+          "request_body": "100MB",
           "streams_per_ip": 0,
-          "tunnels": 64,
+          "tunnels": 256,
           "websockets": 10000
         }
       },
@@ -5258,16 +5259,16 @@
         "type": "object",
         "properties": {
           "burst": {
-            "description": "Burst capacity. Default `100`.",
+            "description": "Burst capacity. Default `500`.",
             "type": "number",
             "format": "double",
-            "default": 100
+            "default": 500
           },
           "per_second": {
-            "description": "Requests per second the bucket refills by. Default `5`.",
+            "description": "Requests per second the bucket refills by. Default `50`.",
             "type": "number",
             "format": "double",
-            "default": 5
+            "default": 50
           }
         },
         "additionalProperties": false
@@ -5292,10 +5293,10 @@
         "type": "object",
         "properties": {
           "concurrent_requests": {
-            "description": "Proxied requests in flight across every tunnel; beyond it a request is\nanswered `429`. Default `100`.",
+            "description": "Proxied requests in flight across every tunnel; beyond it a request is\nanswered `429`. Default `1000`.",
             "type": "integer",
             "format": "uint32",
-            "default": 100,
+            "default": 1000,
             "minimum": 0
           },
           "connections_per_service": {
@@ -5309,12 +5310,12 @@
             "description": "The per-visitor-IP token bucket every request spends from.",
             "$ref": "#/$defs/IpRate",
             "default": {
-              "burst": 100,
-              "per_second": 5
+              "burst": 500,
+              "per_second": 50
             }
           },
           "request_body": {
-            "description": "Largest request body a visitor may send. Default `10MB`.",
+            "description": "Largest request body a visitor may send. Default `100MB`.",
             "anyOf": [
               {
                 "type": "string",
@@ -5325,7 +5326,7 @@
                 "minimum": 0
               }
             ],
-            "default": "10MB",
+            "default": "100MB",
             "examples": [
               "512KB",
               "10MB",
@@ -5340,10 +5341,10 @@
             "minimum": 0
           },
           "tunnels": {
-            "description": "Tunnel connections at once. A client holds one per connection it runs:\none for several services sharing it, which is their default, one per\nservice that does not, and a few more for a pool under load while there\nis room. A reload briefly wants two. Default `64`.",
+            "description": "Tunnel connections at once. A client holds one per connection it runs:\none for several services sharing it, which is their default, one per\nservice that does not, and a few more for a pool under load while there\nis room. A reload briefly wants two. Default `256`.",
             "type": "integer",
             "format": "uint32",
-            "default": 64,
+            "default": 256,
             "minimum": 0
           },
           "websockets": {
@@ -6489,11 +6490,12 @@
         "additionalProperties": false
       },
       "ServerAccess": {
-        "description": "`deny` (the default), `public`, one method block, or a list of them (any one admits).",
+        "description": "`aperio` (the default), `deny`, `public`, one method block, or a list of them (any one admits).",
         "anyOf": [
           {
             "type": "string",
             "enum": [
+              "aperio",
               "deny",
               "public"
             ]

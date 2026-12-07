@@ -1,0 +1,16 @@
+[package]
+name = "aperio-mod-inbox"
+version = "0.13.1"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.88"
+description = "Aperio dynamic module: persistent inbound webhook inbox with inspection and re-fire"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aperio-sdk = { path = "../../aperio-sdk" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

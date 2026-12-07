@@ -166,7 +166,7 @@ A server setting is a path of the settings document, changed from the dashboard,
 
 ### `access`
 
-Who may reach a proxied route when nothing more specific says: `deny` (the default) refuses a route nothing declares, `public` serves it to anyone, and a method block or a list of them gates it. A client's `access:` speaks for its own service, and a site's `access` speaks for its hostname over both.
+Who may reach a proxied route when nothing more specific says: `aperio` (the default) requires an Aperio dashboard session, `deny` refuses a route nothing declares, `public` serves it to anyone, and a method block or a list of them gates it. A client's `access:` speaks for its own service, and a site's `access` speaks for its hostname over both.
 
 ### `advanced`
 
@@ -292,14 +292,14 @@ Ceilings that protect the server: body size, concurrency, tunnels.
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| `limits.concurrent_requests` | Proxied requests in flight across every tunnel; beyond it a request is answered `429`. | `100` |
+| `limits.concurrent_requests` | Proxied requests in flight across every tunnel; beyond it a request is answered `429`. | `1000` |
 | `limits.connections_per_service` | Parallel connections one client may open for one service; a token may lower it, never raise it. | `16` |
 | `limits.ip_rate` | The per-visitor-IP token bucket every request spends from. |  |
-| `limits.ip_rate.burst` | Burst capacity. | `100.0` |
-| `limits.ip_rate.per_second` | Requests per second the bucket refills by. | `5.0` |
-| `limits.request_body` | Largest request body a visitor may send. | `10MB` |
+| `limits.ip_rate.burst` | Burst capacity. | `500.0` |
+| `limits.ip_rate.per_second` | Requests per second the bucket refills by. | `50.0` |
+| `limits.request_body` | Largest request body a visitor may send. | `100MB` |
 | `limits.streams_per_ip` | Streamed responses one visitor address may hold open at once. `0` = no limit. | `0` |
-| `limits.tunnels` | Tunnel connections at once. A client holds one per connection it runs: one for several services sharing it, which is their default, one per service that does not, and a few more for a pool under load while there is room. A reload briefly wants two. | `64` |
+| `limits.tunnels` | Tunnel connections at once. A client holds one per connection it runs: one for several services sharing it, which is their default, one per service that does not, and a few more for a pool under load while there is room. A reload briefly wants two. | `256` |
 | `limits.websockets` | Proxied WebSockets open at once; beyond it an upgrade is answered `503`. `0` = no cap. | `10000` |
 
 ### `logging`

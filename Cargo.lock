@@ -161,6 +161,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperio-mod-alerts"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aperio-mod-inbox"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aperio-sdk"
 version = "0.13.1"
 dependencies = [

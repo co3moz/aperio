@@ -5,6 +5,8 @@ members = [
     "aperio-config",
     "aperio-server",
     "aperio-client",
+    "modules/aperio-mod-inbox",
+    "modules/aperio-mod-alerts",
     "tests/mock-h2",
 ]
 resolver = "2"

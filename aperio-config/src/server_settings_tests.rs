@@ -17,9 +17,9 @@ fn an_empty_document_is_the_defaults() {
     ServerSettings::default()
   );
   let d = ServerSettings::default();
-  assert_eq!(d.limits.request_body, ByteSize::mb(10));
+  assert_eq!(d.limits.request_body, ByteSize::mb(100));
   assert_eq!(d.gateway.response_timeout, Span::secs(30));
-  assert_eq!(d.access, crate::ServerAccess::Deny);
+  assert_eq!(d.access, crate::ServerAccess::Aperio);
   assert!(d.dashboard.enabled);
   assert!(d.inspector.enabled && d.inspector.redact);
   assert_eq!(d.shutdown.drain, Drain::For(Span::secs(0)));
@@ -33,7 +33,7 @@ fn a_document_only_says_what_it_changes() {
   .unwrap();
   assert_eq!(s.limits.request_body, ByteSize::mb(5));
   assert_eq!(
-    s.limits.concurrent_requests, 100,
+    s.limits.concurrent_requests, 1_000,
     "the rest keeps its default"
   );
   assert!(s.cache.enabled);

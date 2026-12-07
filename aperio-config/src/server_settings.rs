@@ -71,12 +71,12 @@ pub struct ServerSettings {
   /// settings it stands for, each of which can be written to differ.
   #[schemars(extend("examples" = [{"profile": "aggressive"}, {"profile": "safe", "failover": {"mode": "wait"}}]))]
   pub resilience: Resilience,
-  /// Who may reach a proxied route when nothing more specific says: `deny`
-  /// (the default) refuses a route nothing declares, `public` serves it to
-  /// anyone, and a method block or a list of them gates it. A client's
-  /// `access:` speaks for its own service, and a site's `access` speaks for
-  /// its hostname over both.
-  #[schemars(extend("examples" = ["deny", "public", {"method": "aperio"}]))]
+  /// Who may reach a proxied route when nothing more specific says: `aperio`
+  /// (the default) requires an Aperio dashboard session, `deny` refuses a
+  /// route nothing declares, `public` serves it to anyone, and a method block
+  /// or a list of them gates it. A client's `access:` speaks for its own
+  /// service, and a site's `access` speaks for its hostname over both.
+  #[schemars(extend("examples" = ["aperio", "deny", "public", {"method": "aperio"}]))]
   pub access: ServerAccess,
   /// The reverse proxy or CDN in front of this server, and whose
   /// `X-Forwarded-For` to believe. Security-relevant.

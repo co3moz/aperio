@@ -15,12 +15,13 @@ fn dir() -> String {
 fn the_defaults_build() {
   let c = build_config(&ServerSettings::default(), "tok", &dir()).expect("defaults build");
   assert_eq!(c.token, "tok");
-  assert_eq!(c.max_body_size, 10 * 1024 * 1024);
+  assert_eq!(c.max_body_size, 100 * 1024 * 1024);
   assert_eq!(c.gateway_response_timeout, Duration::from_secs(30));
-  assert_eq!(c.max_tunnels, 64);
+  assert_eq!(c.max_tunnels, 256);
   assert!(c.inspector && c.access_events && c.request_id_enabled);
   assert_eq!(c.request_id_header, "x-request-id");
   assert_eq!(c.default_access, crate::settings::DefaultAccess::Deny);
+  assert_eq!(c.visitor_auth.method_names(), vec!["aperio"]);
   assert!(!c.trust_proxy && !c.secure_cookies);
   assert_eq!(c.metrics_token, None, "no token without metrics");
   assert_eq!(c.max_ws_connections, 10_000);
