@@ -111,6 +111,7 @@ pub(crate) fn test_spec(ws_url: &str, target: &str) -> ServiceSpec {
     tunnels: Vec::new(),
     headers: None,
     cache: false,
+    cache_policy: None,
     resilience: false,
     capture: true,
     webhook_inbox: false,

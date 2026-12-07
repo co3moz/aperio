@@ -473,6 +473,7 @@ pub(crate) async fn run_service(
                   allowed_ips: s.allowed_ips.clone(),
                   tunnels: s.tunnels.clone(),
                   cache: s.cache,
+                  cache_policy: s.cache_policy.clone(),
                   resilience: s.resilience,
                   no_capture: !s.capture,
                   max_request_body: s.max_request_body,

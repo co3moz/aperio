@@ -71,6 +71,7 @@ impl ConnCtx {
       allowed_ips,
       tunnels,
       cache,
+      cache_policy,
       resilience,
       no_capture,
       max_request_body,
@@ -102,6 +103,7 @@ impl ConnCtx {
       d0.allowed_ips,
       d0.tunnels,
       d0.cache,
+      d0.cache_policy,
       d0.resilience,
       d0.no_capture,
       d0.max_request_body,
@@ -289,6 +291,9 @@ impl ConnCtx {
           client_id
         );
       }
+    }
+    if handle.service_at(service_index).cache_policy != cache_policy {
+      handle.service_at_mut(service_index).cache_policy = cache_policy.clone();
     }
     // The service asked to be cached but the server's cache is
     // off, so the opt-in silently does nothing, warn once so the

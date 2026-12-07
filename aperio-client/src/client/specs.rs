@@ -316,6 +316,10 @@ pub(crate) fn build_specs(
     let profile_breaker = profile.client_breaker();
     let limits = p.limits.clone().unwrap_or_default();
     let cache = p.cache.clone().unwrap_or_default();
+    cache.validate()?;
+    let cache_active = cache.is_active();
+    let cache_offline = cache.uses_offline();
+    let cache_policy = (cache_active || !cache.rules.is_empty()).then(|| cache.clone());
     let path = entry
       .path
       .clone()
@@ -417,7 +421,7 @@ pub(crate) fn build_specs(
       visitor_auth,
       visitor_auth_policy: access,
       allowed_ips,
-      resilience: cache.offline.unwrap_or(false),
+      resilience: cache_offline,
       capture: p.inspector.unwrap_or(true),
       webhook_inbox: p.webhook_inbox.unwrap_or(false),
       denied,
@@ -427,7 +431,8 @@ pub(crate) fn build_specs(
         p.headers.clone(),
         p.security_headers.as_ref(),
       ),
-      cache: cache.enabled.unwrap_or(false),
+      cache: cache_active,
+      cache_policy,
     });
   }
   validate_depends_on(&specs)?;

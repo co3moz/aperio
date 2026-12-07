@@ -256,6 +256,8 @@ pub(crate) struct ServiceSpec {
   /// Opt this service into the server-side response cache (announced via
   /// Ping; effective only when the server has `cache.enabled`).
   pub(crate) cache: bool,
+  /// Full per-service cache configuration (rules, storage tier, query/TTL/Vary/Range).
+  pub(crate) cache_policy: Option<aperio_config::ServiceCache>,
   /// Ask the server to keep serving this service's cached responses while
   /// no healthy client is connected (announced via Ping; needs `cache`).
   pub(crate) resilience: bool,
