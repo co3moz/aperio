@@ -74,8 +74,11 @@ Written under `defaults:` for every service, or on one `services:` entry, which 
 | --- | --- | --- |
 | `APERIO_ACCESS` | `access` | Who may reach the service: `public`, one method block, or a list of them (any one admits). Unset, the server's own `access` decides, and a site's `access` on the server wins over this either way. |
 | `APERIO_ALLOWED_IPS` | `allowed_ips` | Visitor IPs/CIDRs allowed to reach the service; unset = everyone. Enforced by the server before dispatch. |
-| `APERIO_CACHE_ENABLED` | `cache.enabled` | Let the server cache this service's GET responses, per their `Cache-Control`. Default: `false`. |
-| `APERIO_CACHE_OFFLINE` | `cache.offline` | Keep serving this service's cached responses (marked, even past their lifetime) while no healthy client is connected, instead of failing with 504. Needs `enabled`. Default: `false`. |
+| `APERIO_CACHE_ENABLED` | `cache.enabled` | Let the server cache this service's GET/HEAD responses when no more specific rule under `rules:` matches. Default: `false`. |
+| `APERIO_CACHE_OFFLINE` | `cache.offline` | Keep serving this service's cached responses (marked, even past their lifetime) while no healthy client is connected, instead of failing with 504. Default: `false`. |
+| `APERIO_CACHE_REVALIDATE` | `cache.revalidate` | Revalidate expired entries carrying an origin `ETag` or `Last-Modified` via conditional `GET` (`304 Not Modified`) instead of downloading the full body again. Default: `true`. |
+| `APERIO_CACHE_RULES` | `cache.rules` | Path-keyed cache rules (`'*'`, `'/cache/*'`, `'/blobs/**'`). Matching rules are ranked by `priority` (defaulting to the path key's non-wildcard character count), with ties broken by declaration order. |
+| `APERIO_CACHE_STORAGE` | `cache.storage` | Default storage tier when a rule does not name one: `memory`, `persistent`, or `auto`. Default: `memory`. |
 | `APERIO_CIRCUIT_BREAKER_FAILURES` | `circuit_breaker.failures` | Consecutive failures that open the breaker. `0` disables it. Default: the profile's, off unless `resilience` is `aggressive`. |
 | `APERIO_CIRCUIT_BREAKER_OPEN_FOR` | `circuit_breaker.open_for` | How long the breaker stays open before one request is let through to test the backend again. Default: `30s`. |
 | `APERIO_CONNECT_TIMEOUT` | `connect_timeout` | How long to wait for the TCP connection to the backend, separate from `timeout`, which covers the whole request. A backend across a VPN needs longer than one on loopback. Unset: only `timeout` applies. |
@@ -213,10 +216,19 @@ The server-side GET response cache for services that opt in.
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| `cache.enabled` | Turn the cache on for services that set `cache.enabled`. | `false` |
+| `cache.enabled` | Turn the cache on for services that enable `cache`. | `false` |
+| `cache.lock_timeout` | Maximum time concurrent misses wait on the in-flight leader before dispatching independently. | `5s` |
+| `cache.max_object_size` | Largest single response body kept in memory. | `4MB` |
 | `cache.max_stale` | How long past its lifetime a cached response may still answer while a service with `cache.offline` has no healthy client. | `1h` |
-| `cache.negative_ttl` | How long an error or negative response (a `404`) is cached. `0s` = never. | `0s` |
-| `cache.size` | Memory budget of the cache. | `64MB` |
+| `cache.negative_ttl` | How long an error or negative response (a `404` or `410`) is cached. `0s` = never. | `0s` |
+| `cache.persistent` | On-disk persistent cache tier for large files and restart survival. |  |
+| `cache.persistent.dir` | Directory holding cached response bodies and the disk cache index. Unset uses `<data_dir>/cache`. Read at startup. |  |
+| `cache.persistent.enabled` | Turn the on-disk persistent response cache on for rules using `persistent` or `auto` storage. | `false` |
+| `cache.persistent.evict_interval` | How often the background sweeper prunes expired entries past retention and enforces the disk budget. | `1m` |
+| `cache.persistent.max_file_size` | Largest single full response body stored on disk. | `512MB` |
+| `cache.persistent.revalidate_retention` | How long an expired disk entry carrying an origin `ETag` or `Last-Modified` stays available for conditional `304` revalidation before background cleanup removes it. | `1w` |
+| `cache.persistent.size` | Total disk budget of the persistent cache tier. | `2GB` |
+| `cache.size` | Memory budget of the in-memory cache tier. | `64MB` |
 
 ### `dashboard`
 

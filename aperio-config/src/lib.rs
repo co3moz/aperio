@@ -34,6 +34,7 @@ pub mod units;
 // What stays here is what the whole schema is built out of: the name, topic
 // and protocol rules every part validates against.
 pub mod auth;
+pub mod cache;
 pub mod changelog;
 pub mod client;
 pub mod file;
@@ -44,6 +45,7 @@ pub mod rules;
 pub mod sites;
 
 pub use auth::*;
+pub use cache::*;
 pub use client::*;
 pub use file::*;
 pub use resilience::*;

@@ -584,12 +584,22 @@ export interface OrgQuota {
   max_bytes_month?: number
 }
 
+export interface CacheTierStats {
+  enabled?: boolean
+  entries: number
+  bytes: number
+  hits: number
+  misses: number
+  revalidated: number
+  hit_ratio: number
+}
+
 export interface SelfHealth {
   uptime_seconds: number
   connected_clients: number
   rss_bytes: number | null
   store_bytes: number
-  cache: { entries: number; bytes: number; hits: number; misses: number; hit_ratio: number }
+  cache: CacheStats
 }
 
 export interface CacheStats {
@@ -597,7 +607,10 @@ export interface CacheStats {
   bytes: number
   hits: number
   misses: number
+  revalidated?: number
   hit_ratio: number
+  memory?: CacheTierStats
+  persistent?: CacheTierStats | null
 }
 
 export interface OrgOidcPayload {
@@ -957,6 +970,7 @@ export const api = {
     hostname?: string
     path_prefix?: string
     surrogate_key?: string
+    tier?: 'all' | 'memory' | 'persistent'
   }) => request<{ removed: number }>('/cache/purge', json('POST', payload)),
   requestDetail: (id: string) => request<CapturedRequest>(`/requests/${encodeURIComponent(id)}`),
   replayRequest: (id: string) =>

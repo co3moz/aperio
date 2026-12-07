@@ -215,6 +215,32 @@ pub(crate) fn build_config(
   if s.cache.size.0 == 0 {
     return Err("cache.size: must be positive (turn the cache off with cache.enabled)".to_string());
   }
+  if s.cache.max_object_size.0 == 0 {
+    return Err("cache.max_object_size: must be positive".to_string());
+  }
+  if s.cache.persistent.size.0 == 0 {
+    return Err(
+      "cache.persistent.size: must be positive (turn it off with cache.persistent.enabled)"
+        .to_string(),
+    );
+  }
+  if s.cache.persistent.max_file_size.0 == 0 {
+    return Err("cache.persistent.max_file_size: must be positive".to_string());
+  }
+  let cache_persistent_dir = s
+    .cache
+    .persistent
+    .dir
+    .as_deref()
+    .map(str::trim)
+    .filter(|d| !d.is_empty())
+    .map(str::to_string)
+    .unwrap_or_else(|| {
+      std::path::Path::new(data_dir)
+        .join("cache")
+        .to_string_lossy()
+        .into_owned()
+    });
 
   crate::oidc::grant_policy(&s.oidc)?;
 
@@ -321,7 +347,16 @@ pub(crate) fn build_config(
     outlier_eject: secs(outlier.eject_for).max(Duration::from_secs(1)),
     cache_enabled: s.cache.enabled,
     cache_max_bytes: s.cache.size.0,
+    cache_max_object_bytes: s.cache.max_object_size.0,
     cache_max_stale: s.cache.max_stale.as_secs(),
+    cache_lock_timeout: secs(s.cache.lock_timeout).max(Duration::from_millis(100)),
+    cache_persistent_enabled: s.cache.persistent.enabled,
+    cache_persistent_dir,
+    cache_persistent_max_bytes: s.cache.persistent.size.0,
+    cache_persistent_max_file_bytes: s.cache.persistent.max_file_size.0,
+    cache_persistent_revalidate_retention: s.cache.persistent.revalidate_retention.as_secs(),
+    cache_persistent_evict_interval: secs(s.cache.persistent.evict_interval)
+      .max(Duration::from_secs(5)),
     stream_min_throughput: s.advanced.stream.min_throughput.0,
     stream_pause_bytes: s.advanced.stream.pause_at.0 as usize,
     stream_resume_bytes: s.advanced.stream.resume_at.0 as usize,

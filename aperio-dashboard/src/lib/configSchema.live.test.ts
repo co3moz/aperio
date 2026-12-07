@@ -91,20 +91,25 @@ describe('every setting reaches an editor', () => {
     ])
 
   it('has only the known map-of-scalar holes', () => {
-    // Every one is `map of name → scalar`, which has no editor yet; the map
-    // of name → *object* does, which is how `services` itself is edited.
-    // The list grows when a setting of that shape is added: `metrics_labels`
-    // and `subscribe.env` joined it one cycle, `auth.claims` the next, and
-    // both went unnoticed until the snapshot was regenerated. That was the
-    // failure mode this test had, and it is closed: aperio-config now asserts
-    // the snapshot is current, so a stale one fails in Rust rather than
-    // hiding a new hole here.
+    // Every one is either `map of name → scalar`, or a nested block two maps
+    // deep inside `cache.rules` (`query`, `range`, `ttl`, `vary`, mirroring
+    // `sites.waf.header` on the server), which the builder leaves to the YAML
+    // view on purpose. The map of name → *object* (`services`, `tunnels`,
+    // `cache.rules` itself) is edited in a dialog.
     expect(unsupported(clientFields).sort()).toEqual([
       'defaults.access.claims',
+      'defaults.cache.rules.query',
+      'defaults.cache.rules.range',
+      'defaults.cache.rules.ttl',
+      'defaults.cache.rules.vary',
       'defaults.headers.request',
       'defaults.headers.response',
       'defaults.metrics_labels',
       'services.access.claims',
+      'services.cache.rules.query',
+      'services.cache.rules.range',
+      'services.cache.rules.ttl',
+      'services.cache.rules.vary',
       'services.headers.request',
       'services.headers.response',
       'services.metrics_labels',

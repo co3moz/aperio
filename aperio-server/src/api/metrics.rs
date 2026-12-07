@@ -216,6 +216,7 @@ pub(crate) async fn metrics_handler(
     .map(Vec::len)
     .sum();
   let ws_streams = state.ws_streams.lock().await.len();
+  let cache_stats = state.response_cache.lock().await.stats();
   let uptime = state.server_start_time.elapsed().as_secs();
 
   let mut out = String::with_capacity(1024);
@@ -312,6 +313,61 @@ pub(crate) async fn metrics_handler(
   out.push_str("# HELP aperio_uptime_seconds Server uptime in seconds.\n");
   out.push_str("# TYPE aperio_uptime_seconds gauge\n");
   out.push_str(&format!("aperio_uptime_seconds {}\n", uptime));
+  // Two-tier response cache metrics (memory + persistent disk).
+  let persistent_tier = crate::cache::TierStats {
+    entries: cache_stats.persistent.entries,
+    bytes: cache_stats.persistent.bytes,
+    hits: cache_stats.persistent.hits,
+    misses: cache_stats.persistent.misses,
+    revalidated: cache_stats.persistent.revalidated,
+    hit_ratio: cache_stats.persistent.hit_ratio,
+  };
+  let cache_tiers = [
+    ("memory", &cache_stats.memory),
+    ("persistent", &persistent_tier),
+  ];
+  out.push_str("# HELP aperio_cache_entries Cached entries held per cache tier.\n");
+  out.push_str("# TYPE aperio_cache_entries gauge\n");
+  for (tier, s) in &cache_tiers {
+    out.push_str(&format!(
+      "aperio_cache_entries{{tier=\"{tier}\"}} {}\n",
+      s.entries
+    ));
+  }
+  out.push_str("# HELP aperio_cache_bytes Cached bytes held per cache tier.\n");
+  out.push_str("# TYPE aperio_cache_bytes gauge\n");
+  for (tier, s) in &cache_tiers {
+    out.push_str(&format!(
+      "aperio_cache_bytes{{tier=\"{tier}\"}} {}\n",
+      s.bytes
+    ));
+  }
+  out.push_str("# HELP aperio_cache_hits_total Response cache hits per tier.\n");
+  out.push_str("# TYPE aperio_cache_hits_total counter\n");
+  for (tier, s) in &cache_tiers {
+    out.push_str(&format!(
+      "aperio_cache_hits_total{{tier=\"{tier}\"}} {}\n",
+      s.hits
+    ));
+  }
+  out.push_str("# HELP aperio_cache_misses_total Response cache misses per tier.\n");
+  out.push_str("# TYPE aperio_cache_misses_total counter\n");
+  for (tier, s) in &cache_tiers {
+    out.push_str(&format!(
+      "aperio_cache_misses_total{{tier=\"{tier}\"}} {}\n",
+      s.misses
+    ));
+  }
+  out.push_str(
+    "# HELP aperio_cache_revalidated_total Conditional 304 revalidations served per cache tier.\n",
+  );
+  out.push_str("# TYPE aperio_cache_revalidated_total counter\n");
+  for (tier, s) in &cache_tiers {
+    out.push_str(&format!(
+      "aperio_cache_revalidated_total{{tier=\"{tier}\"}} {}\n",
+      s.revalidated
+    ));
+  }
   state.duration_histogram.render(&mut out);
   state.exposes.lock().await.render_metrics(&mut out);
 

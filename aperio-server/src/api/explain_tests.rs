@@ -1111,3 +1111,47 @@ async fn a_sites_access_is_the_gate_reported_over_what_a_client_declares() {
     "visitor_gate.site_public"
   );
 }
+
+#[tokio::test]
+async fn explain_reports_matching_cache_rule_priority_and_bypass() {
+  let mut cfg = test_config();
+  cfg.cache_enabled = true;
+  let state = Arc::new(test_state_with(cfg));
+  let policy: aperio_config::ServiceCache = serde_yaml::from_str(
+    r#"
+enabled: false
+rules:
+  '*':
+    enabled: false
+  '/blobs/**':
+    enabled: true
+    storage: persistent
+"#,
+  )
+  .unwrap();
+  let mut c = mock_client(Some("blobs.example.com"), None);
+  c.sole_mut().cache = true;
+  c.sole_mut().cache_policy = Some(policy);
+  state.clients.write().await.insert("c1".to_string(), c);
+  let headers = admin_headers(&state).await;
+
+  let hit_body = json_body(
+    explain(
+      &state,
+      headers.clone(),
+      q("blobs.example.com", Some("/blobs/a.bin")),
+    )
+    .await,
+  )
+  .await;
+  let cache_step = step(&hit_body, "cache");
+  assert_eq!(cache_step["code"], "cache.rule_eligible");
+  assert_eq!(cache_step["params"]["pattern"], "/blobs/**");
+  assert_eq!(cache_step["params"]["storage"], "persistent");
+
+  let bypass_body =
+    json_body(explain(&state, headers, q("blobs.example.com", Some("/private/x"))).await).await;
+  let bypass_step = step(&bypass_body, "cache");
+  assert_eq!(bypass_step["code"], "cache.rule_bypass");
+  assert_eq!(bypass_step["params"]["pattern"], "*");
+}

@@ -133,7 +133,44 @@ pub(crate) fn spawn_background(state: &Arc<AppState>) {
 
   // Resends QoS 1 messages nobody acknowledged, and gives up on the ones
   // that waited out the window.
-  crate::tunnel::pubsub::run_ack_sweeper(state);
+  crate::tunnel::pubsub::run_ack_sweeper(state.clone());
+
+  // Persistent disk cache sweeper: drops expired entries past their offline
+  // and revalidation retention windows and enforces `cache.persistent.size`
+  // via LRU off the request path.
+  let cache_sweep_state = state;
+  crate::supervise::spawn_supervised("cache-disk-sweep", move || {
+    let state = cache_sweep_state.clone();
+    async move {
+      loop {
+        let interval = state
+          .config()
+          .cache_persistent_evict_interval
+          .max(Duration::from_secs(5));
+        tokio::time::sleep(interval).await;
+        cache_sweep_tick_once(&state).await;
+      }
+    }
+  });
+}
+
+/// One beat of the persistent disk cache sweeper: removes expired entries
+/// outside their stale/revalidation windows and enforces the byte budget.
+pub(crate) async fn cache_sweep_tick_once(state: &Arc<AppState>) -> usize {
+  let cfg = state.config();
+  if !cfg.cache_enabled || !cfg.cache_persistent_enabled {
+    return 0;
+  }
+  let disk = state.response_cache.lock().await.disk_handle();
+  let Some(disk) = disk else {
+    return 0;
+  };
+  let max_bytes = cfg.cache_persistent_max_bytes;
+  let max_stale = Duration::from_secs(cfg.cache_max_stale);
+  let retention = Duration::from_secs(cfg.cache_persistent_revalidate_retention);
+  tokio::task::spawn_blocking(move || disk.sweep(max_bytes, max_stale, retention))
+    .await
+    .unwrap_or(0)
 }
 
 /// One beat of the stats flush loop: writes whatever is dirty.

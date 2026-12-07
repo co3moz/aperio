@@ -89,7 +89,15 @@ fn test_config(metrics_token: Option<String>) -> ServerConfig {
     token_pinning: false,
     preview_noindex: false,
     cache_max_bytes: 64 * 1024 * 1024,
+    cache_max_object_bytes: 4 * 1024 * 1024,
     cache_max_stale: 3600,
+    cache_lock_timeout: Duration::from_secs(5),
+    cache_persistent_enabled: false,
+    cache_persistent_dir: tmp_dir("cache"),
+    cache_persistent_max_bytes: 2 * 1024 * 1024 * 1024,
+    cache_persistent_max_file_bytes: 512 * 1024 * 1024,
+    cache_persistent_revalidate_retention: 7 * 86_400,
+    cache_persistent_evict_interval: Duration::from_secs(60),
     stream_min_throughput: 0,
     stream_pause_bytes: 2 * 1024 * 1024,
     stream_resume_bytes: 512 * 1024,
@@ -280,7 +288,9 @@ fn mock_client() -> ClientHandle {
       scaling_invalid_warned: false,
       tunnels: Vec::new(),
       cache: false,
+      cache_policy: None,
       cache_ignored_warned: false,
+      persistent_cache_ignored_warned: false,
       notices_sent: Default::default(),
       resilience: false,
       max_request_body: None,
@@ -363,6 +373,11 @@ async fn metrics_no_token_renders_all_families() {
   assert!(body.contains("aperio_pending_requests 0"));
   assert!(body.contains("aperio_ws_streams_active 0"));
   assert!(body.contains("aperio_uptime_seconds"));
+  assert!(body.contains("aperio_cache_entries{tier=\"memory\"}"));
+  assert!(body.contains("aperio_cache_entries{tier=\"persistent\"}"));
+  assert!(body.contains("aperio_cache_bytes{tier=\"memory\"}"));
+  assert!(body.contains("aperio_cache_hits_total{tier=\"memory\"}"));
+  assert!(body.contains("aperio_cache_revalidated_total{tier=\"persistent\"}"));
   // Per-client counter line.
   assert!(body.contains("aperio_client_requests_total{client_id=\"client-1\"} 3"));
   // Labelled families are present (render_labeled non-empty branch).

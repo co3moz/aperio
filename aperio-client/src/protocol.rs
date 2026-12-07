@@ -28,7 +28,9 @@ use tracing::warn;
 /// the target at all, so the ask is negotiated on the handshake rather than
 /// sent hopefully. A Ping may also carry `name`, which needs no negotiation
 /// because a server that ignores it shows the id, as it always did.
-pub(crate) const PROTOCOL_VERSION: u32 = 10;
+/// v11: a service entry may carry `cache_policy` (path-keyed cache rules,
+/// storage tier, query/TTL/Vary/Range/revalidation policies) alongside `cache`.
+pub(crate) const PROTOCOL_VERSION: u32 = 11;
 
 // --- Protocol v2 binary frames: [tag][id_len][id bytes][payload] ---
 // Data-heavy chunk messages skip the base64+JSON encoding entirely. The tag
@@ -358,6 +360,10 @@ pub struct ServiceDecl {
   pub tunnels: Vec<TunnelDecl>,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub cache: bool,
+  /// Full per-service cache configuration (path-keyed rules, storage tier,
+  /// query key, TTL, Vary, Range, conditional revalidation).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub cache_policy: Option<aperio_config::ServiceCache>,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub resilience: bool,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -71,6 +71,7 @@ impl ConnCtx {
       allowed_ips,
       tunnels,
       cache,
+      cache_policy,
       resilience,
       no_capture,
       max_request_body,
@@ -102,6 +103,7 @@ impl ConnCtx {
       d0.allowed_ips,
       d0.tunnels,
       d0.cache,
+      d0.cache_policy,
       d0.resilience,
       d0.no_capture,
       d0.max_request_body,
@@ -290,6 +292,9 @@ impl ConnCtx {
         );
       }
     }
+    if handle.service_at(service_index).cache_policy != cache_policy {
+      handle.service_at_mut(service_index).cache_policy = cache_policy.clone();
+    }
     // The service asked to be cached but the server's cache is
     // off, so the opt-in silently does nothing, warn once so the
     // operator can enable cache.enabled (or the owner can drop the
@@ -309,6 +314,32 @@ impl ConnCtx {
         declaration.service.as_deref(),
         "`cache:` is not applied: this server's response cache is off (`cache.enabled`), so \
          nothing of this service is cached"
+          .to_string(),
+      );
+    }
+    if state.config().cache_enabled
+      && !state.config().cache_persistent_enabled
+      && cache_policy
+        .as_ref()
+        .is_some_and(aperio_config::ServiceCache::uses_persistent)
+      && !handle
+        .service_at(service_index)
+        .persistent_cache_ignored_warned
+    {
+      handle
+        .service_at_mut(service_index)
+        .persistent_cache_ignored_warned = true;
+      warn!(
+        "Client {} requested persistent disk caching but cache.persistent.enabled is off; \
+         entries will stay in memory when under cache.max_object_size",
+        client_id
+      );
+      self.notify_once(
+        handle,
+        service_index,
+        declaration.service.as_deref(),
+        "`cache:` requested persistent disk storage, but this server's persistent cache is off \
+         (`cache.persistent.enabled`), so entries stay in memory when under the memory object cap"
           .to_string(),
       );
     }

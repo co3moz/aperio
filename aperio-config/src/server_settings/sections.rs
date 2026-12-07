@@ -533,17 +533,61 @@ impl Default for Oidc {
 
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-pub struct Cache {
-  /// Turn the cache on for services that set `cache.enabled`. Default `false`.
+pub struct PersistentCache {
+  /// Turn the on-disk persistent response cache on for rules using
+  /// `persistent` or `auto` storage. Default `false`.
   pub enabled: bool,
-  /// Memory budget of the cache. Default `64MB`.
+  /// Directory holding cached response bodies and the disk cache index. Unset
+  /// uses `<data_dir>/cache`. Read at startup.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  #[schemars(extend("examples" = ["/var/cache/aperio"]))]
+  pub dir: Option<String>,
+  /// Total disk budget of the persistent cache tier. Default `2GB`.
   pub size: ByteSize,
+  /// Largest single full response body stored on disk. Default `512MB`.
+  pub max_file_size: ByteSize,
+  /// How long an expired disk entry carrying an origin `ETag` or
+  /// `Last-Modified` stays available for conditional `304` revalidation
+  /// before background cleanup removes it. Default `7d`.
+  pub revalidate_retention: Span,
+  /// How often the background sweeper prunes expired entries past retention
+  /// and enforces the disk budget. Default `60s`.
+  pub evict_interval: Span,
+}
+
+impl Default for PersistentCache {
+  fn default() -> Self {
+    PersistentCache {
+      enabled: false,
+      dir: None,
+      size: ByteSize::gb(2),
+      max_file_size: ByteSize::mb(512),
+      revalidate_retention: Span::secs(7 * 86_400),
+      evict_interval: Span::secs(60),
+    }
+  }
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Cache {
+  /// Turn the cache on for services that enable `cache`. Default `false`.
+  pub enabled: bool,
+  /// Memory budget of the in-memory cache tier. Default `64MB`.
+  pub size: ByteSize,
+  /// Largest single response body kept in memory. Default `4MB`.
+  pub max_object_size: ByteSize,
   /// How long past its lifetime a cached response may still answer while a
   /// service with `cache.offline` has no healthy client. Default `1h`.
   pub max_stale: Span,
-  /// How long an error or negative response (a `404`) is cached. `0s` =
-  /// never. Default `0s`.
+  /// How long an error or negative response (a `404` or `410`) is cached.
+  /// `0s` = never. Default `0s`.
   pub negative_ttl: Span,
+  /// Maximum time concurrent misses wait on the in-flight leader before
+  /// dispatching independently. Default `5s`.
+  pub lock_timeout: Span,
+  /// On-disk persistent cache tier for large files and restart survival.
+  pub persistent: PersistentCache,
 }
 
 impl Default for Cache {
@@ -551,8 +595,11 @@ impl Default for Cache {
     Cache {
       enabled: false,
       size: ByteSize::mb(64),
+      max_object_size: ByteSize::mb(4),
       max_stale: Span::secs(3600),
       negative_ttl: Span::secs(0),
+      lock_timeout: Span::secs(5),
+      persistent: PersistentCache::default(),
     }
   }
 }

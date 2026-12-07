@@ -100,11 +100,19 @@ export const GROUPS: GroupSpec[] = [
   },
   {
     title: 'Caching',
-    description: 'Server-side response cache for services that opt in with cache: true.',
+    description: 'Server-side memory and persistent disk response cache for services that enable caching.',
     fields: [
       { key: 'cache.enabled', label: 'Response cache', hint: 'Cache-Control-driven GET cache; disabling clears stored entries' },
       { key: 'cache.size', label: 'Cache budget', hint: 'Total memory for cached responses; entries closest to expiry are evicted first' },
+      { key: 'cache.max_object_size', label: 'Max in-memory object', hint: 'Largest single body stored in RAM; larger bodies spill to disk when persistent caching is on' },
       { key: 'cache.max_stale', label: 'Serve-stale window', hint: 'How long an expired entry may still answer while a resilient service has no healthy client; 0 = off' },
+      { key: 'cache.lock_timeout', label: 'Single-flight lock timeout', hint: 'How long concurrent misses wait for the leader request before dispatching on their own' },
+      { key: 'cache.persistent.enabled', label: 'Persistent disk cache', hint: 'Store large or persistent-rule responses on disk across server restarts' },
+      { key: 'cache.persistent.dir', label: 'Persistent cache directory', hint: 'Filesystem path for cached bodies and index.db; empty defaults to <data_dir>/cache' },
+      { key: 'cache.persistent.size', label: 'Persistent disk budget', hint: 'Maximum disk bytes kept by the persistent cache tier; evicted via LRU past this cap' },
+      { key: 'cache.persistent.max_file_size', label: 'Max persistent file size', hint: 'Largest single full response stored on disk; larger files should use range slice mode' },
+      { key: 'cache.persistent.revalidate_retention', label: 'Revalidation retention', hint: 'How long an expired disk entry with an ETag or Last-Modified stays kept for 304 checks' },
+      { key: 'cache.persistent.evict_interval', label: 'Disk sweep interval', hint: 'How often expired persistent entries are swept off disk in the background' },
     ],
   },
   {

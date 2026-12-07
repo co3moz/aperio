@@ -374,22 +374,6 @@ pub struct ServiceLimits {
   pub redirects: Option<usize>,
 }
 
-/// The server-side response cache, as far as one service is concerned. The
-/// server has to have `cache.enabled` for any of it to do something.
-#[derive(Deserialize, Serialize, Default, Clone, Debug, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ServiceCache {
-  /// Let the server cache this service's GET responses, per their
-  /// `Cache-Control`. Default: `false`.
-  #[schemars(extend("examples" = [true]))]
-  pub enabled: Option<bool>,
-  /// Keep serving this service's cached responses (marked, even past their
-  /// lifetime) while no healthy client is connected, instead of failing with
-  /// 504. Needs `enabled`. Default: `false`.
-  #[schemars(extend("examples" = [true]))]
-  pub offline: Option<bool>,
-}
-
 /// Autoscaling declaration: the URL the *server* calls when this service needs
 /// capacity it does not have. Aperio never starts or stops anything itself, it
 /// only signals a desired capacity to an endpoint the operator controls.

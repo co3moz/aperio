@@ -784,6 +784,237 @@
           }
         ]
       },
+      "CacheRule": {
+        "description": "One path-keyed cache rule under `cache.rules`.",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "description": "`true` caches matching requests; `false` bypasses the cache. Default:\n`true`.",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              true,
+              false
+            ]
+          },
+          "extensions": {
+            "description": "Narrow the match to specific file extensions (case-insensitive, without\nor with leading dot, e.g. `[\"mp4\", \"tar\", \"gz\"]`).",
+            "type": [
+              "array",
+              "null"
+            ],
+            "examples": [
+              [
+                "mp4",
+                "mov",
+                "m4v"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "headers": {
+            "description": "Additional request-header conditions that must all match.",
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/HeaderMatch"
+            },
+            "examples": [
+              {
+                "x-preview": {
+                  "present": false
+                }
+              }
+            ]
+          },
+          "ignore_cookies": {
+            "description": "Allow caching even when the request carries a `Cookie` header. The\n`Cookie` header is stripped from cache-fill requests to the origin so\npersonalized responses cannot enter the shared cache; responses carrying\n`Set-Cookie` are still never cached. Default: `false`.",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              true
+            ]
+          },
+          "methods": {
+            "description": "HTTP methods this rule covers (subset of `GET`, `HEAD`). Default:\n`[\"GET\", \"HEAD\"]`.",
+            "type": [
+              "array",
+              "null"
+            ],
+            "examples": [
+              [
+                "GET",
+                "HEAD"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "offline": {
+            "description": "Serve stale cached responses while no healthy client is connected. Unset\ninherits the service's `cache.offline`.",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              true
+            ]
+          },
+          "priority": {
+            "description": "Explicit priority overriding the automatic path-key length score. Higher\nwins; equal priorities break by declaration order.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "examples": [
+              100
+            ],
+            "minimum": 0
+          },
+          "query": {
+            "description": "How query parameters participate in the cache key.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QueryKeyPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "ignore",
+              {
+                "mode": "include",
+                "params": [
+                  "page",
+                  "sort"
+                ],
+                "sort": true
+              }
+            ]
+          },
+          "query_present": {
+            "description": "Require the request URI to have (`true`) or omit (`false`) a query string.",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              false
+            ]
+          },
+          "range": {
+            "description": "How HTTP `Range` requests are served and cached (`full`, `slice`, `off`).",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RangePolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "full",
+              {
+                "mode": "slice",
+                "slice_size": "4MB"
+              }
+            ]
+          },
+          "revalidate": {
+            "description": "Send conditional `If-None-Match` / `If-Modified-Since` requests to the\norigin when an entry carrying an origin validator expires, refreshing it\non `304 Not Modified` without re-transferring the body. Unset inherits\nthe service's `cache.revalidate` (default `true`).",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              true
+            ]
+          },
+          "storage": {
+            "description": "Storage tier for matched responses: `memory`, `persistent`, or `auto`.\nUnset inherits the service's `cache.storage`.",
+            "anyOf": [
+              {
+                "description": "Which storage tier holds cached responses for a service or rule.",
+                "oneOf": [
+                  {
+                    "description": "In-memory bounded cache (fast, volatile, capped by `cache.max_object_size`).",
+                    "type": "string",
+                    "const": "memory"
+                  },
+                  {
+                    "description": "On-disk persistent cache (survives restarts, supports large streamed files).",
+                    "type": "string",
+                    "const": "persistent"
+                  },
+                  {
+                    "description": "Small responses stay in memory; larger responses spill to persistent disk.",
+                    "type": "string",
+                    "const": "auto"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "persistent",
+              "memory",
+              "auto"
+            ]
+          },
+          "ttl": {
+            "description": "Edge and browser TTL rules.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TtlPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              {
+                "default": "1h",
+                "mode": "default",
+                "status": {
+                  "200": "6h"
+                }
+              }
+            ]
+          },
+          "vary": {
+            "description": "How response `Vary` headers are handled.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/VaryPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              {
+                "default": "bypass",
+                "headers": {
+                  "accept-encoding": {
+                    "action": "include"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CircuitBreakerConfig": {
         "description": "Refusing to dial a backend that keeps failing. Answers 502 immediately\nwhile open, so a dead backend stops being hammered and the visitor stops\nwaiting for a connection that will not come.",
         "type": "object",
@@ -924,6 +1155,43 @@
             "items": {
               "type": "string"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "HeaderMatch": {
+        "description": "Optional request-header condition inside a [`CacheRule`].",
+        "type": "object",
+        "properties": {
+          "contains": {
+            "description": "Header value must contain this substring (case-insensitive).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "Android"
+            ]
+          },
+          "equals": {
+            "description": "Header value must equal this (case-insensitive).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "application/json"
+            ]
+          },
+          "present": {
+            "description": "`true` requires the header to be present; `false` requires it to be absent.",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              false
+            ]
           }
         },
         "additionalProperties": false
@@ -1166,6 +1434,218 @@
           }
         },
         "additionalProperties": false
+      },
+      "QueryKeyOptions": {
+        "description": "Granular query-string cache-key configuration.",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "description": "How query parameters enter the cache key. Default: `default`.",
+            "anyOf": [
+              {
+                "description": "How query parameters participate in the cache key.",
+                "oneOf": [
+                  {
+                    "description": "Strip known analytics tracking parameters (`utm_*`, `gclid`, `fbclid`, ...).",
+                    "type": "string",
+                    "const": "default"
+                  },
+                  {
+                    "description": "Keep every query parameter as sent.",
+                    "type": "string",
+                    "const": "all"
+                  },
+                  {
+                    "description": "Drop the entire query string from the cache key.",
+                    "type": "string",
+                    "const": "ignore"
+                  },
+                  {
+                    "description": "Keep only the query parameters named in `params`.",
+                    "type": "string",
+                    "const": "include"
+                  },
+                  {
+                    "description": "Drop the query parameters named in `params` and keep the rest.",
+                    "type": "string",
+                    "const": "exclude"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "include",
+              "exclude",
+              "ignore"
+            ]
+          },
+          "params": {
+            "description": "Parameter names used with `include` or `exclude` (case-insensitive).",
+            "type": "array",
+            "examples": [
+              [
+                "page",
+                "sort",
+                "lang"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "sort": {
+            "description": "Sort surviving query parameters alphabetically so `?b=1&a=2` and\n`?a=2&b=1` share one cache entry. Default: `false`.",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              true
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "QueryKeyPolicy": {
+        "description": "Query-string cache-key policy: either a bare mode (`ignore`, `all`,\n`default`) or a block with `params` and `sort`.",
+        "anyOf": [
+          {
+            "description": "Shorthand mode (`default`, `all`, `ignore`, `include`, `exclude`).",
+            "oneOf": [
+              {
+                "description": "Strip known analytics tracking parameters (`utm_*`, `gclid`, `fbclid`, ...).",
+                "type": "string",
+                "const": "default"
+              },
+              {
+                "description": "Keep every query parameter as sent.",
+                "type": "string",
+                "const": "all"
+              },
+              {
+                "description": "Drop the entire query string from the cache key.",
+                "type": "string",
+                "const": "ignore"
+              },
+              {
+                "description": "Keep only the query parameters named in `params`.",
+                "type": "string",
+                "const": "include"
+              },
+              {
+                "description": "Drop the query parameters named in `params` and keep the rest.",
+                "type": "string",
+                "const": "exclude"
+              }
+            ]
+          },
+          {
+            "description": "Full options including `params` and `sort`.",
+            "$ref": "#/$defs/QueryKeyOptions"
+          }
+        ]
+      },
+      "RangeOptions": {
+        "description": "Granular `Range` caching configuration.",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "description": "Range strategy: `full`, `slice` or `off`. Default: `full`.",
+            "anyOf": [
+              {
+                "description": "How HTTP `Range` requests interact with the cache.",
+                "oneOf": [
+                  {
+                    "description": "Cache the full entity and answer `Range` requests with `206` straight\nfrom memory or disk.",
+                    "type": "string",
+                    "const": "full"
+                  },
+                  {
+                    "description": "Aligned range-slice caching: split requests into fixed-size aligned\nchunks (`slice_size`, default `4MB`) cached and revalidated independently\non disk.",
+                    "type": "string",
+                    "const": "slice"
+                  },
+                  {
+                    "description": "Requests carrying a `Range` header bypass the cache.",
+                    "type": "string",
+                    "const": "off"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "full",
+              "slice",
+              "off"
+            ]
+          },
+          "slice_size": {
+            "description": "Aligned chunk size when `mode` is `slice`. Clamped to `256KB`..`16MB`.\nDefault: `4MB`.",
+            "anyOf": [
+              {
+                "description": "A size: 512KB, 10MB or 1GB (binary units). A bare number is bytes.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*[0-9]+\\s*([kKmMgG]([iI]?[bB])?|[bB])?\\s*$"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ],
+                "examples": [
+                  "512KB",
+                  "10MB",
+                  "1GB"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "4MB",
+              "8MB"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RangePolicy": {
+        "description": "Range handling policy: a bare mode (`full`, `slice`, `off`) or a block with\n`slice_size`.",
+        "anyOf": [
+          {
+            "description": "Shorthand mode (`full`, `slice`, `off`).",
+            "oneOf": [
+              {
+                "description": "Cache the full entity and answer `Range` requests with `206` straight\nfrom memory or disk.",
+                "type": "string",
+                "const": "full"
+              },
+              {
+                "description": "Aligned range-slice caching: split requests into fixed-size aligned\nchunks (`slice_size`, default `4MB`) cached and revalidated independently\non disk.",
+                "type": "string",
+                "const": "slice"
+              },
+              {
+                "description": "Requests carrying a `Range` header bypass the cache.",
+                "type": "string",
+                "const": "off"
+              }
+            ]
+          },
+          {
+            "description": "Full options including `slice_size`.",
+            "$ref": "#/$defs/RangeOptions"
+          }
+        ]
       },
       "RetryConfig": {
         "description": "Retrying a backend request that failed before any response arrived.",
@@ -1564,11 +2044,11 @@
         "additionalProperties": false
       },
       "ServiceCache": {
-        "description": "The server-side response cache, as far as one service is concerned. The\nserver has to have `cache.enabled` for any of it to do something.",
+        "description": "The server-side response cache, as far as one service is concerned. The\nserver has to have `cache.enabled` for any of it to do something, and\n`cache.persistent.enabled` for rules using persistent disk storage.",
         "type": "object",
         "properties": {
           "enabled": {
-            "description": "Let the server cache this service's GET responses, per their\n`Cache-Control`. Default: `false`.",
+            "description": "Let the server cache this service's GET/HEAD responses when no more\nspecific rule under `rules:` matches. Default: `false`.",
             "type": [
               "boolean",
               "null"
@@ -1578,13 +2058,76 @@
             ]
           },
           "offline": {
-            "description": "Keep serving this service's cached responses (marked, even past their\nlifetime) while no healthy client is connected, instead of failing with\n504. Needs `enabled`. Default: `false`.",
+            "description": "Keep serving this service's cached responses (marked, even past their\nlifetime) while no healthy client is connected, instead of failing with\n504. Default: `false`.",
             "type": [
               "boolean",
               "null"
             ],
             "examples": [
               true
+            ]
+          },
+          "revalidate": {
+            "description": "Revalidate expired entries carrying an origin `ETag` or `Last-Modified`\nvia conditional `GET` (`304 Not Modified`) instead of downloading the\nfull body again. Default: `true`.",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              true
+            ]
+          },
+          "rules": {
+            "description": "Path-keyed cache rules (`'*'`, `'/cache/*'`, `'/blobs/**'`). Matching\nrules are ranked by `priority` (defaulting to the path key's non-wildcard\ncharacter count), with ties broken by declaration order.",
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/CacheRule"
+            },
+            "examples": [
+              {
+                "*": {
+                  "enabled": false
+                },
+                "/blobs/**": {
+                  "enabled": true,
+                  "query": "ignore",
+                  "storage": "persistent"
+                }
+              }
+            ],
+            "x-env": "whole"
+          },
+          "storage": {
+            "description": "Default storage tier when a rule does not name one: `memory`,\n`persistent`, or `auto`. Default: `memory`.",
+            "anyOf": [
+              {
+                "description": "Which storage tier holds cached responses for a service or rule.",
+                "oneOf": [
+                  {
+                    "description": "In-memory bounded cache (fast, volatile, capped by `cache.max_object_size`).",
+                    "type": "string",
+                    "const": "memory"
+                  },
+                  {
+                    "description": "On-disk persistent cache (survives restarts, supports large streamed files).",
+                    "type": "string",
+                    "const": "persistent"
+                  },
+                  {
+                    "description": "Small responses stay in memory; larger responses spill to persistent disk.",
+                    "type": "string",
+                    "const": "auto"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "memory",
+              "persistent",
+              "auto"
             ]
           }
         },
@@ -2757,6 +3300,196 @@
           }
         ]
       },
+      "TtlPolicy": {
+        "description": "Edge and browser TTL rules for a cache rule.",
+        "type": "object",
+        "properties": {
+          "browser": {
+            "description": "Optional `Cache-Control: max-age=...` sent to browsers, independent of\nthe edge TTL. Unset keeps the origin's header.",
+            "anyOf": [
+              {
+                "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*[0-9]+\\s*(ms|s|sec|secs|m|min|h|d|w)?\\s*$"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ],
+                "examples": [
+                  "30s",
+                  "5m",
+                  "1h"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "5m"
+            ]
+          },
+          "default": {
+            "description": "Default edge TTL used by `default` and `override` modes.",
+            "anyOf": [
+              {
+                "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*[0-9]+\\s*(ms|s|sec|secs|m|min|h|d|w)?\\s*$"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ],
+                "examples": [
+                  "30s",
+                  "5m",
+                  "1h"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "1h",
+              "7d"
+            ]
+          },
+          "max": {
+            "description": "Upper bound applied to resolved edge TTLs.",
+            "anyOf": [
+              {
+                "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*[0-9]+\\s*(ms|s|sec|secs|m|min|h|d|w)?\\s*$"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ],
+                "examples": [
+                  "30s",
+                  "5m",
+                  "1h"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "24h"
+            ]
+          },
+          "min": {
+            "description": "Lower bound applied to resolved edge TTLs.",
+            "anyOf": [
+              {
+                "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\s*[0-9]+\\s*(ms|s|sec|secs|m|min|h|d|w)?\\s*$"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ],
+                "examples": [
+                  "30s",
+                  "5m",
+                  "1h"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "30s"
+            ]
+          },
+          "mode": {
+            "description": "How origin `Cache-Control` interacts with configured TTLs. Default:\n`respect-origin`.",
+            "anyOf": [
+              {
+                "description": "How the server decides the cache lifetime (edge TTL) of a response.",
+                "oneOf": [
+                  {
+                    "description": "Honor the origin's `Cache-Control` (`s-maxage` / `max-age`), clamped by\n`min` and `max`. Responses without one are not cached.",
+                    "type": "string",
+                    "const": "respect-origin"
+                  },
+                  {
+                    "description": "Honor the origin's `Cache-Control` when present; fall back to `status`\nor `default` when the origin omits one.",
+                    "type": "string",
+                    "const": "default"
+                  },
+                  {
+                    "description": "Use `status` or `default` regardless of the origin's `max-age` /\n`s-maxage`. `no-store`, `private` and `Set-Cookie` are still refused.",
+                    "type": "string",
+                    "const": "override"
+                  },
+                  {
+                    "description": "Bypass caching unless the response status matches an entry in `status`.",
+                    "type": "string",
+                    "const": "bypass-by-default"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "respect-origin",
+              "default",
+              "override"
+            ]
+          },
+          "status": {
+            "description": "Per-status edge TTL overrides, keyed by exact code (`\"200\"`, `\"404\"`)\nor class (`\"2xx\"`, `\"4xx\"`). `0s` disables caching for that status.",
+            "type": "object",
+            "additionalProperties": {
+              "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\s*[0-9]+\\s*(ms|s|sec|secs|m|min|h|d|w)?\\s*$"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              ],
+              "examples": [
+                "30s",
+                "5m",
+                "1h"
+              ]
+            },
+            "examples": [
+              {
+                "200": "6h",
+                "404": "1m"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "TunnelEntry": {
         "description": "One `tunnels:` entry: a private local service (a database, SSH) a peer\nclient may reach with `aperio-client bind`, never exposed to the public\nweb. The key it is written under is its name.",
         "type": "object",
@@ -2854,6 +3587,112 @@
         "required": [
           "target"
         ]
+      },
+      "VaryHeaderRule": {
+        "description": "Rule for one header inside `vary.headers`.",
+        "type": "object",
+        "properties": {
+          "action": {
+            "description": "Action taken when the response varies on this header.",
+            "examples": [
+              "normalize",
+              "include",
+              "ignore"
+            ],
+            "oneOf": [
+              {
+                "description": "Refuse to cache responses varying on this header.",
+                "type": "string",
+                "const": "bypass"
+              },
+              {
+                "description": "Ignore this header in `Vary`.",
+                "type": "string",
+                "const": "ignore"
+              },
+              {
+                "description": "Include the visitor's header value directly in the cache key.",
+                "type": "string",
+                "const": "include"
+              },
+              {
+                "description": "Normalize the visitor's header value against `values` to avoid key\nfragmentation (e.g. `Accept-Language` or `Accept`).",
+                "type": "string",
+                "const": "normalize"
+              }
+            ]
+          },
+          "values": {
+            "description": "Allowed canonical values when `action` is `normalize`.",
+            "type": "array",
+            "examples": [
+              [
+                "en",
+                "tr",
+                "de"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ]
+      },
+      "VaryPolicy": {
+        "description": "How `Vary` response headers affect cache eligibility and keying.",
+        "type": "object",
+        "properties": {
+          "default": {
+            "description": "What to do when a response's `Vary` mentions a header not in `headers`.\nDefault: `bypass`.",
+            "anyOf": [
+              {
+                "description": "Default action for `Vary` headers not listed in `vary.headers`.",
+                "oneOf": [
+                  {
+                    "description": "Do not cache a response whose `Vary` names an unlisted header.",
+                    "type": "string",
+                    "const": "bypass"
+                  },
+                  {
+                    "description": "Ignore unlisted `Vary` headers when keying the cache.",
+                    "type": "string",
+                    "const": "ignore"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "examples": [
+              "bypass",
+              "ignore"
+            ]
+          },
+          "headers": {
+            "description": "Per-header handling rules, keyed by header name (case-insensitive).",
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/VaryHeaderRule"
+            },
+            "examples": [
+              {
+                "accept-language": {
+                  "action": "normalize",
+                  "values": [
+                    "en",
+                    "tr"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       }
     }
   },
@@ -2917,8 +3756,17 @@
         "$ref": "#/$defs/Cache",
         "default": {
           "enabled": false,
+          "lock_timeout": "5s",
+          "max_object_size": "4MB",
           "max_stale": "1h",
           "negative_ttl": "0s",
+          "persistent": {
+            "enabled": false,
+            "evict_interval": "1m",
+            "max_file_size": "512MB",
+            "revalidate_retention": "1w",
+            "size": "2GB"
+          },
           "size": "64MB"
         }
       },
@@ -3817,9 +4665,47 @@
         "type": "object",
         "properties": {
           "enabled": {
-            "description": "Turn the cache on for services that set `cache.enabled`. Default `false`.",
+            "description": "Turn the cache on for services that enable `cache`. Default `false`.",
             "type": "boolean",
             "default": false
+          },
+          "lock_timeout": {
+            "description": "Maximum time concurrent misses wait on the in-flight leader before\ndispatching independently. Default `5s`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\s*[0-9]+\\s*(ms|s|sec|secs|m|min|h|d|w)?\\s*$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "default": "5s",
+            "examples": [
+              "30s",
+              "5m",
+              "1h"
+            ]
+          },
+          "max_object_size": {
+            "description": "Largest single response body kept in memory. Default `4MB`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\s*[0-9]+\\s*([kKmMgG]([iI]?[bB])?|[bB])?\\s*$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "default": "4MB",
+            "examples": [
+              "512KB",
+              "10MB",
+              "1GB"
+            ]
           },
           "max_stale": {
             "description": "How long past its lifetime a cached response may still answer while a\nservice with `cache.offline` has no healthy client. Default `1h`.",
@@ -3841,7 +4727,7 @@
             ]
           },
           "negative_ttl": {
-            "description": "How long an error or negative response (a `404`) is cached. `0s` =\nnever. Default `0s`.",
+            "description": "How long an error or negative response (a `404` or `410`) is cached.\n`0s` = never. Default `0s`.",
             "anyOf": [
               {
                 "type": "string",
@@ -3859,8 +4745,19 @@
               "1h"
             ]
           },
+          "persistent": {
+            "description": "On-disk persistent cache tier for large files and restart survival.",
+            "$ref": "#/$defs/PersistentCache",
+            "default": {
+              "enabled": false,
+              "evict_interval": "1m",
+              "max_file_size": "512MB",
+              "revalidate_retention": "1w",
+              "size": "2GB"
+            }
+          },
           "size": {
-            "description": "Memory budget of the cache. Default `64MB`.",
+            "description": "Memory budget of the in-memory cache tier. Default `64MB`.",
             "anyOf": [
               {
                 "type": "string",
@@ -4872,6 +5769,103 @@
             ],
             "examples": [
               "<h1>Nothing is serving this right now</h1>"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PersistentCache": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "description": "Directory holding cached response bodies and the disk cache index. Unset\nuses `<data_dir>/cache`. Read at startup.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "/var/cache/aperio"
+            ]
+          },
+          "enabled": {
+            "description": "Turn the on-disk persistent response cache on for rules using\n`persistent` or `auto` storage. Default `false`.",
+            "type": "boolean",
+            "default": false
+          },
+          "evict_interval": {
+            "description": "How often the background sweeper prunes expired entries past retention\nand enforces the disk budget. Default `60s`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\s*[0-9]+\\s*(ms|s|sec|secs|m|min|h|d|w)?\\s*$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "default": "1m",
+            "examples": [
+              "30s",
+              "5m",
+              "1h"
+            ]
+          },
+          "max_file_size": {
+            "description": "Largest single full response body stored on disk. Default `512MB`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\s*[0-9]+\\s*([kKmMgG]([iI]?[bB])?|[bB])?\\s*$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "default": "512MB",
+            "examples": [
+              "512KB",
+              "10MB",
+              "1GB"
+            ]
+          },
+          "revalidate_retention": {
+            "description": "How long an expired disk entry carrying an origin `ETag` or\n`Last-Modified` stays available for conditional `304` revalidation\nbefore background cleanup removes it. Default `7d`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\s*[0-9]+\\s*(ms|s|sec|secs|m|min|h|d|w)?\\s*$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "default": "1w",
+            "examples": [
+              "30s",
+              "5m",
+              "1h"
+            ]
+          },
+          "size": {
+            "description": "Total disk budget of the persistent cache tier. Default `2GB`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\s*[0-9]+\\s*([kKmMgG]([iI]?[bB])?|[bB])?\\s*$"
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ],
+            "default": "2GB",
+            "examples": [
+              "512KB",
+              "10MB",
+              "1GB"
             ]
           }
         },

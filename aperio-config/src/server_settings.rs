@@ -175,6 +175,7 @@ pub const SECURITY_PATHS: &[&str] = &[
   "edge.include_offline",
   "scaling.allow_http",
   "scaling.allow_private",
+  "cache.persistent.dir",
 ];
 
 /// Settings read once, when the server starts: a change is stored at once
@@ -191,6 +192,7 @@ pub const RESTART_PATHS: &[&str] = &[
   "edge.token",
   "backup",
   "tls",
+  "cache.persistent.dir",
 ];
 
 /// The sections a settings document (an export, `APERIO_INIT_FILE`, or

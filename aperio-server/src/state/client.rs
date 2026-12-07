@@ -45,6 +45,7 @@ pub(crate) const SERVICE_DECL_IN_SERVICE_STATE: &[(&str, Option<&str>)] = &[
   ("allowed_ips", Some("allowed_ips")),
   ("tunnels", Some("tunnels")),
   ("cache", Some("cache")),
+  ("cache_policy", Some("cache_policy")),
   ("resilience", Some("resilience")),
   // Inverted on arrival: the wire says "do not capture", the handle says
   // whether it captures.
@@ -94,6 +95,7 @@ pub(crate) const SERVICE_SCOPED_DERIVED: &[&str] = &[
   "ungated_warned",
   "allowed_ips_invalid_warned",
   "cache_ignored_warned",
+  "persistent_cache_ignored_warned",
   "scaling_invalid_warned",
   "notices_sent",
   // The service's answer, not the connection's: one service of a process may
@@ -295,7 +297,9 @@ impl ServiceState {
       scaling_invalid_warned: false,
       tunnels: Vec::new(),
       cache: false,
+      cache_policy: None,
       cache_ignored_warned: false,
+      persistent_cache_ignored_warned: false,
       notices_sent: Default::default(),
       resilience: false,
       max_request_body: None,
@@ -554,9 +558,15 @@ pub(crate) struct ServiceState {
   /// The client opted its service into the server-side response cache
   /// (`cache: true` via Ping). Effective only with cache.enabled on.
   pub(crate) cache: bool,
+  /// Full per-service cache policy (path-keyed rules, storage tier, query,
+  /// TTL, Vary, Range, conditional revalidation).
+  pub(crate) cache_policy: Option<aperio_config::ServiceCache>,
   /// Ensures the "cache requested but the server cache is disabled" warning
   /// logs once per connection, not on every heartbeat.
   pub(crate) cache_ignored_warned: bool,
+  /// Ensures the "persistent cache requested but cache.persistent.enabled is off"
+  /// warning logs once per connection.
+  pub(crate) persistent_cache_ignored_warned: bool,
   /// What this connection has already been told about this service, by the
   /// sentence itself: a declaration repeats on every Ping, and a refusal is
   /// news to the client the first time only. See `ConnCtx::notify_once`.

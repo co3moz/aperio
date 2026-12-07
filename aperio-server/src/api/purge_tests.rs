@@ -118,6 +118,7 @@ async fn cache_purge_requires_master_admin() {
       hostname: None,
       path_prefix: None,
       surrogate_key: None,
+      tier: None,
     }),
   )
   .await;
@@ -140,6 +141,7 @@ async fn cache_purge_by_surrogate() {
       path_prefix: None,
       // Surrogate wins even alongside a (here empty-after-trim) host.
       surrogate_key: Some("  prod-1  ".to_string()),
+      tier: None,
     }),
   )
   .await;
@@ -166,6 +168,7 @@ async fn cache_purge_by_host_and_prefix() {
       hostname: Some("A.COM".to_string()),
       path_prefix: Some("/assets/".to_string()),
       surrogate_key: Some("   ".to_string()), // whitespace-only → ignored
+      tier: None,
     }),
   )
   .await;
@@ -188,12 +191,106 @@ async fn cache_purge_empty_body_clears_everything() {
       hostname: Some("".to_string()), // empty → filtered to None
       path_prefix: None,
       surrogate_key: None,
+      tier: None,
     }),
   )
   .await;
   assert_eq!(resp.status(), StatusCode::OK);
   assert_eq!(json_body(resp).await["removed"], 2);
   assert_eq!(state.response_cache.lock().await.stats().entries, 0);
+}
+
+#[tokio::test]
+async fn cache_purge_by_tier_isolates_memory_and_persistent_and_rejects_unknown_tier() {
+  let dir = std::env::temp_dir().join(format!("aperio-purge-tier-{}", uuid::Uuid::new_v4()));
+  let _ = std::fs::create_dir_all(&dir);
+  let state = Arc::new(test_state());
+  state
+    .response_cache
+    .lock()
+    .await
+    .ensure_disk(dir.clone())
+    .unwrap();
+
+  cache_insert(&state, "a.com|/mem", vec![]).await;
+  let disk = state.response_cache.lock().await.disk_handle().unwrap();
+  assert!(disk.insert_bytes(
+    b"disk-body",
+    crate::cache::DiskCommit {
+      key: "a.com|/disk".to_string(),
+      parent_key: String::new(),
+      slice_index: 0,
+      entity_size: 9,
+      host: "a.com".to_string(),
+      uri: "/disk".to_string(),
+      status: 200,
+      headers: vec![],
+      body_len: 9,
+      ttl: std::time::Duration::from_secs(60),
+      swr: std::time::Duration::ZERO,
+      resilient: false,
+      revalidate: true,
+      surrogate_keys: vec![],
+      validators: crate::cache::OriginValidators::default(),
+    },
+    1024 * 1024,
+    1024 * 1024,
+  ));
+
+  let headers = admin_headers(&state).await;
+  // Invalid tier is rejected with 400.
+  let bad = cache_purge_handler(
+    State(state.clone()),
+    ConnectInfo(test_peer()),
+    headers.clone(),
+    Json(CachePurgeRequest {
+      hostname: None,
+      path_prefix: None,
+      surrogate_key: None,
+      tier: Some("bogus".to_string()),
+    }),
+  )
+  .await;
+  assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+  // Purging only memory leaves persistent intact.
+  let mem_only = cache_purge_handler(
+    State(state.clone()),
+    ConnectInfo(test_peer()),
+    headers.clone(),
+    Json(CachePurgeRequest {
+      hostname: None,
+      path_prefix: None,
+      surrogate_key: None,
+      tier: Some("memory".to_string()),
+    }),
+  )
+  .await;
+  assert_eq!(mem_only.status(), StatusCode::OK);
+  assert_eq!(json_body(mem_only).await["removed"], 1);
+  let st = state.response_cache.lock().await.stats();
+  assert_eq!(st.memory.entries, 0);
+  assert!(st.persistent.enabled);
+  assert_eq!(st.persistent.entries, 1);
+
+  // Purging persistent drops the remaining disk entry.
+  let disk_only = cache_purge_handler(
+    State(state.clone()),
+    ConnectInfo(test_peer()),
+    headers,
+    Json(CachePurgeRequest {
+      hostname: None,
+      path_prefix: None,
+      surrogate_key: None,
+      tier: Some("persistent".to_string()),
+    }),
+  )
+  .await;
+  assert_eq!(disk_only.status(), StatusCode::OK);
+  assert_eq!(json_body(disk_only).await["removed"], 1);
+  assert_eq!(state.response_cache.lock().await.stats().entries, 0);
+
+  let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---------------------------------------------------------------------------

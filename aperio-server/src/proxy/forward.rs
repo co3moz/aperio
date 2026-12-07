@@ -22,7 +22,7 @@ use super::*;
 use crate::state::AppState;
 
 pub(crate) mod attempt;
-mod server_side;
+pub(super) mod server_side;
 
 /// Forwards a buffered/streamed HTTP request over the tunnel and maps the
 /// response back. Split out of [`proxy_handler`] so the whole flow runs inside
@@ -561,37 +561,77 @@ pub(crate) async fn proxy_http_request(
     return refuse(&state, Limit::OrgQuota);
   }
 
-  // Server-side response cache (cache.enabled + the client's `cache: true`):
-  // a fresh cached GET answer skips the tunnel round-trip entirely. Only
-  // credential-less plain GETs qualify, and only responses whose
-  // Cache-Control explicitly allowed shared caching were stored.
-  let cache_eligible = state.config().cache_enabled
-    && selected.cache
-    && !visitor
-      .as_ref()
-      .is_some_and(|v| v.forward_client_id.is_some())
-    && crate::cache::request_cacheable(&method_str, &headers);
-  let cache_key = crate::cache::cache_key(request_host.as_deref(), &uri_str);
-  // Single-flight coalescing: the first cacheable miss for a key becomes the
-  // leader (the guard below); concurrent identical misses wait for it and
-  // re-check the cache instead of stampeding the backend on cache expiry.
-  // The guard is held until this handler returns, by then the leader's
-  // response is cached (or proved uncacheable), and its Drop wakes waiters
-  // on every exit path, including errors and failover.
-  let mut _cache_single_flight: Option<CacheSingleFlight> = None;
-  if cache_eligible {
+  // Server-side response cache (cache.enabled + service/rule policy):
+  // a fresh cached GET/HEAD answer skips the tunnel round-trip entirely.
+  // Expired entries with an origin validator trigger conditional revalidation
+  // (`If-None-Match` / `If-Modified-Since` -> `304 Not Modified`).
+  let mut cache_ctx = resolve_request_cache(
+    &state,
+    &selected,
+    &method_str,
+    &uri_str,
+    &uri_path_owned,
+    request_host.as_deref(),
+    &headers,
+    visitor.as_ref(),
+  );
+  // Aligned range-slice caching (`range: {mode: slice}`): splits large media
+  // or blob reads into independently cached persistent disk slices.
+  if let Some(ref ctx) = cache_ctx
+    && let Some(slice_size) = ctx.slice_mode()
+  {
+    match super::cache_slice::try_serve_sliced(
+      &state,
+      &selected,
+      ctx,
+      slice_size,
+      &headers,
+      &method_str,
+      &uri_str,
+      &uri_path_owned,
+      request_host.as_deref(),
+      visitor.as_ref(),
+      start_time,
+    )
+    .await
+    {
+      super::cache_slice::SliceOutcome::Served(resp) => return resp,
+      super::cache_slice::SliceOutcome::Fallback => {}
+    }
+  }
+  // Single-flight coalescing: the first cacheable miss or revalidation for a
+  // key becomes the leader; concurrent identical misses wait up to
+  // `cache.lock_timeout` and re-check the cache instead of stampeding the
+  // backend. Moved into `Attempt` (and into the streaming tee on streamed
+  // responses) so followers wake once the entry is actually committed.
+  let mut cache_single_flight: Option<CacheSingleFlight> = None;
+  if let Some(ref mut ctx) = cache_ctx {
     let mut waited = false;
     loop {
-      let lookup = state.response_cache.lock().await.lookup(
-        &cache_key,
-        std::time::Duration::from_secs(state.config().cache_max_stale),
+      let cfg = state.config();
+      let effective_storage = if cfg.cache_persistent_enabled {
+        ctx.storage
+      } else {
+        aperio_config::CacheStorage::Memory
+      };
+      let lookup = state.response_cache.lock().await.lookup_tiered(
+        &ctx.cache_key,
+        effective_storage,
+        std::time::Duration::from_secs(cfg.cache_max_stale),
+        std::time::Duration::from_secs(cfg.cache_persistent_revalidate_retention),
+        ctx.revalidate,
       );
-      let served_hit = match lookup {
-        crate::cache::SwrLookup::Fresh(hit) => Some(hit),
-        crate::cache::SwrLookup::StaleRevalidate { hit, lead } => {
+      let (served_hit, reval_ctx) = match lookup {
+        crate::cache::TieredLookup::Fresh(hit) => (Some(hit), None),
+        crate::cache::TieredLookup::StaleRevalidate {
+          hit,
+          lead,
+          origin_etag,
+          origin_last_modified,
+          tier,
+        } => {
           if lead {
-            // The revalidation request carries the visitor's headers minus
-            // the conditionals, so the backend answers with a full 200.
+            let ignore_cookies = ctx.ignore_cookies;
             let reval_headers: Vec<(String, String)> = headers
               .iter()
               .filter_map(|(k, v)| {
@@ -604,30 +644,47 @@ pub(crate) async fn proxy_http_request(
                     | "keep-alive"
                     | "upgrade"
                     | "accept-encoding"
-                ) {
+                ) || (ignore_cookies && name == "cookie")
+                {
                   return None;
                 }
                 v.to_str().ok().map(|val| (k.to_string(), val.to_string()))
               })
               .collect();
-            spawn_swr_revalidation(
-              state.clone(),
-              cache_key.clone(),
-              uri_str.clone(),
-              reval_headers,
-              selected.id.clone(),
-              selected.tx.clone(),
-              selected.resilience,
-              selected.service_name.clone(),
-            );
+            spawn_swr_revalidation(SwrRevalidationCtx {
+              state: state.clone(),
+              cache_ctx: ctx.clone(),
+              uri: uri_str.clone(),
+              headers: reval_headers,
+              client_id: selected.id.clone(),
+              client_tx: selected.tx.clone(),
+              service_name: selected.service_name.clone(),
+              server_side_target: selected.server_side_target.clone(),
+              tier,
+              origin_etag,
+              origin_last_modified,
+            });
           }
-          Some(hit)
+          (Some(hit), None)
         }
-        crate::cache::SwrLookup::Miss => None,
+        crate::cache::TieredLookup::NeedsRevalidate {
+          tier,
+          origin_etag,
+          origin_last_modified,
+        } => (
+          None,
+          Some(RevalidationCtx {
+            tier,
+            origin_etag,
+            origin_last_modified,
+          }),
+        ),
+        crate::cache::TieredLookup::Miss => (None, None),
       };
       if let Some(hit) = served_hit {
         let duration = start_time.elapsed();
-        let (status, body_len, response) = cache_hit_response(hit, &headers);
+        let (status, body_len, response) =
+          cache_hit_response_with(hit, &headers, ctx.head_only, ctx.browser_ttl());
         {
           let mut stats = state.stats.lock().await;
           stats.total_requests += 1;
@@ -660,28 +717,29 @@ pub(crate) async fn proxy_http_request(
         telemetry::record_status(&tracing::Span::current(), status);
         return response;
       }
+      // HEAD misses never claim single-flight leadership (they do not store).
+      if ctx.head_only {
+        break;
+      }
       // Followers wait at most once: if the leader's response turned out to
-      // be uncacheable there is nothing to coalesce onto, dispatch normally.
+      // be uncacheable (or lock_timeout elapsed), dispatch normally.
       if waited {
+        ctx.revalidation = reval_ctx;
         break;
       }
       let follow_rx = {
-        // Recover from a poisoned lock instead of panicking: this runs on the
-        // cacheable-request hot path, so one panic under the lock must not turn
-        // every subsequent request into a panic. The in-flight map is valid
-        // regardless of who poisoned it (mirrors the Drop impl above).
         let mut inflight = state
           .cache_inflight
           .lock()
           .unwrap_or_else(|e| e.into_inner());
-        match inflight.get(&cache_key) {
+        match inflight.get(&ctx.cache_key) {
           Some(rx) => Some(rx.clone()),
           None => {
             let (tx, rx) = tokio::sync::watch::channel(false);
-            inflight.insert(cache_key.clone(), rx);
-            _cache_single_flight = Some(CacheSingleFlight {
+            inflight.insert(ctx.cache_key.clone(), rx);
+            cache_single_flight = Some(CacheSingleFlight {
               state: state.clone(),
-              key: cache_key.clone(),
+              key: ctx.cache_key.clone(),
               _done: tx,
             });
             None
@@ -689,14 +747,18 @@ pub(crate) async fn proxy_http_request(
         }
       };
       match follow_rx {
-        // Leader: fall through to the normal dispatch below.
-        None => break,
+        // Leader: carry any revalidation validators into Attempt.
+        None => {
+          ctx.revalidation = reval_ctx;
+          break;
+        }
         Some(mut rx) => {
           waited = true;
-          // `changed()` returns immediately once the leader's guard drops
-          // (the sender is dropped with it); the timeout only bounds a
-          // leader that itself hangs on the gateway timeout.
-          let _ = tokio::time::timeout(state.config().gateway_response_timeout, rx.changed()).await;
+          let wait_budget = state
+            .config()
+            .cache_lock_timeout
+            .min(state.config().gateway_response_timeout);
+          let _ = tokio::time::timeout(wait_budget, rx.changed()).await;
         }
       }
     }
@@ -840,6 +902,12 @@ pub(crate) async fn proxy_http_request(
         continue;
       }
       if k.as_str() == "cookie" {
+        // When `ignore_cookies: true` is active on the matched cache rule,
+        // never send cookies to the origin so personalized content cannot
+        // enter a shared cache entry.
+        if cache_ctx.as_ref().is_some_and(|c| c.ignore_cookies) {
+          continue;
+        }
         let filtered = cookies_without_aperios(val_str);
         if !filtered.is_empty() {
           serialized_headers.push((k.to_string(), filtered));
@@ -924,8 +992,8 @@ pub(crate) async fn proxy_http_request(
     streamed_body,
     streamed_bytes,
     serialized_headers,
-    cache_eligible,
-    cache_key,
+    cache_ctx,
+    cache_single_flight,
     marks: attempt::Marks {
       start: start_time,
       client_ready_at,
