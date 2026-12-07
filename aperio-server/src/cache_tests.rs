@@ -74,7 +74,7 @@ fn test_cache_store_and_expiry() {
   );
   let hit = cache.get("h|/a", Duration::ZERO).expect("hit");
   assert_eq!(hit.status, 200);
-  assert_eq!(hit.body.as_ref(), b"hello");
+  assert_eq!(hit.body.as_bytes().unwrap().as_ref(), b"hello");
   assert!(cache.get("h|/b", Duration::ZERO).is_none());
 
   // Zero-TTL entries expire immediately.
@@ -230,7 +230,7 @@ fn test_serve_stale_outage_semantics() {
   assert!(cache.get("h|/r", max_stale).is_none(), "fresh path misses");
   let hit = cache.get_for_outage("h|/r", max_stale).expect("stale hit");
   assert!(hit.stale);
-  assert_eq!(hit.body.as_ref(), b"stale-ok");
+  assert_eq!(hit.body.as_bytes().unwrap().as_ref(), b"stale-ok");
   // The fresh-path miss must not have dropped the resilient entry.
   assert!(cache.get_for_outage("h|/r", max_stale).is_some());
 
@@ -293,7 +293,7 @@ fn test_swr_lookup_and_leader_election() {
     SwrLookup::StaleRevalidate { hit, lead } => {
       assert!(lead);
       assert!(hit.stale);
-      assert_eq!(hit.body.as_ref(), b"stale-ok");
+      assert_eq!(hit.body.as_bytes().unwrap().as_ref(), b"stale-ok");
     }
     _ => panic!("expected a stale-while-revalidate hit"),
   }
@@ -314,7 +314,7 @@ fn test_swr_lookup_and_leader_election() {
     Vec::new(),
   );
   match cache.lookup("h|/swr", Duration::ZERO) {
-    SwrLookup::Fresh(hit) => assert_eq!(hit.body.as_ref(), b"fresh"),
+    SwrLookup::Fresh(hit) => assert_eq!(hit.body.as_bytes().unwrap().as_ref(), b"fresh"),
     _ => panic!("expected a fresh hit after the refresh"),
   }
   // Entries without an SWR window still miss once expired.

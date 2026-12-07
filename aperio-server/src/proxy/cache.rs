@@ -157,9 +157,15 @@ pub(crate) fn cache_hit_response(
     crate::cache::RangeOutcome::Unsatisfiable => 416,
     crate::cache::RangeOutcome::Full => hit.status,
   };
+  let cache_status_hdr = if hit.revalidated {
+    "revalidated"
+  } else {
+    "hit"
+  };
   let mut builder = Response::builder()
     .status(StatusCode::from_u16(status).unwrap_or(StatusCode::OK))
-    .header("x-aperio-cache", "hit")
+    .header("x-aperio-cache", cache_status_hdr)
+    .header("x-aperio-cache-tier", hit.tier.as_str())
     .header("age", hit.age_secs.to_string());
   if hit.stale {
     builder = builder.header("x-aperio-stale", "true");
@@ -208,14 +214,7 @@ pub(crate) fn cache_hit_response(
   let (bytes, body) = if not_modified {
     (0u64, Body::empty())
   } else {
-    match range_outcome {
-      crate::cache::RangeOutcome::Partial(start, end) => {
-        let slice = hit.body.slice(start..=end);
-        (slice.len() as u64, Body::from(slice))
-      }
-      crate::cache::RangeOutcome::Unsatisfiable => (0u64, Body::empty()),
-      crate::cache::RangeOutcome::Full => (hit.body.len() as u64, Body::from(hit.body)),
-    }
+    hit.body.into_http_body(range_outcome, false)
   };
   let response = builder
     .body(body)

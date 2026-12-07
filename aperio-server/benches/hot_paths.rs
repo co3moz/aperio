@@ -10,8 +10,16 @@
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
-#[path = "../src/cache.rs"]
-mod cache;
+#[path = "../src/cache/key.rs"]
+mod key;
+
+#[path = "../src/cache/policy.rs"]
+mod policy;
+
+mod cache {
+  pub(crate) use super::key::cache_key;
+  pub(crate) use super::policy::{evaluate_range, response_cache_ttl};
+}
 
 #[path = "../src/protocol.rs"]
 mod protocol;

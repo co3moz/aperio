@@ -18,9 +18,11 @@ fn hit(
   crate::cache::CacheHit {
     status,
     headers,
-    body: body.to_vec().into(),
+    body: crate::cache::CacheBody::Memory(body.to_vec().into()),
     age_secs: 3,
     stale,
+    tier: crate::cache::CacheTier::Memory,
+    revalidated: false,
   }
 }
 
