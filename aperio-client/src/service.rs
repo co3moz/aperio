@@ -150,6 +150,38 @@ pub(crate) async fn run_service(
             if let Ok(g) = HeaderValue::from_str(&spec.instance_group) {
               req.headers_mut().insert("x-aperio-instance", g);
             }
+            // Announce required and optional server modules for this connection
+            // so the server can activate approved on-demand modules or reject
+            // with HTTP 424 when a hard requirement is unavailable.
+            let mut merged_reqs: Vec<String> = Vec::new();
+            let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+            for svc in &services {
+              for raw in &svc.spec.requires {
+                let (id, optional) = aperio_config::parse_require_spec(raw);
+                if id.is_empty() {
+                  continue;
+                }
+                if seen_ids.insert(id.clone()) {
+                  merged_reqs.push(raw.clone());
+                } else if !optional {
+                  // Promote an earlier optional entry to required if any
+                  // service on the shared socket requires it strictly.
+                  if let Some(slot) = merged_reqs
+                    .iter_mut()
+                    .find(|e| aperio_config::parse_require_spec(e).0 == id)
+                  {
+                    *slot = raw.clone();
+                  }
+                }
+              }
+            }
+            if !merged_reqs.is_empty()
+              && let Ok(val) = HeaderValue::from_str(&merged_reqs.join(","))
+            {
+              req
+                .headers_mut()
+                .insert(aperio_config::REQUIRE_MODULES_HEADER, val);
+            }
             Ok(req)
           }
           Err(e) => Err(format!("Invalid token header format: {:?}", e)),
@@ -190,6 +222,31 @@ pub(crate) async fn run_service(
             if let Some(refused) = crate::dial::unpaired_server(&response) {
               error!("[{}] Refusing to serve: {}", label, refused);
               break 'connection;
+            }
+            // Log active server modules and warn when an explicitly optional
+            // module requested by this client is not enabled on the server.
+            if let Some(active_hdr) = response
+              .headers()
+              .get(aperio_config::MODULES_HEADER)
+              .and_then(|v| v.to_str().ok())
+            {
+              let active: std::collections::HashSet<&str> = active_hdr
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+              for svc in &services {
+                for raw in &svc.spec.requires {
+                  let (id, optional) = aperio_config::parse_require_spec(raw);
+                  if optional && !active.contains(id.as_str()) {
+                    warn!(
+                      "[{}] Optional server module '{}' is not active on this server; features backed by it will stay inactive.",
+                      svc.spec.label(),
+                      id
+                    );
+                  }
+                }
+              }
             }
             // The server announces what this token may open for one service.
             // Published for the siblings waiting on it above; refreshed on
@@ -497,6 +554,7 @@ pub(crate) async fn run_service(
                   connections_max: (s.connections_min < s.connections).then_some(s.connections),
                   config_notes: s.config_notes.clone(),
                   metrics_labels: s.metrics_labels.clone(),
+                  modules: s.modules.clone(),
                 }
               })
               .collect();
@@ -805,6 +863,18 @@ pub(crate) async fn run_service(
                   .filter(|d| !d.is_empty())
                   .unwrap_or("this client and this server are not a supported pairing");
                 error!("[{}] Refused by the server: {}", label, detail);
+              } else if code == 424 {
+                let detail = resp
+                  .body()
+                  .as_ref()
+                  .and_then(|b| std::str::from_utf8(b).ok())
+                  .map(str::trim)
+                  .filter(|d| !d.is_empty())
+                  .unwrap_or("one or more required server modules are not active");
+                error!(
+                  "[{}] Required server module unavailable (HTTP 424): {}",
+                  label, detail
+                );
               } else {
                 error!(
                   "[{}] Server rejected the connection with HTTP {}.",

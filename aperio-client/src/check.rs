@@ -251,6 +251,12 @@ pub(crate) async fn run_check(settings: &ClientSettings, config: Option<&str>) -
             .ok()
             .map(|v| {
               r.headers_mut().insert("Authorization", v);
+              if !settings.requires.is_empty()
+                && let Ok(reqs) = HeaderValue::from_str(&settings.requires.join(","))
+              {
+                r.headers_mut()
+                  .insert(aperio_config::REQUIRE_MODULES_HEADER, reqs);
+              }
               r
             })
         });
@@ -278,7 +284,31 @@ pub(crate) async fn run_check(settings: &ClientSettings, config: Option<&str>) -
                       rtt.as_millis()
                     ),
                   );
+                  if let Some(mods) = response
+                    .headers()
+                    .get(aperio_config::MODULES_HEADER)
+                    .and_then(|v| v.to_str().ok())
+                  {
+                    let display = if mods.trim().is_empty() {
+                      "(base only)".to_string()
+                    } else {
+                      mods.to_string()
+                    };
+                    pass("server modules", display);
+                  }
                 }
+              }
+              Ok(Err(tokio_tungstenite::tungstenite::Error::Http(resp)))
+                if resp.status().as_u16() == 424 =>
+              {
+                let detail = resp
+                  .body()
+                  .as_ref()
+                  .and_then(|b| std::str::from_utf8(b).ok())
+                  .map(str::trim)
+                  .unwrap_or("a required server module is not active")
+                  .to_string();
+                fail("required modules", detail, &mut failures)
               }
               Ok(Err(tokio_tungstenite::tungstenite::Error::Http(resp)))
                 if resp.status().as_u16() == 426 =>

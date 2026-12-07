@@ -54,6 +54,11 @@ pub(crate) enum ApiCommand {
   /// Server settings overrides
   #[command(subcommand)]
   Settings(SettingsCmd),
+  /// Server modules: list installed/official modules and switch lifecycle modes
+  #[command(subcommand)]
+  Modules(ModulesCmd),
+  /// Active server capabilities (enabled modules, UI slots, version)
+  Capabilities,
   /// Audit trail
   #[command(subcommand)]
   Audit(AuditCmd),
@@ -836,4 +841,17 @@ pub(crate) struct ExposeRevisionArgs {
   pub(crate) id: String,
   #[arg(long)]
   pub(crate) revision: u64,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ModulesCmd {
+  /// List all official and dynamically loaded server modules with their status
+  List,
+  /// Switch a module's lifecycle mode (`enabled`, `on-demand`, or `disabled`)
+  Mode {
+    /// Module ID (for example `inbox`, `waf`, `otel`)
+    id: String,
+    /// Target mode: `enabled`, `on-demand`, or `disabled`
+    mode: String,
+  },
 }
