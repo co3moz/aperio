@@ -6,6 +6,10 @@ project follows semantic versioning per release tag.
 
 ## [Unreleased]
 
+### Security
+
+- **`serde_json` is upgraded to 1.0.157 for `RUSTSEC-2026-0649` and `RUSTSEC-2026-0650`.** The two advisories cover stack overflow when parsing `Value` from untrusted input and skipped JSON validation when deserializing `RawValue` from a map; updating `Cargo.lock` to the patched release resolves both without changing any API or wire format.
+
 ### Added
 
 - **Two-tier response cache with persistent disk storage and streaming tee-to-cache.** Alongside the default 64 MB in-memory tier (`cache.size`, capped per object by `cache.max_object_size`), the server now supports an NGINX-style persistent disk tier (`cache.persistent.enabled`, `cache.persistent.dir`, `cache.persistent.size`, `cache.persistent.max_file_size`, `cache.persistent.revalidate_retention`, `cache.persistent.evict_interval`) backed by a two-level hashed body directory and SQLite `index.db` that survives restarts. Streamed responses larger than 32 KB (including `server_side` targets) are now teed into memory or disk as chunks flow without delaying TTFB, and `storage: auto` spills responses above `cache.max_object_size` straight to disk.
