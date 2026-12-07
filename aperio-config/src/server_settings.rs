@@ -15,7 +15,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{ServerAccess, Site};
+use crate::{ModulesSettings, ServerAccess, Site};
 
 /// The environment variables the server still reads, all of them needed
 /// before its database exists. Everything else is a [`ServerSettings`] field.
@@ -49,6 +49,10 @@ pub const BOOT_ENV: &[(&str, &str)] = &[
   (
     "APERIO_INIT_FILE",
     "A settings document (yaml or json) applied to an empty database on the first start, the way a container is set up without a click.",
+  ),
+  (
+    "APERIO_MODULES",
+    "Comma-separated module ids or `@meta-pack` names enabled at startup (e.g. `tunnels,waf,tls,alerts`).",
   ),
 ];
 
@@ -127,6 +131,9 @@ pub struct ServerSettings {
   pub shutdown: Shutdown,
   /// The availability history behind the dashboard's Uptime panel.
   pub uptime: Uptime,
+  /// Dynamic and official server modules: which modules are enabled, approved
+  /// for on-demand client activation, or disabled, plus per-module settings.
+  pub modules: ModulesSettings,
   /// What the server does for a hostname, or a path under one, by itself:
   /// answers without a client, policy on proxied traffic, and what a
   /// hostname says when nothing serves it. Each setting comes from the most
@@ -176,6 +183,8 @@ pub const SECURITY_PATHS: &[&str] = &[
   "scaling.allow_http",
   "scaling.allow_private",
   "cache.persistent.dir",
+  "modules.dir",
+  "modules.allow_unsigned",
 ];
 
 /// Settings read once, when the server starts: a change is stored at once
@@ -193,6 +202,7 @@ pub const RESTART_PATHS: &[&str] = &[
   "backup",
   "tls",
   "cache.persistent.dir",
+  "modules.dir",
 ];
 
 /// The sections a settings document (an export, `APERIO_INIT_FILE`, or

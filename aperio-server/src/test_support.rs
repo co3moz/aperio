@@ -280,6 +280,7 @@ pub(crate) fn test_state_with(config: ServerConfig) -> AppState {
     settings_store: Mutex::new(crate::store::settings::SettingsStore::load(&settings_dir)),
     started_with: Arc::new(aperio_config::server_settings::ServerSettings::default()),
     data_dir: settings_dir.clone(),
+    modules: crate::modules::ModuleHost::new(&Default::default(), &settings_dir, &[]),
     exposes: Mutex::new(crate::expose_manager::ExposeManager::load(
       &test_temp_root()
         .join(format!("exposes-{}", uuid::Uuid::new_v4()))

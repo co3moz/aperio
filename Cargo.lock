@@ -108,6 +108,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 
 [[package]]
+name = "aperio-abi"
+version = "0.13.1"
+
+[[package]]
 name = "aperio-client"
 version = "0.13.1"
 dependencies = [
@@ -157,10 +161,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperio-sdk"
+version = "0.13.1"
+dependencies = [
+ "aperio-abi",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aperio-server"
 version = "0.13.1"
 dependencies = [
+ "aperio-abi",
  "aperio-config",
+ "aperio-sdk",
  "argon2",
  "axum",
  "base64 0.22.1",
@@ -177,6 +192,7 @@ dependencies = [
  "instant-acme",
  "jsonwebtoken",
  "libc",
+ "libloading",
  "mime_guess",
  "mutants",
  "openssl",
@@ -1815,6 +1831,16 @@ name = "libc"
 version = "0.2.186"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
+
+[[package]]
+name = "libloading"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
+dependencies = [
+ "cfg-if",
+ "windows-link",
+]
 
 [[package]]
 name = "libsqlite3-sys"

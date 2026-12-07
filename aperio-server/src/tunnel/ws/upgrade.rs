@@ -170,7 +170,15 @@ impl ConnCtx {
   /// into a disabled bridge should be able to see that it is doing so.
   pub(super) async fn on_otlp_export(&self, signal: String, data: String) {
     use base64::Engine;
-    if !self.state.config().otel_bridge {
+    if self.state.modules.has_dynamic_module("otel")
+      && self.state.modules.run_tunnel_msg(
+        &self.client_id,
+        &serde_json::json!({ "type": "otlp_export", "signal": signal, "data": data }),
+      )
+    {
+      return;
+    }
+    if !self.state.modules.is_active("otel") || !self.state.config().otel_bridge {
       warn!(
         "Client {} sent an OTel export but the bridge is not enabled",
         self.client_id

@@ -46,6 +46,56 @@ pub(crate) async fn proxy_http_request(
   let uri_str = uri_without_token(&uri);
   let start_time = Instant::now();
 
+  // 0. Dynamic module pre-request hooks (`CAP_REQUEST_PRE`, e.g. WAF / custom guards).
+  let mod_pre_req = aperio_sdk::types::RequestView {
+    method: method_str.clone(),
+    host: extract_request_host(&headers),
+    path: uri.path().to_string(),
+    query: uri.query().map(str::to_string),
+    caller_ip: caller_ip.to_string(),
+    headers: headers
+      .iter()
+      .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
+      .collect(),
+    content_length: headers
+      .get("content-length")
+      .and_then(|v| v.to_str().ok())
+      .and_then(|s| s.parse::<u64>().ok()),
+  };
+  let mut headers = headers;
+  match state.modules.run_request_pre(&mod_pre_req) {
+    aperio_sdk::types::RequestDecision::Allow => {}
+    aperio_sdk::types::RequestDecision::Deny {
+      status,
+      body: deny_body,
+      headers: deny_headers,
+    } => {
+      let code = StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN);
+      let mut builder = Response::builder().status(code);
+      for (k, v) in deny_headers {
+        builder = builder.header(k, v);
+      }
+      return builder
+        .body(Body::from(deny_body))
+        .unwrap_or_else(|_| (code, "Denied by module").into_response());
+    }
+    aperio_sdk::types::RequestDecision::ModifyHeaders { add, remove } => {
+      for name in remove {
+        if let Ok(hn) = HeaderName::from_bytes(name.as_bytes()) {
+          headers.remove(&hn);
+        }
+      }
+      for (k, v) in add {
+        if let (Ok(hn), Ok(hv)) = (
+          HeaderName::from_bytes(k.as_bytes()),
+          HeaderValue::from_str(&v),
+        ) {
+          headers.insert(hn, hv);
+        }
+      }
+    }
+  }
+
   // 1. Per-IP Rate Limiting (Token Bucket)
   if !state.check_rate_limit(caller_ip).await {
     log_request_failure(

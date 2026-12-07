@@ -41,6 +41,21 @@ pub(crate) fn data_dir() -> String {
     .unwrap_or_else(|| "./data".to_string())
 }
 
+/// Comma-separated module ids or `@meta-pack` names from `APERIO_MODULES`.
+pub(crate) fn boot_modules() -> Vec<String> {
+  std::env::var("APERIO_MODULES")
+    .ok()
+    .map(|raw| {
+      raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+    })
+    .unwrap_or_default()
+}
+
 /// Reads an apply document (yaml or json): the first-start document,
 /// `apply` and `check`. Read with the loader the client reads `aperio.yaml`
 /// with, so `${VAR}` keeps a secret out of the file and `include:` splits it

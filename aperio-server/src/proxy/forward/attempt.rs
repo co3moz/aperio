@@ -839,9 +839,33 @@ impl Attempt<'_> {
             });
           }
 
+          // Post-response hook for active dynamic modules (`CAP_REQUEST_POST`,
+          // e.g. dynamic `inbox`, custom analytics or access-log plugins).
+          state.modules.run_request_post(&aperio_sdk::types::TxView {
+            id: request_id.clone(),
+            timestamp: Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+            method: method_str.clone(),
+            host: request_host.clone(),
+            uri: uri_str.clone(),
+            status: tunnel_res.status,
+            duration_ms: duration.as_millis() as u64,
+            caller_ip: caller_ip.to_string(),
+            org_id: selected.org_id.clone(),
+            service: selected.service_name.clone(),
+            webhook_inbox: selected.webhook_inbox,
+            request_headers: capture_req_headers.clone(),
+            request_body_b64: capture_req_body.clone(),
+            body_truncated: capture_req_truncated || stream_request,
+          });
+
           // Webhook inbox: services that opted in (`webhook_inbox: true`) get
-          // every inbound POST persisted for browsing and re-firing.
-          if selected.webhook_inbox && method_str.eq_ignore_ascii_case("POST") {
+          // every inbound POST persisted for browsing and re-firing when the
+          // `inbox` module is active (handled by the dynamic module if loaded).
+          if selected.webhook_inbox
+            && method_str.eq_ignore_ascii_case("POST")
+            && state.modules.is_active("inbox")
+            && !state.modules.has_dynamic_module("inbox")
+          {
             state
               .inbox_store
               .lock()

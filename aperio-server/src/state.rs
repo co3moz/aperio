@@ -417,6 +417,8 @@ pub(crate) struct AppState {
   pub(crate) started_with: Arc<aperio_config::server_settings::ServerSettings>,
   /// The data directory, from the boot environment.
   pub(crate) data_dir: String,
+  /// Dynamic and official module host (`libloading` + lifecycle + capabilities).
+  pub(crate) modules: Arc<crate::modules::ModuleHost>,
   /// Durable public listener resources and their live sockets.
   pub(crate) exposes: Mutex<crate::expose_manager::ExposeManager>,
   /// True when the admin dashboard is served (`dashboard.enabled`); the
@@ -772,6 +774,13 @@ impl AppState {
       self.config().outbound_policy.clone(),
     );
     self.broadcast_event(event, &data, &org);
+    let mod_ev = aperio_sdk::types::EventView {
+      event: event.to_string(),
+      timestamp: chrono::Local::now().to_rfc3339(),
+      org_id: org.clone(),
+      data: data.clone(),
+    };
+    self.modules.run_event(&mod_ev);
     self.publish_event_topic(event, data, org).await;
   }
 

@@ -19,6 +19,7 @@ mod jwt;
 mod limits;
 mod live;
 mod metrics_labels;
+mod modules;
 mod oidc;
 mod otlp_identity;
 mod outbound;
