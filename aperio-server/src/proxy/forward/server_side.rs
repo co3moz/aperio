@@ -31,7 +31,7 @@ use crate::state::stream::TunnelResponse;
 /// makes for the relayed path: a small upload is already in memory and a large
 /// one should not be. Carrying the limit with the stream keeps the cap where
 /// the bytes are counted.
-pub(super) enum RequestBody {
+pub(in crate::proxy) enum RequestBody {
   Buffered(Vec<u8>),
   Stream(axum::body::Body, u64),
 }
@@ -41,7 +41,7 @@ pub(super) enum RequestBody {
 /// `None` means the request never produced a response, which is the same thing
 /// a lost client means to the caller: it falls into the failure arm and is
 /// logged and counted there.
-pub(super) async fn fetch(
+pub(in crate::proxy) async fn fetch(
   state: Arc<AppState>,
   target: &str,
   method: &str,

@@ -83,6 +83,28 @@ pub(crate) async fn build_state(
   let lockout_secs = config.login_lockout_secs;
   let audit_max_size = config.audit_max_size;
   let audit_max_files = config.audit_max_files;
+  let response_cache = if config.cache_persistent_enabled {
+    match crate::cache::ResponseCache::with_disk(std::path::PathBuf::from(
+      &config.cache_persistent_dir,
+    )) {
+      Ok(cache) => {
+        tracing::info!(
+          "Persistent disk cache enabled at {}",
+          config.cache_persistent_dir
+        );
+        cache
+      }
+      Err(e) => {
+        error!(
+          "Failed to open persistent disk cache at {}: {e}; continuing with memory-only cache",
+          config.cache_persistent_dir
+        );
+        crate::cache::ResponseCache::default()
+      }
+    }
+  } else {
+    crate::cache::ResponseCache::default()
+  };
 
   let dashboard_enabled = settings.dashboard.enabled;
 
@@ -183,7 +205,7 @@ pub(crate) async fn build_state(
     sso_states: Mutex::new(HashMap::new()),
     tcp_streams: Mutex::new(HashMap::new()),
     udp_streams: Mutex::new(HashMap::new()),
-    response_cache: Mutex::new(crate::cache::ResponseCache::default()),
+    response_cache: Mutex::new(response_cache),
     cache_inflight: std::sync::Mutex::new(std::collections::HashMap::new()),
     endpoint_stats: Mutex::new(crate::state::EndpointStats::default()),
     route_trends: Mutex::new(crate::state::RouteTrends::default()),

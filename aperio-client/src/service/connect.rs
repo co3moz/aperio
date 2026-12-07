@@ -256,15 +256,17 @@ pub(crate) fn forward_context(
   // Reqwest Client to make local forwarding requests. Same-site backend
   // redirects (http→https, same root domain) are followed transparently;
   // everything else passes through to the visitor.
+  //
+  // `read_timeout` (not whole-request `.timeout`) bounds waiting for response
+  // headers and idle gaps between streamed body chunks without aborting an
+  // active large file download at `timeout_secs`.
+  let timeout = Duration::from_secs(spec.timeout_secs);
   let mut builder = crate::proxy::http::backend_client_builder()
     .redirect(crate::proxy::http::redirect_policy(spec.max_redirects))
-    .timeout(Duration::from_secs(spec.timeout_secs));
-  // Connect and whole-request budgets are different questions: one is "is this
-  // host reachable", the other "is this backend slow". Unset leaves the single
-  // budget covering both, which is what this always did.
-  if let Some(secs) = spec.connect_timeout {
-    builder = builder.connect_timeout(Duration::from_secs(secs));
-  }
+    .connect_timeout(Duration::from_secs(
+      spec.connect_timeout.unwrap_or(spec.timeout_secs),
+    ))
+    .read_timeout(timeout);
   // Validated by `build_specs` before any service is spawned, on the first
   // load and on every reload, so an unusable value never reaches here. If one
   // somehow does, the floor is dropped rather than the process: killing every

@@ -188,7 +188,6 @@ pub(crate) struct ServerConfig {
   pub(crate) cache_max_bytes: u64,
   /// Largest single response body kept in memory (`cache.max_object_size`,
   /// default 4 MiB, capped at `cache_max_bytes / 4`).
-  #[allow(dead_code)] // Wired into CacheManager in Phase 2.
   pub(crate) cache_max_object_bytes: u64,
   /// Seconds an expired resilient cache entry stays servable while its
   /// route has no healthy client (`cache.max_stale`, default 3600;
@@ -196,30 +195,23 @@ pub(crate) struct ServerConfig {
   pub(crate) cache_max_stale: u64,
   /// Maximum time concurrent misses wait on an in-flight leader
   /// (`cache.lock_timeout`, default 5s).
-  #[allow(dead_code)] // Wired into CacheManager in Phase 2.
   pub(crate) cache_lock_timeout: Duration,
   /// On-disk persistent cache tier enabled (`cache.persistent.enabled`).
-  #[allow(dead_code)] // Wired into CacheManager in Phase 2.
   pub(crate) cache_persistent_enabled: bool,
   /// Directory holding the persistent disk cache (`cache.persistent.dir` or
   /// `<data_dir>/cache`).
-  #[allow(dead_code)] // Wired into CacheManager in Phase 2.
   pub(crate) cache_persistent_dir: String,
   /// Total disk budget for the persistent cache tier (`cache.persistent.size`,
   /// default 2 GiB).
-  #[allow(dead_code)] // Wired into CacheManager in Phase 2.
   pub(crate) cache_persistent_max_bytes: u64,
   /// Largest single full response body stored on disk
   /// (`cache.persistent.max_file_size`, default 512 MiB).
-  #[allow(dead_code)] // Wired into CacheManager in Phase 2.
   pub(crate) cache_persistent_max_file_bytes: u64,
   /// Seconds an expired disk entry with an origin validator stays kept for
   /// conditional `304` revalidation (`cache.persistent.revalidate_retention`).
-  #[allow(dead_code)] // Wired into CacheManager in Phase 2.
   pub(crate) cache_persistent_revalidate_retention: u64,
   /// Interval between background persistent cache eviction sweeps
   /// (`cache.persistent.evict_interval`).
-  #[allow(dead_code)] // Wired into CacheManager in Phase 2.
   pub(crate) cache_persistent_evict_interval: Duration,
   /// Streamed-data backlog at which the producing client is asked to pause
   /// a stream (advanced.stream.pause_at, default 2 MiB). Protocol v3 flow

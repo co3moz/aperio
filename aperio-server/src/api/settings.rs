@@ -244,6 +244,24 @@ pub(crate) async fn swap_config(state: &Arc<AppState>, new_config: ServerConfig)
   if old_config.cache_enabled && !new_config.cache_enabled {
     state.response_cache.lock().await.clear();
   }
+  if !old_config.cache_persistent_enabled && new_config.cache_persistent_enabled {
+    if let Err(e) = state
+      .response_cache
+      .lock()
+      .await
+      .ensure_disk(std::path::PathBuf::from(&new_config.cache_persistent_dir))
+    {
+      tracing::error!(
+        "Failed to open persistent disk cache at {}: {e}",
+        new_config.cache_persistent_dir
+      );
+    } else {
+      info!(
+        "Persistent disk cache enabled at {}",
+        new_config.cache_persistent_dir
+      );
+    }
+  }
   if old_config.login_lockout_threshold != new_config.login_lockout_threshold
     || old_config.login_lockout_secs != new_config.login_lockout_secs
   {

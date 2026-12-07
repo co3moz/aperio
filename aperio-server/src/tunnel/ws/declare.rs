@@ -317,6 +317,32 @@ impl ConnCtx {
           .to_string(),
       );
     }
+    if state.config().cache_enabled
+      && !state.config().cache_persistent_enabled
+      && cache_policy
+        .as_ref()
+        .is_some_and(aperio_config::ServiceCache::uses_persistent)
+      && !handle
+        .service_at(service_index)
+        .persistent_cache_ignored_warned
+    {
+      handle
+        .service_at_mut(service_index)
+        .persistent_cache_ignored_warned = true;
+      warn!(
+        "Client {} requested persistent disk caching but cache.persistent.enabled is off; \
+         entries will stay in memory when under cache.max_object_size",
+        client_id
+      );
+      self.notify_once(
+        handle,
+        service_index,
+        declaration.service.as_deref(),
+        "`cache:` requested persistent disk storage, but this server's persistent cache is off \
+         (`cache.persistent.enabled`), so entries stay in memory when under the memory object cap"
+          .to_string(),
+      );
+    }
     if handle.service_at(service_index).max_request_body != max_request_body {
       handle.service_at_mut(service_index).max_request_body = max_request_body;
       if let Some(limit) = max_request_body {

@@ -489,6 +489,14 @@ impl DiskCache {
     DiskLookup::Miss
   }
 
+  /// Returns the status and stored headers of an existing disk entry, used to
+  /// evaluate merged headers on a `304 Not Modified` revalidation.
+  pub(crate) fn stored_entry_meta(&self, key: &str) -> Option<(u16, Vec<(String, String)>)> {
+    let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+    let e = load_entry(&conn, key)?;
+    Some((e.status, e.headers))
+  }
+
   /// Refreshes an expired disk entry in-place after an origin `304 Not
   /// Modified` response: zero bytes rewritten on disk!
   pub(crate) fn refresh_revalidated(

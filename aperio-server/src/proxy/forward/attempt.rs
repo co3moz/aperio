@@ -76,8 +76,8 @@ pub(super) struct Attempt<'a> {
   pub(super) streamed_body: Option<Body>,
   pub(super) streamed_bytes: Arc<AtomicU64>,
   pub(super) serialized_headers: Vec<(String, String)>,
-  pub(super) cache_eligible: bool,
-  pub(super) cache_key: String,
+  pub(super) cache_ctx: Option<ResolvedRequestCache>,
+  pub(super) cache_single_flight: Option<CacheSingleFlight>,
   pub(super) marks: Marks,
   pub(super) capture: Capture,
   pub(super) request_id: RequestIdPolicy,
@@ -103,8 +103,8 @@ impl Attempt<'_> {
       mut streamed_body,
       streamed_bytes,
       serialized_headers,
-      cache_eligible,
-      cache_key,
+      mut cache_ctx,
+      mut cache_single_flight,
       marks:
         Marks {
           start: start_time,
@@ -177,6 +177,13 @@ impl Attempt<'_> {
       });
       let (tx_response, rx_response) = oneshot::channel::<TunnelResponse>();
 
+      let mut attempt_headers = serialized_headers.clone();
+      if let Some(ref ctx) = cache_ctx
+        && let Some(ref rev) = ctx.revalidation
+      {
+        apply_revalidation_headers(&mut attempt_headers, rev);
+      }
+
       // Served from this server rather than relayed. Nothing is registered in
       // `pending_requests` and nothing goes over the tunnel: the answer is
       // fetched here and handed back through the same channel, so the response
@@ -187,7 +194,7 @@ impl Attempt<'_> {
         let st = state.clone();
         let method = method_str.clone();
         let pq = uri_str.clone();
-        let hdrs = serialized_headers.clone();
+        let hdrs = attempt_headers.clone();
         // Streamed when the visitor's upload is big enough to be worth it,
         // buffered otherwise, the same choice `forward.rs` makes for the
         // relayed path. Taken here rather than in the dispatch below, which
@@ -243,7 +250,7 @@ impl Attempt<'_> {
       // The dispatched headers are this attempt's: the same list plus the
       // request id, appended here rather than baked in above because the id can
       // differ per attempt when none was adopted from the visitor.
-      let mut dispatch_headers = serialized_headers.clone();
+      let mut dispatch_headers = attempt_headers;
       if let Some(ref id) = correlation_id {
         dispatch_headers.push((request_id_header.clone(), id.clone()));
       }
@@ -497,6 +504,60 @@ impl Attempt<'_> {
           let status_code =
             StatusCode::from_u16(tunnel_res.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
 
+          // Conditional origin revalidation (`If-None-Match` / `If-Modified-Since`
+          // -> `304 Not Modified`): refresh the stored memory/disk entry in-place
+          // with zero body transfer and serve the visitor straight from cache.
+          if tunnel_res.status == 304
+            && let Some(ref ctx) = cache_ctx
+            && let Some(ref rev) = ctx.revalidation
+          {
+            if let Some(hit) = handle_origin_304(&state, ctx, rev, &tunnel_res.headers).await {
+              drop(cache_single_flight.take());
+              let (status, body_len, response) = cache_hit_response_with(
+                hit,
+                &ctx.visitor_headers,
+                ctx.head_only,
+                ctx.browser_ttl(),
+              );
+              {
+                let mut stats = state.stats.lock().await;
+                stats.successful_requests += 1;
+                stats.total_bytes_transferred += body_len;
+              }
+              state.persistent_stats.lock().await.record_request_labeled(
+                true,
+                0,
+                body_len,
+                duration.as_millis() as u64,
+                Some(selected.token_name.as_deref().unwrap_or("master")),
+                request_host.as_deref(),
+                selected.org_id.as_deref(),
+              );
+              log_request_success(
+                &state,
+                request_id.clone(),
+                &method_str,
+                &uri_str,
+                status,
+                duration,
+                request_host.as_deref(),
+                Some(&selected.id),
+                selected.token_name.as_deref(),
+                selected.org_id.clone(),
+              )
+              .await;
+              telemetry::record_status(&tracing::Span::current(), status);
+              break response;
+            }
+            // The cached entry was evicted while revalidation was in flight:
+            // re-dispatch once without conditional headers so the visitor gets
+            // a complete 200 rather than a bodyless 304.
+            if let Some(ref mut ctx) = cache_ctx {
+              ctx.revalidation = None;
+            }
+            continue;
+          }
+
           // Passive outlier ejection: a server error counts against the serving
           // client (whether or not it is retried below).
           if status_code.is_server_error() {
@@ -567,6 +628,9 @@ impl Attempt<'_> {
           let body_len = res_bytes.len() as u64;
 
           let mut response_builder = Response::builder().status(status_code);
+          if cache_ctx.is_some() {
+            response_builder = response_builder.header("x-aperio-cache", "miss");
+          }
 
           // Echo the correlation id, so a visitor reporting a problem can quote
           // the id that is in our log and in the backend's. Set before the
@@ -600,7 +664,19 @@ impl Attempt<'_> {
             );
           }
 
-          for (k, v) in tunnel_res.headers.iter() {
+          let visitor_headers: std::borrow::Cow<'_, [(String, String)]> = if let Some(bttl) =
+            cache_ctx
+              .as_ref()
+              .and_then(ResolvedRequestCache::browser_ttl)
+          {
+            let mut cloned = tunnel_res.headers.clone();
+            crate::cache::apply_browser_ttl(&mut cloned, Some(bttl));
+            std::borrow::Cow::Owned(cloned)
+          } else {
+            std::borrow::Cow::Borrowed(&tunnel_res.headers)
+          };
+
+          for (k, v) in visitor_headers.iter() {
             let k_lower = k.to_lowercase();
             // Strip connection management headers
             if k_lower == "connection" || k_lower == "keep-alive" || k_lower == "transfer-encoding"
@@ -648,40 +724,21 @@ impl Attempt<'_> {
               selected.org_id.as_deref(),
             );
           }
-          // Store cacheable buffered GET responses (streamed responses are never
-          // cached). A 200 honors the advertised Cache-Control lifetime; a
-          // 404/410 may be negatively cached for a short TTL
-          // (cache.negative_ttl) to shield a backend from repeated misses.
-          if cache_eligible && tunnel_res.stream_rx.is_none() {
-            let ttl = if status_code == StatusCode::OK {
-              crate::cache::response_cache_ttl(&tunnel_res.headers)
-            } else if matches!(tunnel_res.status, 404 | 410)
-              && !crate::cache::response_uncacheable(&tunnel_res.headers)
-            {
-              // Read per response, so a settings change applies to the next
-              // one; 0s = negative caching off. Not a cache.rs helper: that
-              // module stays free of crate references for the benches.
-              let neg = crate::live::current().cache.negative_ttl.0;
-              (!neg.is_zero()).then_some(neg)
-            } else {
-              None
-            };
-            if let Some(ttl) = ttl {
-              let surrogate = crate::cache::response_surrogate_keys(&tunnel_res.headers);
-              state.response_cache.lock().await.insert(
-                cache_key.clone(),
-                tunnel_res.status,
-                tunnel_res.headers.clone(),
-                // The cache owns its copy, but a `Bytes` clone is a refcount
-                // bump, not a byte copy, so the lock is held only that long.
-                res_bytes.clone(),
-                ttl,
-                state.config().cache_max_bytes,
-                selected.resilience,
-                crate::cache::response_swr_window(&tunnel_res.headers),
-                surrogate,
-              );
-            }
+          // Store cacheable buffered GET responses into the configured tier(s)
+          // (memory or persistent disk). Streamed responses are teed into the
+          // cache as chunks flow below so TTFB is never delayed.
+          if tunnel_res.stream_rx.is_none()
+            && let Some(ref ctx) = cache_ctx
+          {
+            let _ = store_buffered_response(
+              &state,
+              ctx,
+              tunnel_res.status,
+              &tunnel_res.headers,
+              &res_bytes,
+            )
+            .await;
+            drop(cache_single_flight.take());
           }
 
           // Feed the serving token's daily byte quota (request + response).
@@ -845,13 +902,16 @@ impl Attempt<'_> {
                 }
               }
             };
-            let stream =
-              futures_util::stream::unfold((chunk_rx, stream_slot), |(mut rx, slot)| async move {
-                rx.recv()
-                  .await
-                  .map(|item| (frame_from_body_item(item), (rx, slot)))
-              });
-            Body::new(http_body_util::StreamBody::new(stream))
+            wrap_stream_with_cache_tee(
+              state.clone(),
+              cache_ctx.take(),
+              tunnel_res.status,
+              &tunnel_res.headers,
+              chunk_rx,
+              stream_slot,
+              cache_single_flight.take(),
+            )
+            .await
           } else if let Some(trailers) = tunnel_res.trailers.take() {
             let frames: Vec<Result<http_body::Frame<axum::body::Bytes>, axum::BoxError>> = vec![
               Ok(http_body::Frame::data(res_bytes.clone())),

@@ -230,6 +230,9 @@ pub(crate) struct SelectedClient {
   pub(crate) instance_id: Option<String>,
   /// The client opted into the server-side response cache (Ping `cache`).
   pub(crate) cache: bool,
+  /// Full per-service cache policy (path-keyed rules, storage tier, query,
+  /// TTL, Vary, Range, conditional revalidation).
+  pub(crate) cache_policy: Option<aperio_config::ServiceCache>,
   /// Where this request goes instead of over the tunnel, when the service was
   /// permitted to be served from the server. `None` is the ordinary path.
   ///
@@ -383,6 +386,7 @@ pub(crate) async fn pick_proxy_client(
       org_id: c.perms.org_id.clone(),
       instance_id: c.reported_instance_id.clone(),
       cache: svc.cache,
+      cache_policy: svc.cache_policy.clone(),
       server_side_target: svc.server_side_target.clone(),
       resilience: svc.resilience,
       capture: svc.capture,

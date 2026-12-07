@@ -443,6 +443,19 @@ impl ResponseCache {
     TieredLookup::Miss
   }
 
+  /// Returns the stored status and headers of an entry in `tier` so a `304
+  /// Not Modified` revalidation can compute TTL on the merged header set.
+  pub(crate) fn stored_entry_meta(
+    &self,
+    tier: CacheTier,
+    key: &str,
+  ) -> Option<(u16, Vec<(String, String)>)> {
+    match tier {
+      CacheTier::Memory => self.memory.stored_entry_meta(key),
+      CacheTier::Persistent => self.disk.as_ref()?.stored_entry_meta(key),
+    }
+  }
+
   /// Refreshes a revalidated entry in `tier` after an origin `304 Not Modified`.
   pub(crate) fn refresh_revalidated(
     &mut self,

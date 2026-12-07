@@ -178,6 +178,13 @@ impl MemoryCache {
     MemLookup::Miss
   }
 
+  /// Returns the status and stored headers of an existing entry, used to
+  /// evaluate merged headers on a `304 Not Modified` revalidation.
+  pub(crate) fn stored_entry_meta(&self, key: &str) -> Option<(u16, Vec<(String, String)>)> {
+    let e = self.entries.get(key)?;
+    Some((e.status, e.headers.clone()))
+  }
+
   /// Refreshes an existing in-memory entry in-place after an origin `304 Not
   /// Modified` response, returning the refreshed hit without copying the body.
   pub(crate) fn refresh_revalidated(

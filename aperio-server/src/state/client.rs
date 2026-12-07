@@ -566,7 +566,6 @@ pub(crate) struct ServiceState {
   pub(crate) cache_ignored_warned: bool,
   /// Ensures the "persistent cache requested but cache.persistent.enabled is off"
   /// warning logs once per connection.
-  #[allow(dead_code)] // Checked in declare.rs in Phase 3.
   pub(crate) persistent_cache_ignored_warned: bool,
   /// What this connection has already been told about this service, by the
   /// sentence itself: a declaration repeats on every Ping, and a refusal is

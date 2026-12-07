@@ -291,3 +291,77 @@ fn the_http1_path_strips_the_shared_set() {
     "taken out of the loop and re-added once by pass_hostname, not stripped"
   );
 }
+
+#[tokio::test]
+async fn read_timeout_allows_active_stream_longer_than_timeout() {
+  use tokio::io::{AsyncReadExt, AsyncWriteExt};
+  use tokio::net::TcpListener;
+  let _ = rustls::crypto::ring::default_provider().install_default();
+
+  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let port = listener.local_addr().unwrap().port();
+  let target_url = format!("http://127.0.0.1:{port}");
+
+  // Trickle 4 chunks spaced 400ms apart (total 1.6s > 1s read_timeout),
+  // simulating a large active download that must NOT be aborted by a
+  // whole-request timeout.
+  tokio::spawn(async move {
+    if let Ok((mut socket, _)) = listener.accept().await {
+      let mut buf = [0u8; 1024];
+      let _ = socket.read(&mut buf).await;
+      let chunk = vec![b'x'; 16 * 1024];
+      let total_len = chunk.len() * 4;
+      let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {total_len}\r\nContent-Type: application/octet-stream\r\n\r\n"
+      );
+      let _ = socket.write_all(head.as_bytes()).await;
+      for _ in 0..4 {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        let _ = socket.write_all(&chunk).await;
+      }
+    }
+  });
+
+  let (tunnel_tx, mut tunnel_rx) = mpsc::channel::<Message>(64);
+  let mut ctx = test_ctx(&target_url, tunnel_tx);
+  ctx.timeout_secs = 1;
+  ctx.client = crate::proxy::http::backend_client_builder()
+    .connect_timeout(std::time::Duration::from_secs(1))
+    .read_timeout(std::time::Duration::from_secs(1))
+    .build()
+    .unwrap();
+
+  let drain = tokio::spawn(async move {
+    let mut got_end = false;
+    while let Some(msg) = tunnel_rx.recv().await {
+      if let Some(TunnelMessage::ResponseEnd { .. }) = crate::protocol::decode_sent(&msg) {
+        got_end = true;
+        break;
+      }
+    }
+    got_end
+  });
+
+  let res = handle_incoming_request(
+    &ctx,
+    ForwardRequest {
+      id: "req-slow-stream".to_string(),
+      method: "GET".to_string(),
+      uri: "/large.bin".to_string(),
+      headers: vec![],
+      body: None,
+      raw_body: None,
+    },
+    None,
+  )
+  .await;
+  // Streamed response returns None and pushes ResponseStart/Chunk/End over tunnel_tx.
+  assert!(res.is_none());
+  assert!(
+    tokio::time::timeout(std::time::Duration::from_secs(5), drain)
+      .await
+      .unwrap()
+      .unwrap(),
+    "active stream longer than 1s read_timeout should complete with ResponseEnd"
+  );
+}
