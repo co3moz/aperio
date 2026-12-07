@@ -71,7 +71,6 @@ impl ResolvedRequestCache {
   }
 
   /// Slice size when this request qualifies for aligned range-slice caching.
-  #[allow(dead_code)] // Wired in Phase 4 (`proxy/cache_slice.rs`).
   pub(crate) fn slice_mode(&self) -> Option<u64> {
     let (mode, size) = self.range.as_ref()?.resolved();
     (mode == RangeMode::Slice).then_some(size)

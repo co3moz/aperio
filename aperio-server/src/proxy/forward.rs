@@ -575,6 +575,30 @@ pub(crate) async fn proxy_http_request(
     &headers,
     visitor.as_ref(),
   );
+  // Aligned range-slice caching (`range: {mode: slice}`): splits large media
+  // or blob reads into independently cached persistent disk slices.
+  if let Some(ref ctx) = cache_ctx
+    && let Some(slice_size) = ctx.slice_mode()
+  {
+    match super::cache_slice::try_serve_sliced(
+      &state,
+      &selected,
+      ctx,
+      slice_size,
+      &headers,
+      &method_str,
+      &uri_str,
+      &uri_path_owned,
+      request_host.as_deref(),
+      visitor.as_ref(),
+      start_time,
+    )
+    .await
+    {
+      super::cache_slice::SliceOutcome::Served(resp) => return resp,
+      super::cache_slice::SliceOutcome::Fallback => {}
+    }
+  }
   // Single-flight coalescing: the first cacheable miss or revalidation for a
   // key becomes the leader; concurrent identical misses wait up to
   // `cache.lock_timeout` and re-check the cache instead of stampeding the

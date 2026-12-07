@@ -34,6 +34,7 @@ use crate::telemetry;
 // dispatch slot, a pending registration, a body pump and failure counters that
 // every one of its many exits has to release.
 pub(crate) mod cache;
+pub(crate) mod cache_slice;
 pub(crate) mod forward;
 pub(crate) mod gate;
 pub(crate) mod ws;

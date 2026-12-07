@@ -262,9 +262,24 @@ impl DiskCache {
     max_bytes: u64,
     max_file_bytes: u64,
   ) -> bool {
+    self
+      .commit_temp_file_and_lease(tmp_path, commit, max_bytes, max_file_bytes)
+      .is_some()
+  }
+
+  /// Like [`commit_temp_file`], returning an active [`DiskLease`] held before
+  /// budget eviction runs so the caller can immediately stream the committed
+  /// file (used by aligned range-slice caching).
+  pub(crate) fn commit_temp_file_and_lease(
+    &self,
+    tmp_path: &Path,
+    commit: DiskCommit,
+    max_bytes: u64,
+    max_file_bytes: u64,
+  ) -> Option<DiskLease> {
     if commit.body_len > max_file_bytes || commit.body_len > max_bytes {
       let _ = std::fs::remove_file(tmp_path);
-      return false;
+      return None;
     }
     let hash_hex = sha256_hex(&commit.key);
     let now_ms = now_unix_ms();
@@ -274,7 +289,7 @@ impl DiskCache {
       Ok(j) => j,
       Err(_) => {
         let _ = std::fs::remove_file(tmp_path);
-        return false;
+        return None;
       }
     };
     let surrogate_str = commit.surrogate_keys.join(" ");
@@ -307,7 +322,7 @@ impl DiskCache {
       && std::fs::create_dir_all(parent).is_err()
     {
       let _ = std::fs::remove_file(tmp_path);
-      return false;
+      return None;
     }
     if let Err(e) = std::fs::rename(tmp_path, &dest) {
       warn!(
@@ -315,8 +330,9 @@ impl DiskCache {
         tmp_path, dest, e
       );
       let _ = std::fs::remove_file(tmp_path);
-      return false;
+      return None;
     }
+    let lease = self.active.acquire(dest.clone());
 
     let retired = {
       let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -372,8 +388,9 @@ impl DiskCache {
       );
       if let Err(e) = res {
         warn!("Persistent cache index write failed: {}", e);
+        drop(lease);
         let _ = std::fs::remove_file(&dest);
-        return false;
+        return None;
       }
       self.evict_over_budget_locked(&conn, max_bytes, now_ms)
     };
@@ -384,7 +401,7 @@ impl DiskCache {
     for rel in retired {
       self.active.retire(&self.root.join(rel));
     }
-    true
+    Some(lease)
   }
 
   /// Looks up `key` in the persistent index.
