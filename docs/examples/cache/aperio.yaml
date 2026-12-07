@@ -7,10 +7,42 @@ services:
     access: public
     target: http://localhost:3000
     hostname: www.example.com
-    cache: {enabled: true}  # GETs cached per the backend's Cache-Control
+    limits:
+      response_body: 1GB
+    cache:
+      enabled: false
+      offline: true
+      storage: memory
+      rules:
+        '*':
+          enabled: false
+        '/assets/*':
+          enabled: true
+          storage: memory
+          query:
+            mode: include
+            params: ['v']
+            sort: true
+          ttl:
+            mode: respect-origin
+            min: 1m
+            max: 1h
+        '/blobs/**':
+          enabled: true
+          storage: persistent
+          query: ignore
+          ignore_cookies: true
+          revalidate: true
+          ttl:
+            mode: default
+            default: 1h
+            browser: 10m
+          range:
+            mode: slice
+            slice_size: 4MB
 
   api:
     access: public
     target: http://localhost:4000
     hostname: api.example.com
-    # no cache: → every request traverses the tunnel
+    # no cache: every request traverses the tunnel

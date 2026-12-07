@@ -1,3 +1,3 @@
 # Response cache
 
-The server's GET cache, opted into by one service (the marketing site) and not the other (the API). What is stored is still each response's `Cache-Control`. See [Response cache](../../traffic.md#response-cache).
+Two-tier response caching (in-memory RAM cache plus NGINX-style persistent disk cache) with path-keyed rules, conditional origin `304` revalidation, and aligned range-slice caching on `www`, while `api` bypasses caching. See [Response cache](../../traffic.md#response-cache).

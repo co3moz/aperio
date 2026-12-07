@@ -118,23 +118,39 @@ A retry covers only failures before a response head, for requests that can be re
 
 ## Response cache
 
-The server can answer repeated `GET`s from memory without crossing the tunnel. A response is cached only when all three agree:
+The server can answer repeated `GET` and `HEAD` requests without crossing the tunnel, backed by two storage tiers:
 
-1. the server turned the cache on: `cache.enabled`, with a budget in `cache.size`;
-2. the service opted in: `cache: {enabled: true}` on the service or under `defaults:`;
-3. the response allows shared caching: `max-age` or `s-maxage`, none of `no-store`, `no-cache`, `private`, no `Vary` and no `Set-Cookie`.
+- **Memory tier** (`cache.size`, default `64MB`; `cache.max_object_size`, default `4MB`): fast, volatile RAM cache for small hot payloads.
+- **Persistent disk tier** (`cache.persistent.enabled`, default `false`; `cache.persistent.size`, default `2GB`; `cache.persistent.max_file_size`, default `512MB`): NGINX-style two-level hashed disk store with a SQLite index (`index.db`) that survives restarts and tees streamed responses directly to disk with zero added TTFB.
 
-Only `GET`s without credentials or cookies are answered from the cache. A hit carries `x-aperio-cache: hit` and an `Age` header. On top of that:
+A response is cached when:
 
-- `If-None-Match` is answered `304` at the edge, with a synthesized `ETag` when the backend sent none.
-- Concurrent requests for one missing entry make one fetch.
-- `stale-while-revalidate=N` serves the expired entry while one refresh runs in the background.
-- `Range` requests are sliced from the stored body.
+1. the server enables caching (`cache.enabled`, and `cache.persistent.enabled` for disk storage);
+2. the service enables caching in `aperio.yaml` (`cache: {enabled: true, ...}`) or matches a path rule under `cache.rules:`;
+3. the response satisfies the rule's TTL and `Vary` policy (by default, `RespectOrigin` honors `s-maxage` / `max-age`, rejects `no-store` / `private` / `Set-Cookie`, and honors `no-cache` with an origin validator when `revalidate` is on).
+
+A hit carries `x-aperio-cache: hit` (or `revalidated` after an origin `304`), `x-aperio-cache-tier: memory|persistent`, and an `Age` header.
+
+**Path-keyed cache rules (`cache.rules:`).** A service can define Cloudflare-style rules keyed by path glob (`'*'`, `'/api/*'`, `'/blobs/**'`, `'/exact'`):
+
+- **Deterministic priority:** when `priority` is omitted, a rule's effective priority is the count of non-wildcard characters in its path key (`'*'` = 0, `'/test'` = 5, `'/hello'` = 6, `'/cache/*'` = 7, `'/cache/a'` = 8). Writing an explicit `priority: <number>` replaces the length calculation. Equal priorities break by declaration order (the earlier rule wins).
+- **Per-rule controls:** each rule can choose `storage` (`memory`, `persistent`, `auto`), `query` normalization (`default`, `all`, `ignore`, `include`, `exclude` + `sort`), `ttl` mode (`respect-origin`, `default`, `override`, `bypass-by-default`, `min`, `max`, per-status overrides, and `browser` TTL), `vary` (`default: bypass|ignore` and per-header `include` / `normalize` / `ignore` / `bypass`), `ignore_cookies` (strips cookies before forwarding to origin so shared assets stay cacheable while never caching `Authorization`), `revalidate`, `offline`, and extra matchers (`extensions`, `methods`, `headers`, `query_present`).
+
+**Conditional origin revalidation (`304 Not Modified`).** When an entry carrying an origin `ETag` or `Last-Modified` expires (or arrived with `Cache-Control: no-cache` and a validator), Aperio sends `If-None-Match` / `If-Modified-Since` to the origin. If the origin replies `304`, Aperio refreshes metadata and TTL in place with zero body transfer and streams the stored bytes straight from RAM or disk (`x-aperio-cache: revalidated`).
+
+**Aligned range-slice caching (`range: {mode: slice}`).** Setting `range: {mode: slice, slice_size: 4MB}` (allowed range `256KB` to `16MB`) splits large media or blob requests into fixed-size aligned slices cached independently on disk. Seeking into a multi-gigabyte object fetches only the touched slice(s), each slice revalidates independently via `304`, an ETag change mid-transfer purges sibling slices immediately so mixed versions are never served, and origins that reply `200 OK` instead of `206` fall back gracefully to full-object caching.
+
+On top of that:
+
+- `If-None-Match` is answered `304` at the edge, with a synthesized `"ap-..."` `ETag` when the backend sent none (synthesized validators are never sent back to the origin).
+- Concurrent requests for one missing or revalidating entry coalesce onto a single origin fetch, bounded by `cache.lock_timeout` (default `5s`).
+- `stale-while-revalidate=N` serves the expired entry while one conditional background refresh runs.
+- `Range` requests are sliced from the stored memory or disk body (`range: full`, the default), or bypass the cache when `range: off`.
 - `cache.negative_ttl` holds `404` and `410` answers briefly for hot missing URLs (off by default).
 
-`cache.offline: true` on a service keeps cached entries answering for up to `cache.max_stale` past their lifetime while no client of it is connected, marked `x-aperio-stale: true`, even under the server's `deny` default.
+`cache.offline: true` on a service or rule keeps cached memory and disk entries answering for up to `cache.max_stale` past their lifetime while no client of it is connected, marked `x-aperio-stale: true`, even under the server's `deny` default.
 
-`POST /aperio/api/cache/purge` drops entries by `hostname`, `path_prefix` or `surrogate_key`. A service that opts in while the server's cache is off is told so in its log and shows a `cache off` badge.
+`POST /aperio/api/cache/purge` drops entries by `hostname`, `path_prefix`, `surrogate_key`, and optional `tier` (`all`, `memory`, or `persistent`). A service that opts in while `cache.enabled` or `cache.persistent.enabled` is off is told so in its log and via `/aperio/api/explain`.
 
 ## Limits and backpressure
 

@@ -4,6 +4,28 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Added
+
+- **Two-tier response cache with persistent disk storage and streaming tee-to-cache.** Alongside the default 64 MB in-memory tier (`cache.size`, capped per object by `cache.max_object_size`), the server now supports an NGINX-style persistent disk tier (`cache.persistent.enabled`, `cache.persistent.dir`, `cache.persistent.size`, `cache.persistent.max_file_size`, `cache.persistent.revalidate_retention`, `cache.persistent.evict_interval`) backed by a two-level hashed body directory and SQLite `index.db` that survives restarts. Streamed responses larger than 32 KB (including `server_side` targets) are now teed into memory or disk as chunks flow without delaying TTFB, and `storage: auto` spills responses above `cache.max_object_size` straight to disk.
+
+- **Path-keyed `cache.rules:` on client services with Cloudflare-style caching controls.** Services can define `cache.rules` keyed by path glob (`'*'`, `'/api/*'`, `'/blobs/**'`) with deterministic precedence: default priority equals the number of non-wildcard characters in the path key, explicit `priority` replaces that value, and ties break by declaration order. Each rule can configure `storage` (`memory`, `persistent`, `auto`), `query` key normalization (`default`, `all`, `ignore`, `include`, `exclude`, `sort`), `ttl` mode (`respect-origin`, `default`, `override`, `bypass-by-default`, `min`, `max`, per-status overrides, `browser` TTL), `vary` (`bypass`, `ignore`, per-header `include`/`normalize`/`ignore`/`bypass`), `ignore_cookies` (strips cookies from origin fetches while still refusing `Authorization`), `revalidate`, `offline`, `range`, and extra matchers (`extensions`, `methods`, `headers`, `query_present`). `HEAD` requests are now answered from cached entries with accurate `Content-Length`.
+
+- **Conditional origin revalidation (`If-None-Match` / `If-Modified-Since` -> `304 Not Modified`).** Expired entries (and RFC 9111 `Cache-Control: no-cache` responses carrying an origin `ETag` or `Last-Modified`) validate against the origin with conditional headers. On `304 Not Modified`, the server refreshes metadata and TTL in place with zero body transfer and serves the stored copy from memory or disk marked `x-aperio-cache: revalidated` and `x-aperio-cache-tier: memory|persistent`. Background `stale-while-revalidate` refreshes use the same conditional path.
+
+- **Aligned range-slice caching (`range: {mode: slice}`).** Rules targeting large media or object downloads can split `GET` and `Range` requests into fixed-size aligned slices (`256KB` to `16MB`, default `4MB`) cached independently in the persistent disk tier, with per-slice `304` revalidation, ETag consistency protection that purges stale sibling slices on object updates, and automatic fallback to full-object caching when an origin answers `200 OK` instead of `206`.
+
+- **Per-tier cache purge, metrics, explain output, and dashboard controls.** `POST /aperio/api/cache/purge` accepts an optional `tier` (`all`, `memory`, `persistent`), `/aperio/api/cache/stats` and `/aperio/api/self-health` report memory and persistent breakdowns including `revalidated` counts, `/aperio/metrics` exports `aperio_cache_{entries,bytes,hits_total,misses_total,revalidated_total}{tier=...}`, `/aperio/api/explain` reports the matching path rule and priority, and the dashboard shows both tiers with per-tier purge buttons and the new `cache.*` server settings.
+
+### Changed
+
+- **Tunnel protocol moves to v11 to carry `ServiceDecl.cache_policy`.** Services announce their full `cache:` block and path-keyed rules over the tunnel heartbeat; as with every minor release since 0.13.0, server and clients upgrade together when this ships in the next minor release.
+
+### Fixed
+
+- **Active large HTTP/1.1 downloads on the client are no longer aborted by a whole-request timeout.** The client's HTTP/1.1 forwarding client now uses `connect_timeout` plus per-read `read_timeout` instead of a total request `.timeout()`, so large files that keep streaming bytes finish cleanly while hung or stalled backends still time out on schedule.
+
 ## [0.13.1] - 2026-12-01
 
 ### Security

@@ -20,7 +20,7 @@ export class BareServerSpec extends Test({
       ui_language: string
     }>('/aperio/health', { headers: { authorization: `Bearer ${this.server._token}` } })
     assert.equal(health.status, 'healthy')
-    assert.equal(health.protocol, 10, 'the tunnel protocol version this build speaks')
+    assert.equal(health.protocol, 11, 'the tunnel protocol version this build speaks')
     assert.ok(health.ui_language, 'the default UI language is reported')
   }
 

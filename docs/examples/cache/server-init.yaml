@@ -11,3 +11,11 @@ settings:
   cache:
     enabled: true
     size: 64MB
+    max_object_size: 4MB
+    lock_timeout: 5s
+    persistent:
+      enabled: true
+      size: 2GB
+      max_file_size: 512MB
+      revalidate_retention: 7d
+      evict_interval: 5m
