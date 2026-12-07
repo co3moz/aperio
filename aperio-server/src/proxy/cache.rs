@@ -443,63 +443,69 @@ pub(crate) async fn wrap_stream_with_cache_tee(
     validators,
   };
 
-  struct TeeUnfold {
-    rx: tokio::sync::mpsc::Receiver<Result<BodyFrame, std::io::Error>>,
-    _slot: Option<StreamSlot>,
-    tee: Option<CacheTeeWriter>,
-    commit: Option<StreamTeeCommit>,
-    single_flight: Option<CacheSingleFlight>,
-    aborted: bool,
-  }
+  // Pump `chunk_rx` in a dedicated task rather than coupling commit to the
+  // visitor `Body` stream being polled past the final byte. With a known
+  // `Content-Length`, hyper stops polling the response body the moment the
+  // last byte is emitted and drops the stream without polling for `None`; a
+  // spawned pump still observes `chunk_rx` closing cleanly on `ResponseEnd`,
+  // commits the staged memory/disk entry, and only then releases
+  // `single_flight` (so an immediate follow-up request coalesces onto the
+  // newly committed entry) and closes `out_tx`.
+  let (out_tx, out_rx) = tokio::sync::mpsc::channel::<Result<BodyFrame, std::io::Error>>(32);
+  tokio::spawn(async move {
+    let mut chunk_rx = chunk_rx;
+    let mut tee = Some(tee);
+    let mut single_flight = single_flight;
+    let mut aborted = false;
 
-  let init = TeeUnfold {
-    rx: chunk_rx,
-    _slot: stream_slot,
-    tee: Some(tee),
-    commit: Some(commit),
-    single_flight,
-    aborted: false,
-  };
-
-  let stream = futures_util::stream::unfold(init, |mut st| async move {
-    match st.rx.recv().await {
-      Some(Ok(BodyFrame::Data(bytes))) => {
-        if let Some(ref mut tee) = st.tee {
-          tee.write_chunk(&bytes).await;
+    while let Some(item) = chunk_rx.recv().await {
+      match item {
+        Ok(BodyFrame::Data(bytes)) => {
+          if bytes.is_empty() {
+            continue;
+          }
+          if let Some(ref mut t) = tee {
+            t.write_chunk(&bytes).await;
+          }
+          if out_tx.send(Ok(BodyFrame::Data(bytes))).await.is_err() {
+            // Visitor disconnected mid-stream while more body bytes are still
+            // arriving: abort caching and drop `chunk_rx` to stop upstream.
+            aborted = true;
+            if let Some(mut t) = tee.take() {
+              t.abandon();
+            }
+            single_flight.take();
+            break;
+          }
         }
-        Some((Ok(http_body::Frame::data(bytes)), st))
-      }
-      Some(Ok(BodyFrame::Trailers(trailers))) => {
-        st.aborted = true;
-        if let Some(mut tee) = st.tee.take() {
-          tee.abandon();
+        Ok(BodyFrame::Trailers(trailers)) => {
+          aborted = true;
+          if let Some(mut t) = tee.take() {
+            t.abandon();
+          }
+          single_flight.take();
+          let _ = out_tx.send(Ok(BodyFrame::Trailers(trailers))).await;
         }
-        st.single_flight.take();
-        Some((
-          Ok(http_body::Frame::trailers(trailer_header_map(&trailers))),
-          st,
-        ))
-      }
-      Some(Err(e)) => {
-        st.aborted = true;
-        if let Some(mut tee) = st.tee.take() {
-          tee.abandon();
+        Err(e) => {
+          aborted = true;
+          if let Some(mut t) = tee.take() {
+            t.abandon();
+          }
+          single_flight.take();
+          let _ = out_tx.send(Err(e)).await;
+          break;
         }
-        st.single_flight.take();
-        Some((Err(Box::new(e) as axum::BoxError), st))
-      }
-      None => {
-        if !st.aborted
-          && let (Some(tee), Some(commit)) = (st.tee.take(), st.commit.take())
-        {
-          commit_finished_tee(tee.finish().await, commit).await;
-        }
-        st.single_flight.take();
-        None
       }
     }
+
+    if !aborted && let Some(t) = tee.take() {
+      commit_finished_tee(t.finish().await, commit).await;
+    }
+    drop(single_flight);
+    drop(out_tx);
   });
-  Body::new(http_body_util::StreamBody::new(stream))
+
+  passthrough_stream(out_rx, stream_slot)
 }
 
 async fn commit_finished_tee(finished: TeeFinished, mut commit: StreamTeeCommit) {
