@@ -113,6 +113,7 @@ describe('every setting reaches an editor', () => {
       'services.headers.request',
       'services.headers.response',
       'services.metrics_labels',
+      'services.modules',
       'subscribe.env',
     ])
   })
@@ -125,6 +126,7 @@ describe('every setting reaches an editor', () => {
     // of header names to values.
     expect(unsupported(serverFields).sort()).toEqual([
       'access.claims',
+      'modules.config',
       'otel.headers',
       'sites.access.claims',
       'sites.headers.request',

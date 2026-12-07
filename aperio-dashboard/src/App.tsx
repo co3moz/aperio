@@ -61,6 +61,8 @@ import { readParams, writeParams } from './lib/url'
 import { useThemeMode } from './theme'
 import { useI18n } from '@/i18n'
 import { SessionProvider } from '@/lib/session'
+import { CapabilitiesProvider, useCapabilities } from '@/lib/capabilities'
+import { DynamicModulePageView, ModuleSlotHost } from './components/DynamicModuleView'
 import { PasskeysDialog } from './components/PasskeysDialog'
 import { TotpDialog } from './components/TotpDialog'
 import { cn } from '@/lib/utils'
@@ -168,6 +170,16 @@ function loadHistory(): number[] {
 }
 
 export default function App() {
+  return (
+    <CapabilitiesProvider>
+      <AppShell />
+    </CapabilitiesProvider>
+  )
+}
+
+function AppShell() {
+  const { isActive, dynamicPages } = useCapabilities()
+  const [dynamicPageKey, setDynamicPageKey] = useState<string | null>(null)
   // Traffic and stats are pushed live over one SSE stream (with a polling
   // fallback if it drops); only the session lifetime is still polled.
   const { logs, stats, notifications, error: statsError, refreshStats } = useLiveData()
@@ -200,10 +212,16 @@ export default function App() {
       return
     }
     setPage(next)
+    setDynamicPageKey(null)
     setTunnelFocus(null)
     const params = readParams()
     params.set('tab', next)
     writeParams(params, true)
+  }, [])
+
+  const selectDynamicPage = useCallback((key: string) => {
+    setOverlay(null)
+    setDynamicPageKey(key)
   }, [])
 
   /** Opens a dialog pane, optionally on something particular inside it. */
@@ -304,12 +322,17 @@ export default function App() {
   const role = session?.role ?? 'viewer'
   const serverAdmin = session?.server_admin ?? false
   const selectedOrg = session?.selected_org ?? 'master'
-  const allowedPages = useMemo(() => pagesForRole(role, serverAdmin), [role, serverAdmin])
+  const allowedPages = useMemo(
+    () => pagesForRole(role, serverAdmin).filter((p) => !p.module || isActive(p.module)),
+    [role, serverAdmin, isActive],
+  )
   // The dialog panes this session may open, in the order the dialogs list them.
   const mayOpen = useCallback(
-    (p: { minRole: Role; masterOnly?: boolean }) =>
-      ROLE_ORDER[role] >= ROLE_ORDER[p.minRole] && (!p.masterOnly || serverAdmin),
-    [role, serverAdmin],
+    (p: { minRole: Role; masterOnly?: boolean; module?: string }) =>
+      ROLE_ORDER[role] >= ROLE_ORDER[p.minRole] &&
+      (!p.masterOnly || serverAdmin) &&
+      (!p.module || isActive(p.module)),
+    [role, serverAdmin, isActive],
   )
   const settingsPanes = useMemo(() => SETTINGS_PANES.filter(mayOpen), [mayOpen])
   const toolsPanes = useMemo(() => TOOLS_PANES.filter(mayOpen), [mayOpen])
@@ -413,6 +436,9 @@ export default function App() {
   )
 
   const active = PAGES.find((p) => p.id === page) ?? PAGES[0]
+  const activeDynamic = dynamicPageKey
+    ? dynamicPages.find((d) => d.key === dynamicPageKey) ?? null
+    : null
   // Render nothing role-restricted until the redirect effect settles.
   const canView = !session || allowedPages.some((p) => p.id === page)
 
@@ -457,10 +483,12 @@ export default function App() {
         onOpenTotp={() => setTotpOpen(true)}
         onOpenPasskeys={() => setPasskeysOpen(true)}
         page={page}
+        activeDynamicPage={dynamicPageKey}
         overlay={overlay}
         settingsPanes={settingsPanes}
         toolsPanes={toolsPanes}
         onNavigate={goto}
+        onSelectDynamicPage={selectDynamicPage}
         sessionSeconds={session?.expires_in_seconds ?? null}
         version={health?.version ?? null}
         role={role}
@@ -475,10 +503,10 @@ export default function App() {
           <Separator orientation="vertical" className="mr-1 !h-4" />
           <div className="flex min-w-0 flex-col">
             <span className="font-heading truncate text-sm font-semibold leading-tight">
-              {t(active.label)}
+              {activeDynamic ? activeDynamic.page.label : t(active.label)}
             </span>
             <span className="hidden truncate text-xs text-muted-foreground sm:block">
-              {t(active.hint)}
+              {activeDynamic ? activeDynamic.moduleName : t(active.hint)}
             </span>
           </div>
           {active.docs && (
@@ -547,7 +575,9 @@ export default function App() {
                 : t('Cannot reach the server. Retrying automatically…')}
             </div>
           )}
-          {canView && (
+          {activeDynamic ? (
+            <DynamicModulePageView moduleId={activeDynamic.moduleId} page={activeDynamic.page} />
+          ) : canView && (
             <>
               {page === 'overview' && (
                 <>
@@ -556,6 +586,7 @@ export default function App() {
                   )}
                   <StatsCards stats={stats} />
                   <ActivityChart history={history} />
+                  <ModuleSlotHost slot="overview.widgets" />
                 </>
               )}
               {page === 'clients' && (

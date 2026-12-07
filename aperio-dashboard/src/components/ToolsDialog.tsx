@@ -27,7 +27,7 @@ export function isToolsPage(page: Page): page is ToolsPage {
 }
 
 export const TOOLS_PANES: PaneSpec<ToolsPage>[] = [
-  { id: 'audit', label: 'Audit Log', icon: ScrollTextIcon, minRole: 'viewer' },
+  { id: 'audit', label: 'Audit Log', icon: ScrollTextIcon, minRole: 'viewer', module: 'logging-audit' },
   { id: 'api', label: 'API Explorer', icon: BracesIcon, minRole: 'viewer' },
   { id: 'config-builder', label: 'Config Builder', icon: FileCog2Icon, minRole: 'viewer' },
 ]

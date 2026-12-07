@@ -26,6 +26,7 @@ import { useI18n } from '@/i18n'
 import type { Role } from '@/lib/api'
 import { UnsavedContext } from '@/lib/unsaved'
 import { PaneFocusContext, type PaneFocus } from '@/lib/paneFocus'
+import { useCapabilities } from '@/lib/capabilities'
 import { ROLE_ORDER } from './AppSidebar'
 import { cn } from '@/lib/utils'
 
@@ -37,6 +38,8 @@ export interface PaneSpec<Id extends string> {
   minRole: Role
   /** Only the built-in `aperio` super-admin sees it. */
   masterOnly?: boolean
+  /** Optional server module ID that must be active for this pane to appear. */
+  module?: string
 }
 
 /**
@@ -82,8 +85,12 @@ export function PaneDialog<Id extends string>({
   children: (page: Id) => ReactNode
 }) {
   const { t } = useI18n()
+  const { isActive } = useCapabilities()
   const visible = panes.filter(
-    (p) => ROLE_ORDER[role] >= ROLE_ORDER[p.minRole] && (!p.masterOnly || serverAdmin),
+    (p) =>
+      ROLE_ORDER[role] >= ROLE_ORDER[p.minRole] &&
+      (!p.masterOnly || serverAdmin) &&
+      (!p.module || isActive(p.module)),
   )
   // The pane actually shown. A link (or a stale one) can name a pane this
   // role may not open, and falling back to the first *visible* one is the

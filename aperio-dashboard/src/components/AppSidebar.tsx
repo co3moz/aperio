@@ -1,5 +1,6 @@
 import {
   ActivityIcon,
+  BlocksIcon,
   CableIcon,
   ChartPieIcon,
   ConstructionIcon,
@@ -48,6 +49,7 @@ import {
 } from '@/components/ui/sidebar'
 import { useI18n } from '@/i18n'
 import type { Role } from '@/lib/api'
+import { useCapabilities } from '@/lib/capabilities'
 import { formatUptime } from '@/lib/format'
 
 export type Page =
@@ -63,6 +65,7 @@ export type Page =
   | 'maintenance'
   | 'scaling'
   | 'settings'
+  | 'modules'
   | 'server'
   | 'export'
   | 'webhooks'
@@ -84,6 +87,8 @@ export interface PageSpec {
   minRole?: Role
   /** Only visible to the built-in `aperio` super-admin (organization mgmt). */
   masterOnly?: boolean
+  /** Optional server module ID that must be active for this page to appear. */
+  module?: string
 }
 
 export const PAGE_GROUPS: { label: string; pages: PageSpec[] }[] = [
@@ -92,24 +97,24 @@ export const PAGE_GROUPS: { label: string; pages: PageSpec[] }[] = [
     pages: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboardIcon, hint: 'Stats & live activity', docs: 'operations.md#live-overview' },
       { id: 'clients', label: 'Clients', icon: ServerIcon, hint: 'Active tunnel connections', docs: 'operations.md#clients' },
-      { id: 'tunnels', label: 'Tunnels', icon: CableIcon, hint: 'Private services reachable with aperio-client bind', docs: 'tunnels.md' },
+      { id: 'tunnels', label: 'Tunnels', icon: CableIcon, hint: 'Private services reachable with aperio-client bind', docs: 'tunnels.md', module: 'tunnels' },
     ],
   },
   {
     label: 'Traffic',
     pages: [
       { id: 'traffic', label: 'Live Traffic', icon: ActivityIcon, hint: 'Requests in real time, table or console', docs: 'operations.md#live-traffic' },
-      { id: 'breakdown', label: 'Breakdown', icon: ChartPieIcon, hint: 'Traffic by token & hostname', docs: 'operations.md#breakdown' },
-      { id: 'topology', label: 'Topology', icon: WaypointsIcon, hint: 'Routes, clients & backends as a live map', docs: 'operations.md#topology' },
+      { id: 'breakdown', label: 'Breakdown', icon: ChartPieIcon, hint: 'Traffic by token & hostname', docs: 'operations.md#breakdown', module: 'stats' },
+      { id: 'topology', label: 'Topology', icon: WaypointsIcon, hint: 'Routes, clients & backends as a live map', docs: 'operations.md#topology', module: 'topology' },
     ],
   },
   {
     label: 'Access',
     pages: [
       { id: 'tokens', label: 'API Tokens', icon: KeyRoundIcon, hint: 'Scoped tunnel credentials', docs: 'tokens-and-organizations.md#tunnel-tokens' },
-      { id: 'share', label: 'Share Links', icon: Link2Icon, hint: 'Temporary visitor access', docs: 'access.md#share-links' },
-      { id: 'maintenance', label: 'Maintenance', icon: ConstructionIcon, hint: 'Per-hostname 503 switch', docs: 'operations.md#maintenance' },
-      { id: 'scaling', label: 'Autoscaling', icon: GaugeIcon, hint: 'Cold start & scale-out records', docs: 'integrations.md#autoscaling' },
+      { id: 'share', label: 'Share Links', icon: Link2Icon, hint: 'Temporary visitor access', docs: 'access.md#share-links', module: 'share-links' },
+      { id: 'maintenance', label: 'Maintenance', icon: ConstructionIcon, hint: 'Per-hostname 503 switch', docs: 'operations.md#maintenance', module: 'maintenance' },
+      { id: 'scaling', label: 'Autoscaling', icon: GaugeIcon, hint: 'Cold start & scale-out records', docs: 'integrations.md#autoscaling', module: 'scaling' },
     ],
   },
   {
@@ -143,10 +148,12 @@ export function pagesForRole(role: Role, serverAdmin = false): PageSpec[] {
 
 export function AppSidebar({
   page,
+  activeDynamicPage,
   overlay,
   settingsPanes,
   toolsPanes,
   onNavigate,
+  onSelectDynamicPage,
   username,
   sessionSeconds,
   version,
@@ -159,6 +166,7 @@ export function AppSidebar({
   onOpenPasskeys,
 }: {
   page: Page
+  activeDynamicPage?: string | null
   /** The dialog pane open over the page, if one is. */
   overlay: Page | null
   /** The panes this session may open, listed under Settings and Tools so
@@ -166,6 +174,7 @@ export function AppSidebar({
   settingsPanes: PaneSpec<Page>[]
   toolsPanes: PaneSpec<Page>[]
   onNavigate: (page: Page) => void
+  onSelectDynamicPage?: (key: string) => void
   /** Signed-in identity, shown in the footer entry. */
   username: string
   sessionSeconds: number | null
@@ -180,6 +189,7 @@ export function AppSidebar({
   onOpenPasskeys: () => void
 }) {
   const { t } = useI18n()
+  const { isActive, dynamicPages } = useCapabilities()
   const order = ROLE_ORDER[role]
   return (
     <Sidebar collapsible="icon">
@@ -211,7 +221,10 @@ export function AppSidebar({
       <SidebarContent>
         {PAGE_GROUPS.map((group) => {
           const pages = group.pages.filter(
-            (p) => order >= ROLE_ORDER[p.minRole ?? 'viewer'] && (!p.masterOnly || serverAdmin),
+            (p) =>
+              order >= ROLE_ORDER[p.minRole ?? 'viewer'] &&
+              (!p.masterOnly || serverAdmin) &&
+              (!p.module || isActive(p.module)),
           )
           if (pages.length === 0) return null
           return (
@@ -226,7 +239,7 @@ export function AppSidebar({
                       <SidebarMenuItem key={p.id}>
                         <SidebarMenuButton
                           tooltip={t(p.label)}
-                          isActive={overlay ? childOpen : page === p.id}
+                          isActive={overlay ? childOpen : !activeDynamicPage && page === p.id}
                           onClick={() => onNavigate(p.id)}
                         >
                           <p.icon />
@@ -256,6 +269,27 @@ export function AppSidebar({
             </SidebarGroup>
           )
         })}
+        {dynamicPages.length > 0 && onSelectDynamicPage && (
+          <SidebarGroup>
+            <SidebarGroupLabel>{t('Modules')}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {dynamicPages.map((dp) => (
+                  <SidebarMenuItem key={dp.key}>
+                    <SidebarMenuButton
+                      tooltip={dp.page.label}
+                      isActive={!overlay && activeDynamicPage === dp.key}
+                      onClick={() => onSelectDynamicPage(dp.key)}
+                    >
+                      <BlocksIcon />
+                      <span>{dp.page.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
@@ -298,14 +332,18 @@ export function AppSidebar({
                     : username}
                 </div>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={onOpenTotp}>
-                  <ShieldCheckIcon className="size-4 opacity-70" />
-                  <span className="flex-1">{t('Two-factor auth')}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={onOpenPasskeys}>
-                  <FingerprintIcon className="size-4 opacity-70" />
-                  <span className="flex-1">{t('Passkeys')}</span>
-                </DropdownMenuItem>
+                {isActive('auth-totp') && (
+                  <DropdownMenuItem onClick={onOpenTotp}>
+                    <ShieldCheckIcon className="size-4 opacity-70" />
+                    <span className="flex-1">{t('Two-factor auth')}</span>
+                  </DropdownMenuItem>
+                )}
+                {isActive('auth-passkeys') && (
+                  <DropdownMenuItem onClick={onOpenPasskeys}>
+                    <FingerprintIcon className="size-4 opacity-70" />
+                    <span className="flex-1">{t('Passkeys')}</span>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={onSignOut}>
                   <LogOutIcon className="size-4 opacity-70" />
