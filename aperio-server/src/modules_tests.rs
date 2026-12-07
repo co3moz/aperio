@@ -223,3 +223,165 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
 
   let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn dynamic_security_codec_and_traffic_modules_work_end_to_end() {
+  let Some(waf_path) = find_compiled_cdylib("aperio_mod_waf") else {
+    return;
+  };
+  let Some(comp_path) = find_compiled_cdylib("aperio_mod_compression") else {
+    return;
+  };
+  let Some(pin_path) = find_compiled_cdylib("aperio_mod_guard_pinning") else {
+    return;
+  };
+  let Some(canary_path) = find_compiled_cdylib("aperio_mod_guard_canary") else {
+    return;
+  };
+  let Some(stealth_path) = find_compiled_cdylib("aperio_mod_guard_stealth") else {
+    return;
+  };
+  let Some(rl_path) = find_compiled_cdylib("aperio_mod_rate_limit") else {
+    return;
+  };
+  let Some(quota_path) = find_compiled_cdylib("aperio_mod_quotas") else {
+    return;
+  };
+
+  let dir = temp_data_dir("cdylib-suite");
+  let host = ModuleHost::new(&ModulesSettings::default(), &dir, &[]);
+
+  for path in [
+    &waf_path,
+    &comp_path,
+    &pin_path,
+    &canary_path,
+    &stealth_path,
+    &rl_path,
+    &quota_path,
+  ] {
+    host
+      .load_dynamic_file(path, true)
+      .expect("load dynamic module");
+  }
+
+  let mut cfg = BTreeMap::new();
+  cfg.insert(
+    "waf".to_string(),
+    serde_json::json!({ "blocked_paths": ["^/wp-admin"] }),
+  );
+  cfg.insert(
+    "rate-limit".to_string(),
+    serde_json::json!({ "burst": 2.0, "per_second": 0.01 }),
+  );
+  cfg.insert(
+    "quotas".to_string(),
+    serde_json::json!({ "host_request_limits": { "limited.example.com": 1 } }),
+  );
+  host.apply_settings(
+    &ModulesSettings {
+      enabled: vec![
+        "waf".to_string(),
+        "compression".to_string(),
+        "guard-pinning".to_string(),
+        "guard-canary".to_string(),
+        "guard-stealth".to_string(),
+        "rate-limit".to_string(),
+        "quotas".to_string(),
+      ],
+      config: cfg,
+      ..Default::default()
+    },
+    &[],
+  );
+
+  // 1. WAF blocks `/wp-admin` across FFI and explains why.
+  let waf_req = RequestView {
+    method: "GET".to_string(),
+    host: Some("app.example.com".to_string()),
+    path: "/wp-admin/install.php".to_string(),
+    query: None,
+    caller_ip: "203.0.113.10".to_string(),
+    headers: Vec::new(),
+    content_length: None,
+  };
+  assert!(matches!(
+    host.run_request_pre(&waf_req),
+    RequestDecision::Deny { status: 403, .. }
+  ));
+  let steps = host.run_explain(&ExplainInput {
+    hostname: "app.example.com".to_string(),
+    path: "/wp-admin".to_string(),
+    method: "GET".to_string(),
+  });
+  assert!(steps.iter().any(|s| s.code == "waf_rule_blocked"));
+
+  // 2. Quota module enforces 1-request cap for `limited.example.com`.
+  let q_req = RequestView {
+    method: "GET".to_string(),
+    host: Some("limited.example.com".to_string()),
+    path: "/ok".to_string(),
+    query: None,
+    caller_ip: "203.0.113.11".to_string(),
+    headers: Vec::new(),
+    content_length: None,
+  };
+  assert!(!matches!(
+    host.run_request_pre(&q_req),
+    RequestDecision::Deny { .. }
+  ));
+  assert!(matches!(
+    host.run_request_pre(&q_req),
+    RequestDecision::Deny { status: 429, .. }
+  ));
+
+  // 3. Compression codec round-trips across FFI.
+  let payload = b"aperio dynamic codec payload ".repeat(48);
+  let encoded = host
+    .codec_encode(&payload)
+    .expect("compression module encoded payload");
+  assert!(encoded.len() < payload.len());
+  let decoded = host
+    .codec_decode(&encoded, payload.len() + 32)
+    .expect("compression module decoded payload")
+    .expect("valid zlib payload");
+  assert_eq!(decoded, payload);
+
+  // 4. Guard-pinning TOFU: first key pins, matching key passes, different key vetoes.
+  let base_decl = DeclareView {
+    client_id: "c1".to_string(),
+    client_ip: "198.51.100.7".to_string(),
+    org_id: None,
+    token_id: Some("tok-pin".to_string()),
+    token_name: Some("prod".to_string()),
+    device_key: Some("dev-key-A".to_string()),
+    service_name: Some("web".to_string()),
+    hostnames: vec!["app.example.com".to_string()],
+    path: None,
+    public: false,
+    canary_token: false,
+    module_config: serde_json::Value::Null,
+  };
+  let has_veto = |decisions: &[(String, DeclareDecision)]| {
+    decisions
+      .iter()
+      .any(|(_, d)| matches!(d, DeclareDecision::Veto { .. }))
+  };
+  assert!(!has_veto(&host.run_client_declare(&base_decl)));
+  assert!(!has_veto(&host.run_client_declare(&base_decl)));
+  let mismatch = DeclareView {
+    device_key: Some("dev-key-B".to_string()),
+    ..base_decl.clone()
+  };
+  assert!(has_veto(&host.run_client_declare(&mismatch)));
+
+  // 5. Guard-canary vetoes canary tokens.
+  let canary = DeclareView {
+    canary_token: true,
+    token_id: Some("tok-canary".to_string()),
+    ..base_decl
+  };
+  assert!(has_veto(&host.run_client_declare(&canary)));
+
+  let _ = std::fs::remove_dir_all(&dir);
+}

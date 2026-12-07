@@ -170,10 +170,75 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperio-mod-compression"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "flate2",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aperio-mod-guard-canary"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aperio-mod-guard-pinning"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aperio-mod-guard-stealth"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aperio-mod-inbox"
 version = "0.13.1"
 dependencies = [
  "aperio-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aperio-mod-quotas"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aperio-mod-rate-limit"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aperio-mod-waf"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "regex",
  "serde",
  "serde_json",
 ]

@@ -26,13 +26,17 @@ impl Host {
     Self { api }
   }
 
-  fn api(&self) -> &AperioHostApi {
-    unsafe { &*self.api }
+  fn api(&self) -> Option<&AperioHostApi> {
+    if self.api.is_null() {
+      None
+    } else {
+      Some(unsafe { &*self.api })
+    }
   }
 
   /// Logs an info message through the host logger.
   pub fn info(&self, target: &str, msg: &str) {
-    let api = self.api();
+    let Some(api) = self.api() else { return };
     (api.log)(
       api.host_ctx,
       LOG_INFO,
@@ -43,7 +47,7 @@ impl Host {
 
   /// Logs a warning message through the host logger.
   pub fn warn(&self, target: &str, msg: &str) {
-    let api = self.api();
+    let Some(api) = self.api() else { return };
     (api.log)(
       api.host_ctx,
       LOG_WARN,
@@ -54,7 +58,7 @@ impl Host {
 
   /// Logs an error message through the host logger.
   pub fn error(&self, target: &str, msg: &str) {
-    let api = self.api();
+    let Some(api) = self.api() else { return };
     (api.log)(
       api.host_ctx,
       LOG_ERROR,
@@ -65,7 +69,7 @@ impl Host {
 
   /// Logs a debug message through the host logger.
   pub fn debug(&self, target: &str, msg: &str) {
-    let api = self.api();
+    let Some(api) = self.api() else { return };
     (api.log)(
       api.host_ctx,
       LOG_DEBUG,
@@ -76,7 +80,7 @@ impl Host {
 
   /// Reads one JSON or text value from the host SQLite KV store under `ns`.
   pub fn kv_get(&self, ns: &str, key: &str) -> Option<String> {
-    let api = self.api();
+    let api = self.api()?;
     let res = (api.kv_get)(
       api.host_ctx,
       AperioSlice::from_str(ns),
@@ -91,7 +95,7 @@ impl Host {
 
   /// Writes one value into the host SQLite KV store under `ns`.
   pub fn kv_put(&self, ns: &str, key: &str, val: &str) -> bool {
-    let api = self.api();
+    let Some(api) = self.api() else { return false };
     (api.kv_put)(
       api.host_ctx,
       AperioSlice::from_str(ns),
@@ -102,7 +106,7 @@ impl Host {
 
   /// Deletes one key from the host SQLite KV store under `ns`.
   pub fn kv_delete(&self, ns: &str, key: &str) -> bool {
-    let api = self.api();
+    let Some(api) = self.api() else { return false };
     (api.kv_delete)(
       api.host_ctx,
       AperioSlice::from_str(ns),
@@ -112,7 +116,9 @@ impl Host {
 
   /// Lists entries in `ns` whose key starts with `prefix` (newest/lexicographic order).
   pub fn kv_list(&self, ns: &str, prefix: &str, limit: u32) -> Vec<KvEntry> {
-    let api = self.api();
+    let Some(api) = self.api() else {
+      return Vec::new();
+    };
     let res = (api.kv_list)(
       api.host_ctx,
       AperioSlice::from_str(ns),
@@ -132,7 +138,7 @@ impl Host {
 
   /// Emits a server event onto the host event bus.
   pub fn emit_event(&self, org: Option<&str>, name: &str, data: &serde_json::Value) {
-    let api = self.api();
+    let Some(api) = self.api() else { return };
     let json = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_string());
     (api.emit_event)(
       api.host_ctx,
@@ -144,7 +150,7 @@ impl Host {
 
   /// Appends an entry to the host audit log.
   pub fn audit_log(&self, org: Option<&str>, action: &str, actor: &str, ip: &str, detail: &str) {
-    let api = self.api();
+    let Some(api) = self.api() else { return };
     (api.audit_log)(
       api.host_ctx,
       AperioSlice::from_str(org.unwrap_or("")),
@@ -157,7 +163,7 @@ impl Host {
 
   /// Reads a live metrics snapshot from the host server.
   pub fn read_metrics(&self) -> Option<MetricsSnapshot> {
-    let api = self.api();
+    let api = self.api()?;
     let res = (api.read_metrics)(api.host_ctx);
     if !res.is_ok() {
       return None;
@@ -181,7 +187,9 @@ impl Host {
       let _ = tx.send(result);
     }
 
-    let api = self.api();
+    let Some(api) = self.api() else {
+      return Err("no host attached".to_string());
+    };
     let req_json = serde_json::to_string(req).map_err(|e| format!("encode error: {e}"))?;
     let (tx, rx) = mpsc::channel::<AperioResult>();
     let ctx = Box::into_raw(Box::new(tx)) as *mut c_void;

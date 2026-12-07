@@ -1,0 +1,17 @@
+[package]
+name = "aperio-mod-compression"
+version = "0.13.1"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.88"
+description = "Aperio dynamic module: optional zlib frame compression codec for tunnel traffic"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aperio-sdk = { path = "../../aperio-sdk" }
+flate2 = "1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

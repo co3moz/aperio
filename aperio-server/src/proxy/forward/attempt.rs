@@ -769,7 +769,7 @@ impl Attempt<'_> {
           // entry per request; what it buys is the screen an operator opens
           // first when something is wrong, so it is on unless someone says
           // otherwise.
-          if state.config().inspector && selected.capture {
+          if state.modules.is_active("inspector") && state.config().inspector && selected.capture {
             use base64::prelude::*;
             let resp_streamed = tunnel_res.stream_rx.is_some();
             // A pre-v5 body arrived base64-encoded and the capture wants it
