@@ -373,6 +373,11 @@ async fn metrics_no_token_renders_all_families() {
   assert!(body.contains("aperio_pending_requests 0"));
   assert!(body.contains("aperio_ws_streams_active 0"));
   assert!(body.contains("aperio_uptime_seconds"));
+  assert!(body.contains("aperio_cache_entries{tier=\"memory\"}"));
+  assert!(body.contains("aperio_cache_entries{tier=\"persistent\"}"));
+  assert!(body.contains("aperio_cache_bytes{tier=\"memory\"}"));
+  assert!(body.contains("aperio_cache_hits_total{tier=\"memory\"}"));
+  assert!(body.contains("aperio_cache_revalidated_total{tier=\"persistent\"}"));
   // Per-client counter line.
   assert!(body.contains("aperio_client_requests_total{client_id=\"client-1\"} 3"));
   // Labelled families are present (render_labeled non-empty branch).

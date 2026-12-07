@@ -6,9 +6,6 @@
 //! Deliberately free of `crate::` references so `benches/hot_paths.rs` can
 //! include `cache/key.rs` and `cache/policy.rs` directly.
 
-// Temporary while Phase 3/4/5 wire the two-tier engine into proxy, slice, and API layers.
-#![allow(dead_code, unused_imports)]
-
 use aperio_config::CacheStorage;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,18 +18,17 @@ pub(crate) mod memory;
 pub(crate) mod policy;
 pub(crate) mod tee;
 
-pub(crate) use disk::{DiskCache, DiskCommit, DiskLease, DiskLookup, SliceGroupMeta};
-pub(crate) use key::{
-  build_cache_key, cache_key, normalize_uri_with_policy, response_vary_allowed, slice_cache_key,
-  vary_lookup_fingerprint,
-};
+pub(crate) use disk::{DiskCache, DiskCommit, DiskLease, DiskLookup};
+pub(crate) use key::{build_cache_key, cache_key, slice_cache_key, vary_lookup_fingerprint};
 pub(crate) use memory::{MemInsert, MemLookup, MemoryCache};
 pub(crate) use policy::{
   OriginValidators, RangeOutcome, ResponseCacheDecision, apply_browser_ttl, evaluate_range,
   evaluate_response_cacheability, extract_origin_validators, if_none_match_matches,
-  merge_revalidated_headers, request_cacheable, request_cacheable_with_rule, response_cache_ttl,
-  response_surrogate_keys, response_swr_window, response_uncacheable, synthesize_etag,
+  merge_revalidated_headers, request_cacheable, request_cacheable_with_rule,
+  response_surrogate_keys, synthesize_etag,
 };
+#[cfg(test)]
+pub(crate) use policy::{response_cache_ttl, response_swr_window, response_uncacheable};
 pub(crate) use tee::{CacheTeeWriter, TeeFinished};
 
 /// Which tier served or stored a cached response.
@@ -192,7 +188,8 @@ pub(crate) struct CacheHit {
   pub(crate) revalidated: bool,
 }
 
-/// Legacy SWR lookup outcome (kept for unit tests and compatibility).
+/// Legacy SWR lookup outcome (kept for unit tests).
+#[cfg(test)]
 pub(crate) enum SwrLookup {
   Fresh(CacheHit),
   StaleRevalidate { hit: CacheHit, lead: bool },
@@ -333,6 +330,7 @@ impl ResponseCache {
     removed
   }
 
+  #[cfg(test)]
   pub(crate) fn purge_by_surrogate(&mut self, tag: &str) -> usize {
     self.purge_by_surrogate_tier(tag, PurgeTier::All)
   }
@@ -356,6 +354,7 @@ impl ResponseCache {
     removed
   }
 
+  #[cfg(test)]
   pub(crate) fn purge_matching(&mut self, host: Option<&str>, path_prefix: Option<&str>) -> usize {
     self.purge_matching_tier(host, path_prefix, PurgeTier::All)
   }
@@ -483,7 +482,8 @@ impl ResponseCache {
     self.memory.insert(item)
   }
 
-  /// Legacy memory-only `lookup` (preserves existing proxy & unit tests).
+  /// Legacy memory-only `lookup` (preserves existing unit tests).
+  #[cfg(test)]
   pub(crate) fn lookup(&mut self, key: &str, max_stale: Duration) -> SwrLookup {
     match self.memory.lookup(key, max_stale, false) {
       MemLookup::Fresh(hit) => SwrLookup::Fresh(hit),
@@ -511,7 +511,8 @@ impl ResponseCache {
       .and_then(|d| d.get_for_outage(key, max_stale))
   }
 
-  /// Legacy memory insert helper (preserves existing unit tests and callers).
+  /// Legacy memory insert helper (preserves existing unit tests).
+  #[cfg(test)]
   #[allow(clippy::too_many_arguments)]
   pub(crate) fn insert(
     &mut self,

@@ -32,6 +32,7 @@ use crate::state::AppState;
 struct Serving {
   max_concurrent: Option<u32>,
   cache: bool,
+  cache_policy: Option<aperio_config::ServiceCache>,
   restricts_source_ips: bool,
   max_request_body: Option<u64>,
 }
@@ -863,6 +864,7 @@ pub(crate) async fn explain_handler(
         .map(|s| Serving {
           max_concurrent: s.max_concurrent,
           cache: s.cache,
+          cache_policy: s.cache_policy.clone(),
           restricts_source_ips: !s.allowed_ips.is_empty(),
           max_request_body: s.max_request_body,
         })
@@ -1097,17 +1099,74 @@ pub(crate) async fn explain_handler(
         "cache.not_opted_in",
         "the serving service does not opt into caching, so every request goes to the backend",
       ));
-    } else if method != "GET" {
+    } else if method != "GET" && method != "HEAD" {
       steps.push(
         Step::new(
           "cache",
           Verdict::Skipped,
           "cache.method",
-          format!("caching applies to GET; a {method} always reaches a client"),
+          format!("caching applies to GET and HEAD; a {method} always reaches a client"),
         )
         .with(serde_json::json!({ "method": method }))
         .from("cache"),
       );
+    } else if let Some(ref policy) = serving.cache_policy {
+      let resolved = policy.resolve(&method, &path, |_| None);
+      let storage = match resolved.storage {
+        aperio_config::CacheStorage::Memory => "memory",
+        aperio_config::CacheStorage::Persistent => "persistent",
+        aperio_config::CacheStorage::Auto => "auto",
+      };
+      match (resolved.enabled, resolved.matched_pattern) {
+        (true, Some(pattern)) => steps.push(
+          Step::new(
+            "cache",
+            Verdict::Passes,
+            "cache.rule_eligible",
+            format!(
+              "cache rule '{pattern}' (priority {}, storage {storage}) applies; a fresh entry answers without reaching a client",
+              resolved.priority
+            ),
+          )
+          .with(serde_json::json!({
+            "pattern": pattern,
+            "priority": resolved.priority,
+            "storage": storage,
+          }))
+          .from("cache"),
+        ),
+        (false, Some(pattern)) => steps.push(
+          Step::new(
+            "cache",
+            Verdict::Skipped,
+            "cache.rule_bypass",
+            format!(
+              "cache rule '{pattern}' (priority {}) disables caching for this path",
+              resolved.priority
+            ),
+          )
+          .with(serde_json::json!({
+            "pattern": pattern,
+            "priority": resolved.priority,
+          }))
+          .from("cache"),
+        ),
+        (true, None) => steps.push(
+          Step::new(
+            "cache",
+            Verdict::Passes,
+            "cache.eligible",
+            "this route is cacheable, so a fresh entry would answer here without the request reaching a client at all; a request carrying an Authorization or Cookie header, or asking for no-cache, is served by a client anyway, which this dry run has no headers to decide",
+          )
+          .from("cache"),
+        ),
+        (false, None) => steps.push(Step::new(
+          "cache",
+          Verdict::Skipped,
+          "cache.not_opted_in",
+          "the serving service does not opt into caching, so every request goes to the backend",
+        )),
+      }
     } else {
       steps.push(
         Step::new(

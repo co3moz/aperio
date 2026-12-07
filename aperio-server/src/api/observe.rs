@@ -62,7 +62,10 @@ pub(crate) async fn self_health_handler(
       "bytes": cache.bytes,
       "hits": cache.hits,
       "misses": cache.misses,
+      "revalidated": cache.revalidated,
       "hit_ratio": cache.hit_ratio,
+      "memory": cache.memory,
+      "persistent": cache.persistent,
     },
   }))
   .into_response()

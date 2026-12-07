@@ -135,6 +135,7 @@ fn has_set_cookie(headers: &[(String, String)]) -> bool {
 /// True when a response must not be cached regardless of a positive TTL:
 /// it carries `Vary`/`Set-Cookie`, or a `Cache-Control` `no-store`/`no-cache`/
 /// `private`. Kept for legacy call sites and tests.
+#[cfg(test)]
 pub(crate) fn response_uncacheable(headers: &[(String, String)]) -> bool {
   if has_set_cookie(headers) || !response_vary_allowed(headers, None) {
     return true;
@@ -144,6 +145,7 @@ pub(crate) fn response_uncacheable(headers: &[(String, String)]) -> bool {
 }
 
 /// Legacy `Cache-Control`-only TTL helper (no rule policy).
+#[allow(dead_code)] // Benchmarked directly in benches/hot_paths.rs and tested in cache_tests.rs.
 pub(crate) fn response_cache_ttl(headers: &[(String, String)]) -> Option<Duration> {
   if has_set_cookie(headers) || !response_vary_allowed(headers, None) {
     return None;
@@ -158,6 +160,7 @@ pub(crate) fn response_cache_ttl(headers: &[(String, String)]) -> Option<Duratio
 
 /// Extracts the `stale-while-revalidate` window (RFC 5861) a response
 /// advertises via `Cache-Control`. Zero = none.
+#[cfg(test)]
 pub(crate) fn response_swr_window(headers: &[(String, String)]) -> Duration {
   parse_cache_control(headers)
     .swr

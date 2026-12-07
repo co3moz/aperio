@@ -91,7 +91,7 @@ async fn rewrite_access_log(
   .await
 }
 
-/// Selectors for a response-cache purge; both absent = clear the whole cache.
+/// Selectors for a response-cache purge; all absent = clear the whole cache.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct CachePurgeRequest {
   /// Hostname whose cached entries should be dropped (exact match).
@@ -101,6 +101,8 @@ pub(crate) struct CachePurgeRequest {
   /// Surrogate tag (from a backend `Surrogate-Key` header) whose entries
   /// should be dropped, CDN-style tag-based invalidation.
   pub(crate) surrogate_key: Option<String>,
+  /// Which tier(s) to purge: `all` (default), `memory`, or `persistent`.
+  pub(crate) tier: Option<String>,
 }
 
 /// Returns cache occupancy and hit-rate statistics (admin only).
@@ -163,19 +165,44 @@ pub(crate) async fn cache_purge_handler(
     .map(str::trim)
     .filter(|s| !s.is_empty())
     .map(str::to_string);
+  let tier = match payload
+    .tier
+    .as_deref()
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .map(str::to_ascii_lowercase)
+    .as_deref()
+  {
+    None | Some("all") => crate::cache::PurgeTier::All,
+    Some("memory") => crate::cache::PurgeTier::Memory,
+    Some("persistent") => crate::cache::PurgeTier::Persistent,
+    Some(other) => {
+      return (
+        StatusCode::BAD_REQUEST,
+        format!("Invalid cache tier '{other}': expected 'all', 'memory', or 'persistent'"),
+      )
+        .into_response();
+    }
+  };
   // A surrogate-key purge is tag-based and independent of host/path.
   let removed = if let Some(tag) = &surrogate {
-    state.response_cache.lock().await.purge_by_surrogate(tag)
-  } else {
     state
       .response_cache
       .lock()
       .await
-      .purge_matching(hostname.as_deref(), path_prefix.as_deref())
+      .purge_by_surrogate_tier(tag, tier)
+  } else if hostname.is_none() && path_prefix.is_none() {
+    state.response_cache.lock().await.clear_tier(tier)
+  } else {
+    state.response_cache.lock().await.purge_matching_tier(
+      hostname.as_deref(),
+      path_prefix.as_deref(),
+      tier,
+    )
   };
   info!(
-    "Cache purge by {}: hostname={:?} path_prefix={:?} surrogate={:?} → {} entr(ies) dropped",
-    actor_ip, hostname, path_prefix, surrogate, removed
+    "Cache purge by {}: tier={:?} hostname={:?} path_prefix={:?} surrogate={:?} → {} entr(ies) dropped",
+    actor_ip, tier, hostname, path_prefix, surrogate, removed
   );
   state
     .audit_session(
@@ -183,8 +210,8 @@ pub(crate) async fn cache_purge_handler(
       &headers,
       &actor_ip,
       &format!(
-        "hostname={:?} path_prefix={:?} surrogate={:?} removed={}",
-        hostname, path_prefix, surrogate, removed
+        "tier={:?} hostname={:?} path_prefix={:?} surrogate={:?} removed={}",
+        tier, hostname, path_prefix, surrogate, removed
       ),
     )
     .await;
