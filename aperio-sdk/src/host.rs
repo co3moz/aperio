@@ -1,0 +1,208 @@
+//! Safe Rust wrapper around [`aperio_abi::AperioHostApi`].
+
+use std::ffi::c_void;
+use std::sync::mpsc;
+
+use aperio_abi::{
+  APERIO_OK, AperioHostApi, AperioResult, AperioSlice, LOG_DEBUG, LOG_ERROR, LOG_INFO, LOG_WARN,
+};
+
+use crate::types::{DispatchRequest, DispatchResponse, KvEntry, MetricsSnapshot};
+
+/// Thread-safe handle to host services provided to a loaded module.
+#[derive(Clone, Copy)]
+pub struct Host {
+  api: *const AperioHostApi,
+}
+
+// Safety: `AperioHostApi` vtable is immutable and backed by thread-safe host
+// functions valid for the entire lifetime of the module instance.
+unsafe impl Send for Host {}
+unsafe impl Sync for Host {}
+
+impl Host {
+  /// Wraps a raw host API pointer supplied to `create`.
+  pub fn from_raw(api: *const AperioHostApi) -> Self {
+    Self { api }
+  }
+
+  fn api(&self) -> &AperioHostApi {
+    unsafe { &*self.api }
+  }
+
+  /// Logs an info message through the host logger.
+  pub fn info(&self, target: &str, msg: &str) {
+    let api = self.api();
+    (api.log)(
+      api.host_ctx,
+      LOG_INFO,
+      AperioSlice::from_str(target),
+      AperioSlice::from_str(msg),
+    );
+  }
+
+  /// Logs a warning message through the host logger.
+  pub fn warn(&self, target: &str, msg: &str) {
+    let api = self.api();
+    (api.log)(
+      api.host_ctx,
+      LOG_WARN,
+      AperioSlice::from_str(target),
+      AperioSlice::from_str(msg),
+    );
+  }
+
+  /// Logs an error message through the host logger.
+  pub fn error(&self, target: &str, msg: &str) {
+    let api = self.api();
+    (api.log)(
+      api.host_ctx,
+      LOG_ERROR,
+      AperioSlice::from_str(target),
+      AperioSlice::from_str(msg),
+    );
+  }
+
+  /// Logs a debug message through the host logger.
+  pub fn debug(&self, target: &str, msg: &str) {
+    let api = self.api();
+    (api.log)(
+      api.host_ctx,
+      LOG_DEBUG,
+      AperioSlice::from_str(target),
+      AperioSlice::from_str(msg),
+    );
+  }
+
+  /// Reads one JSON or text value from the host SQLite KV store under `ns`.
+  pub fn kv_get(&self, ns: &str, key: &str) -> Option<String> {
+    let api = self.api();
+    let res = (api.kv_get)(
+      api.host_ctx,
+      AperioSlice::from_str(ns),
+      AperioSlice::from_str(key),
+    );
+    if res.is_ok() {
+      res.payload.into_local_string().ok()
+    } else {
+      None
+    }
+  }
+
+  /// Writes one value into the host SQLite KV store under `ns`.
+  pub fn kv_put(&self, ns: &str, key: &str, val: &str) -> bool {
+    let api = self.api();
+    (api.kv_put)(
+      api.host_ctx,
+      AperioSlice::from_str(ns),
+      AperioSlice::from_str(key),
+      AperioSlice::from_str(val),
+    ) == APERIO_OK
+  }
+
+  /// Deletes one key from the host SQLite KV store under `ns`.
+  pub fn kv_delete(&self, ns: &str, key: &str) -> bool {
+    let api = self.api();
+    (api.kv_delete)(
+      api.host_ctx,
+      AperioSlice::from_str(ns),
+      AperioSlice::from_str(key),
+    ) == APERIO_OK
+  }
+
+  /// Lists entries in `ns` whose key starts with `prefix` (newest/lexicographic order).
+  pub fn kv_list(&self, ns: &str, prefix: &str, limit: u32) -> Vec<KvEntry> {
+    let api = self.api();
+    let res = (api.kv_list)(
+      api.host_ctx,
+      AperioSlice::from_str(ns),
+      AperioSlice::from_str(prefix),
+      limit,
+    );
+    if !res.is_ok() {
+      return Vec::new();
+    }
+    res
+      .payload
+      .into_local_string()
+      .ok()
+      .and_then(|s| serde_json::from_str(&s).ok())
+      .unwrap_or_default()
+  }
+
+  /// Emits a server event onto the host event bus.
+  pub fn emit_event(&self, org: Option<&str>, name: &str, data: &serde_json::Value) {
+    let api = self.api();
+    let json = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_string());
+    (api.emit_event)(
+      api.host_ctx,
+      AperioSlice::from_str(org.unwrap_or("")),
+      AperioSlice::from_str(name),
+      AperioSlice::from_str(&json),
+    );
+  }
+
+  /// Appends an entry to the host audit log.
+  pub fn audit_log(&self, org: Option<&str>, action: &str, actor: &str, ip: &str, detail: &str) {
+    let api = self.api();
+    (api.audit_log)(
+      api.host_ctx,
+      AperioSlice::from_str(org.unwrap_or("")),
+      AperioSlice::from_str(action),
+      AperioSlice::from_str(actor),
+      AperioSlice::from_str(ip),
+      AperioSlice::from_str(detail),
+    );
+  }
+
+  /// Reads a live metrics snapshot from the host server.
+  pub fn read_metrics(&self) -> Option<MetricsSnapshot> {
+    let api = self.api();
+    let res = (api.read_metrics)(api.host_ctx);
+    if !res.is_ok() {
+      return None;
+    }
+    res
+      .payload
+      .into_local_string()
+      .ok()
+      .and_then(|s| serde_json::from_str(&s).ok())
+  }
+
+  /// Dispatches an HTTP request through a connected client tunnel in `org` and
+  /// blocks until the host replies via callback.
+  pub fn dispatch_request(
+    &self,
+    org: Option<&str>,
+    req: &DispatchRequest,
+  ) -> Result<DispatchResponse, String> {
+    extern "C" fn reply_cb(ctx: *mut c_void, result: AperioResult) {
+      let tx = unsafe { Box::from_raw(ctx as *mut mpsc::Sender<AperioResult>) };
+      let _ = tx.send(result);
+    }
+
+    let api = self.api();
+    let req_json = serde_json::to_string(req).map_err(|e| format!("encode error: {e}"))?;
+    let (tx, rx) = mpsc::channel::<AperioResult>();
+    let ctx = Box::into_raw(Box::new(tx)) as *mut c_void;
+    (api.dispatch_request)(
+      api.host_ctx,
+      AperioSlice::from_str(org.unwrap_or("")),
+      AperioSlice::from_str(&req_json),
+      reply_cb,
+      ctx,
+    );
+    let res = rx
+      .recv()
+      .map_err(|_| "host dropped dispatch reply channel".to_string())?;
+    let ok = res.is_ok();
+    let body = res
+      .payload
+      .into_local_string()
+      .map_err(|e| format!("utf-8 error: {e}"))?;
+    if !ok {
+      return Err(body);
+    }
+    serde_json::from_str(&body).map_err(|e| format!("decode dispatch response: {e}"))
+  }
+}

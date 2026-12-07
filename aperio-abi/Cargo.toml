@@ -1,0 +1,10 @@
+[package]
+name = "aperio-abi"
+version = "0.13.1"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.88"
+description = "Stable C-ABI contract shared between aperio-server and dynamic modules (.dll/.so/.dylib)"
+
+[dependencies]

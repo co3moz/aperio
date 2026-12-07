@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "aperio-abi",
+    "aperio-sdk",
     "aperio-config",
     "aperio-server",
     "aperio-client",

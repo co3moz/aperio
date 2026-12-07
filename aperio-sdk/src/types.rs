@@ -1,0 +1,345 @@
+//! Typed JSON wire structures shared between `aperio-server` (`ModuleHost`) and
+//! every module built against `aperio-sdk`.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// One entry returned by [`crate::Host::kv_list`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct KvEntry {
+  pub key: String,
+  pub value: String,
+}
+
+/// Self-description returned by a module's `manifest` hook.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Manifest {
+  pub id: String,
+  pub version: String,
+  #[serde(default)]
+  pub description: String,
+  #[serde(default)]
+  pub requires: Vec<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub settings_schema: Option<serde_json::Value>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub ui: Option<UiSpec>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub ui_slots: Vec<UiSlotSpec>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub routes: Vec<RouteSpec>,
+}
+
+/// Where a module's primary UI page appears in the dashboard.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiPlacement {
+  NavPage,
+  SettingsPane,
+  ToolsPane,
+}
+
+/// How the dashboard mounts a module's UI page.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiKind {
+  Declarative,
+  Esm,
+  Iframe,
+}
+
+/// Primary dashboard page registration declared by a module.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UiSpec {
+  pub placement: UiPlacement,
+  pub label: String,
+  #[serde(default)]
+  pub icon: String,
+  #[serde(default = "default_viewer")]
+  pub min_role: String,
+  pub kind: UiKind,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub entry: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub view: Option<DeclarativeView>,
+}
+
+fn default_viewer() -> String {
+  "viewer".to_string()
+}
+
+/// Zero-JS declarative table-detail dashboard screen definition.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeclarativeView {
+  pub list_endpoint: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub detail_endpoint: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub clear_endpoint: Option<String>,
+  pub columns: Vec<String>,
+  #[serde(default)]
+  pub row_actions: Vec<RowAction>,
+}
+
+/// One action button rendered on each row of a declarative table view.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RowAction {
+  pub label: String,
+  pub method: String,
+  pub endpoint: String,
+  #[serde(default = "default_operator")]
+  pub min_role: String,
+  #[serde(default)]
+  pub confirm: bool,
+}
+
+fn default_operator() -> String {
+  "operator".to_string()
+}
+
+/// Contribution to a named UI slot inside an existing dashboard screen
+/// (`token.form`, `org.form`, `client.badges`, `overview.widgets`,
+/// `login.methods`, `user.security`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UiSlotSpec {
+  pub slot: String,
+  pub title: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub schema: Option<serde_json::Value>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub endpoint: Option<String>,
+}
+
+/// Route metadata advertised by a module under `/aperio/api/modules/<id>/...`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RouteSpec {
+  pub method: String,
+  pub path: String,
+  #[serde(default = "default_viewer")]
+  pub min_role: String,
+  #[serde(default)]
+  pub description: String,
+}
+
+/// Embedded static UI asset served by a module (`CAP_UI`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UiAsset {
+  pub content_type: String,
+  pub body_utf8: String,
+}
+
+/// Pre-dispatch view of an incoming visitor HTTP request (`CAP_REQUEST_PRE`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequestView {
+  pub method: String,
+  pub host: Option<String>,
+  pub path: String,
+  pub query: Option<String>,
+  pub caller_ip: String,
+  #[serde(default)]
+  pub headers: Vec<(String, String)>,
+  #[serde(default)]
+  pub content_length: Option<u64>,
+}
+
+/// Outcome of a module's pre-dispatch request check.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "action", rename_all = "kebab-case")]
+pub enum RequestDecision {
+  Allow,
+  Deny {
+    status: u16,
+    body: String,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+  },
+  ModifyHeaders {
+    #[serde(default)]
+    add: Vec<(String, String)>,
+    #[serde(default)]
+    remove: Vec<String>,
+  },
+}
+
+/// Post-response summary of a proxied HTTP transaction (`CAP_REQUEST_POST`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TxView {
+  pub id: String,
+  pub timestamp: String,
+  pub method: String,
+  pub host: Option<String>,
+  pub uri: String,
+  pub status: u16,
+  pub duration_ms: u64,
+  pub caller_ip: String,
+  pub org_id: Option<String>,
+  pub service: Option<String>,
+  #[serde(default)]
+  pub webhook_inbox: bool,
+  #[serde(default)]
+  pub request_headers: Vec<(String, String)>,
+  #[serde(default)]
+  pub request_body_b64: Option<String>,
+  #[serde(default)]
+  pub body_truncated: bool,
+}
+
+/// Client service declaration passed to policy modules (`CAP_CLIENT_DECLARE`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeclareView {
+  pub client_id: String,
+  pub client_ip: String,
+  pub org_id: Option<String>,
+  pub token_id: Option<String>,
+  pub token_name: Option<String>,
+  pub device_key: Option<String>,
+  pub service_name: Option<String>,
+  #[serde(default)]
+  pub hostnames: Vec<String>,
+  #[serde(default)]
+  pub path: Option<String>,
+  #[serde(default)]
+  pub public: bool,
+  #[serde(default)]
+  pub canary_token: bool,
+  #[serde(default)]
+  pub module_config: serde_json::Value,
+}
+
+/// Verdict returned by `on_client_declare`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "action", rename_all = "kebab-case")]
+pub enum DeclareDecision {
+  Allow,
+  Notice { message: String },
+  Veto { reason: String },
+}
+
+/// Server event delivered to event subscribers (`CAP_EVENTS`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventView {
+  pub event: String,
+  pub timestamp: String,
+  pub org_id: Option<String>,
+  pub data: serde_json::Value,
+}
+
+/// Dry-run input passed to `on_explain` (`CAP_EXPLAIN`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExplainInput {
+  pub hostname: String,
+  pub path: String,
+  pub method: String,
+}
+
+/// Single explain step produced by a module.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExplainStep {
+  pub stage: String,
+  pub verdict: String,
+  pub code: String,
+  pub detail: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub setting: Option<String>,
+}
+
+/// Incoming Admin API request routed to `/aperio/api/modules/<id>/*`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiRequest {
+  pub method: String,
+  /// Path relative to `/aperio/api/modules/<id>`, e.g. `"/"` or `"/123/refire"`.
+  pub path: String,
+  #[serde(default)]
+  pub query: BTreeMap<String, String>,
+  pub org_id: Option<String>,
+  pub role: String,
+  pub actor: String,
+  pub caller_ip: String,
+  #[serde(default)]
+  pub body: Option<String>,
+}
+
+/// Response returned by a module's `handle_api`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiResponse {
+  pub status: u16,
+  #[serde(default = "default_json_ct")]
+  pub content_type: String,
+  pub body: String,
+}
+
+fn default_json_ct() -> String {
+  "application/json".to_string()
+}
+
+impl ApiResponse {
+  pub fn json(status: u16, value: &impl Serialize) -> Self {
+    Self {
+      status,
+      content_type: "application/json".to_string(),
+      body: serde_json::to_string(value).unwrap_or_else(|_| "{}".to_string()),
+    }
+  }
+
+  pub fn ok_json(value: &impl Serialize) -> Self {
+    Self::json(200, value)
+  }
+
+  pub fn text(status: u16, msg: impl Into<String>) -> Self {
+    Self {
+      status,
+      content_type: "text/plain; charset=utf-8".to_string(),
+      body: msg.into(),
+    }
+  }
+
+  pub fn not_found(msg: impl Into<String>) -> Self {
+    Self::text(404, msg)
+  }
+
+  pub fn bad_request(msg: impl Into<String>) -> Self {
+    Self::text(400, msg)
+  }
+
+  pub fn forbidden(msg: impl Into<String>) -> Self {
+    Self::text(403, msg)
+  }
+}
+
+/// Live server metrics snapshot provided by [`crate::Host::read_metrics`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MetricsSnapshot {
+  pub total_requests: u64,
+  pub failed_requests: u64,
+  pub active_requests: u64,
+  pub active_tunnels: u64,
+  pub store_bytes: u64,
+  pub uptime_seconds: u64,
+  #[serde(default)]
+  pub services_up: Vec<String>,
+  #[serde(default)]
+  pub services_down: Vec<String>,
+}
+
+/// Request sent through a connected client tunnel via [`crate::Host::dispatch_request`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DispatchRequest {
+  pub method: String,
+  pub uri: String,
+  pub host: Option<String>,
+  #[serde(default)]
+  pub headers: Vec<(String, String)>,
+  #[serde(default)]
+  pub body_b64: Option<String>,
+}
+
+/// Response returned from [`crate::Host::dispatch_request`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DispatchResponse {
+  pub status: u16,
+  #[serde(default)]
+  pub headers: Vec<(String, String)>,
+  #[serde(default)]
+  pub body_b64: Option<String>,
+}
