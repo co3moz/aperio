@@ -8,13 +8,11 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [quotas]
   limits:
-    # Global ceilings still apply across all services and clients.
-    concurrent_requests: 200
-    request_body: 10MB
-    # Parallel tunnel connections one client may open for a single service.
-    # The number is announced to the client on connect, so a `connections:`
-    # above it costs one refused connection instead of a fan of them; a
-    # token's own `max_connections` may lower it further for its holder,
-    # never raise it.
+    # Base defaults are generous (1000 concurrent requests, 100MB request body).
+    # Adjust these ceilings to match your host capacity.
+    concurrent_requests: 1500
+    request_body: 100MB
     connections_per_service: 8

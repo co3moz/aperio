@@ -8,6 +8,8 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [resilience-tuning]
   resilience:
     # One word for how hard the server works to answer when a client fails:
     # off, safe (the default) or aggressive. Each setting below can be

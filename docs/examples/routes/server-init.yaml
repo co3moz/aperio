@@ -8,6 +8,8 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [sites]
   # Sites that answer by themselves, no tunnel client involved. Each gives
   # exactly one answer, `redirect` or `respond`.
   sites:

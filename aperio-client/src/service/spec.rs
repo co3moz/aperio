@@ -274,6 +274,11 @@ pub(crate) struct ServiceSpec {
   /// Autoscaling declaration announced via Ping: the endpoint the server
   /// calls when this service needs capacity (None = not managed).
   pub(crate) scaling: Option<crate::protocol::ScalingDecl>,
+  /// Server module requirements (`id` or `id?optional`) announced via
+  /// `x-aperio-require-modules` on the WebSocket handshake.
+  pub(crate) requires: Vec<String>,
+  /// Per-service opaque module config blobs forwarded to server modules.
+  pub(crate) modules: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 impl ServiceSpec {

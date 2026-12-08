@@ -221,6 +221,6 @@ fn every_docs_example_file_is_a_valid_configuration() {
   assert!(problems.is_empty(), "{}", problems.join("\n"));
   // The walk found the tree: both counts move when a folder is added, and a
   // path mistake here must fail loudly rather than check nothing.
-  assert!(clients >= 29, "only {clients} client files found");
-  assert!(servers >= 18, "only {servers} first-start documents found");
+  assert!(clients >= 25, "only {clients} client files found");
+  assert!(servers >= 16, "only {servers} first-start documents found");
 }

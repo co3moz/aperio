@@ -8,6 +8,8 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [alerts]
   alerts:
     # Alert when any known service stays down longer than a minute.
     client_down: 1m

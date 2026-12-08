@@ -1,3 +1,13 @@
 # Observability
 
-Prometheus metrics, an access-log file, OpenTelemetry traces to a collector at `localhost:4318`, and the built-in alerts. See [Observability](../../observability.md).
+Enable `@observability` with Prometheus metrics, JSONL file access logs, OpenTelemetry traces, threshold alerts, and audit log rotation.
+
+- **Modules:** `@observability` ([`otel`](../../modules/observability-and-automation.md#otel), [`alerts`](../../modules/observability-and-automation.md#alerts), [`logging-audit`](../../modules/observability-and-automation.md#logging-audit))
+- **Guide:** [06. Operations and Observability](../../06-operations-and-observability.md#part-3-metrics-logs-traces-alerts-and-webhooks)
+
+## Run
+
+```bash
+APERIO_SERVER_TOKEN=apr_observability_change_me APERIO_INIT_FILE=server-init.yaml aperio-server
+aperio-client
+```

@@ -138,6 +138,19 @@ pub(crate) fn spawn_background(state: &Arc<AppState>) {
   // Persistent disk cache sweeper: drops expired entries past their offline
   // and revalidation retention windows and enforces `cache.persistent.size`
   // via LRU off the request path.
+  let module_tick_state = state.clone();
+  crate::supervise::spawn_ticker("module-tick", Duration::from_secs(15), move || {
+    let state = module_tick_state.clone();
+    async move {
+      let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+      let modules = state.modules.clone();
+      let _ = tokio::task::spawn_blocking(move || modules.run_tick(now_ms)).await;
+    }
+  });
+
   let cache_sweep_state = state;
   crate::supervise::spawn_supervised("cache-disk-sweep", move || {
     let state = cache_sweep_state.clone();

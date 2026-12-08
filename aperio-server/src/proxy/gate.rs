@@ -605,6 +605,33 @@ pub(crate) async fn check_visitor_gate(
     return VisitorGate::Allow(None);
   }
   if !auth_configured {
+    if config.default_access == crate::settings::DefaultAccess::Aperio {
+      if crate::auth::admin_session_reaches(state, headers, host).await {
+        return VisitorGate::Allow(session_identity(state, headers).await);
+      }
+      // Only gate routes that a live healthy client actually serves; unclaimed,
+      // dead, or waking (scale-to-zero / connect-to-declare) routes return
+      // `Undeclared(504)` so routing can wait or answer 504 cleanly.
+      if crate::routing::route_exists(state, path, host, Some(caller_ip)).await {
+        let aperio_only = crate::visitor_auth::Policy::compile(&aperio_config::AuthSetting::One(
+          Box::new(aperio_config::AuthMethodSpec {
+            method: "aperio".to_string(),
+            ..Default::default()
+          }),
+        ));
+        return VisitorGate::Deny(refuse_visitor(
+          &aperio_only,
+          navigation,
+          "/aperio/auth",
+          &uri.to_string(),
+        ));
+      }
+      return VisitorGate::Undeclared(gateway_timeout_response(
+        state,
+        host,
+        crate::proxy::NOT_PUBLISHED,
+      ));
+    }
     // Nothing gates this route for third parties. Under the default posture
     // that has always meant "serve it"; under `deny` it means the route was
     // never declared reachable *by the public*, which is a narrower statement

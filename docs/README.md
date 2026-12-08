@@ -1,21 +1,26 @@
 # Aperio Documentation
 
-Start with [Getting Started](getting-started.md). Every setting and endpoint is in the [Reference](reference.md); the other pages explain one area each.
+Follow the numbered guides in order (`01` -> `09`), or jump straight to a specific module or setting.
 
-| Page | What it covers |
+## Guides (Read in Order)
+
+| # | Guide | What It Covers |
+| --- | --- | --- |
+| `01` | [Getting Started](01-getting-started.md) | Install Aperio (native or Docker), run your first tunnel, and verify it |
+| `02` | [Configuration](02-configuration.md) | Client `aperio.yaml` layers, service types, server boot env, runtime settings, and `sites` |
+| `03` | [Modules](03-modules.md) | How to enable, disable, or pre-approve features, `@meta-packs`, and client `requires:` |
+| `04` | [Access and Tenants](04-access-and-tenants.md) | Visitor auth (`aperio`, `public`, `basic`, `bearer`, `jwt`, `forward`, `sso`), share links, tokens, users, and orgs |
+| `05` | [Traffic and Tunnels](05-traffic-and-tunnels.md) | Routing, load balancing, canary splits, two-tier cache, failover, limits, TCP/UDP tunnels, and previews |
+| `06` | [Operations and Observability](06-operations-and-observability.md) | Dashboard, `aperio-client api` CLI, metrics, traces, alerts, audit log, webhooks, pub/sub, autoscaling, edge proxy |
+| `07` | [Deployment](07-deployment.md) | Production installs, systemd, Kubernetes, built-in HTTPS / reverse proxies, backups, and upgrades |
+| `08` | [Architecture](08-architecture.md) | Wire protocol v11, request lifecycle, storage layout, and trust boundaries |
+| `09` | [Developing Modules](09-developing-modules.md) | Writing custom third-party server plugins |
+| `10` | [The Embedded Profile](10-embedded-profile.md) | Minimal protocol subset for microcontrollers and custom device clients |
+
+## Lookup & Examples
+
+| Resource | What It Covers |
 | --- | --- |
-| [Getting Started](getting-started.md) | A server and a client, and checking they work |
-| [Configuration](configuration.md) | The client's file, layers and services; the server's boot environment, settings and sites |
-| [Reference](reference.md) | Every client and server setting (generated from the schemas) and every HTTP endpoint |
-| [Access](access.md) | Who may visit a site: the `access` grammar, its methods, share links |
-| [Tokens and Organizations](tokens-and-organizations.md) | Tunnel tokens, dashboard sign-in, admin keys, tenancy |
-| [Traffic](traffic.md) | Routing, the client's connections, failover, the response cache, limits |
-| [Tunnels](tunnels.md) | TCP and UDP tunnels, public listeners, preview environments |
-| [Integrations](integrations.md) | Messages between clients, autoscaling, dynamic edge proxies |
-| [Operations](operations.md) | The dashboard, the admin API and CLI, export, backups, retention |
-| [Observability](observability.md) | Metrics, traces, alerts, logs, the audit log, webhooks |
-| [Deployment](deployment.md) | Packages, Kubernetes, going live, restoring, upgrading |
-| [Architecture](architecture.md) | The tunnel protocol, a request's path, trust boundaries |
-| [The Embedded Profile](embedded-profile.md) | The minimum of the protocol a device has to implement |
-
-[Examples](examples/README.md) has runnable configurations, one folder per scenario. Contributors: [CONTRIBUTING.md](../CONTRIBUTING.md).
+| [Module Catalog](modules/README.md) | Individual explanation and working example for every one of the 40 modules |
+| [Reference](reference.md) | Every client/server setting (generated from schemas) and every HTTP endpoint |
+| [Examples](examples/README.md) | Runnable folders (`aperio.yaml` + `server-init.yaml`), one per scenario |

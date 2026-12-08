@@ -8,10 +8,13 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [cache]
   cache:
     enabled: true
     size: 64MB
     max_object_size: 4MB
+    max_stale: 1h     # how long past its lifetime offline cache entries may serve
     lock_timeout: 5s
     persistent:
       enabled: true

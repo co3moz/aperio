@@ -64,6 +64,9 @@ fn test_openapi_document_is_complete_and_serializable() {
     "/aperio/auth/logout",
     "/aperio/api/users",
     "/aperio/api/users/{id}",
+    "/aperio/api/capabilities",
+    "/aperio/api/modules",
+    "/aperio/api/modules/{id}/mode",
   ] {
     assert!(
       paths.iter().any(|p| p.as_str() == expected),
@@ -132,6 +135,18 @@ const NOT_AN_API: &[(&str, &str)] = &[
   (
     "/aperio/tunnels/{client_id}",
     "binding a declared tunnel: an upgrade a peer client dials, not an API call",
+  ),
+  (
+    "/aperio/api/modules/{id}",
+    "dynamic root proxy into a loaded module's own HTTP surface, described by that module's manifest",
+  ),
+  (
+    "/aperio/api/modules/{id}/{*rest}",
+    "dynamic wildcard proxy into a loaded module's own HTTP endpoints, described by that module's manifest",
+  ),
+  (
+    "/aperio/api/modules/{id}/ui/{*path}",
+    "static UI assets (ESM scripts or iframe documents) served from a loaded module bundle",
   ),
 ];
 

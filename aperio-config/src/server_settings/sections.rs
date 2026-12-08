@@ -15,10 +15,10 @@ use crate::units::{ByteSize, Span};
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Limits {
-  /// Largest request body a visitor may send. Default `10MB`.
+  /// Largest request body a visitor may send. Default `100MB`.
   pub request_body: ByteSize,
   /// Proxied requests in flight across every tunnel; beyond it a request is
-  /// answered `429`. Default `100`.
+  /// answered `429`. Default `1000`.
   pub concurrent_requests: u32,
   /// Proxied WebSockets open at once; beyond it an upgrade is answered `503`.
   /// `0` = no cap. Default `10000`.
@@ -26,7 +26,7 @@ pub struct Limits {
   /// Tunnel connections at once. A client holds one per connection it runs:
   /// one for several services sharing it, which is their default, one per
   /// service that does not, and a few more for a pool under load while there
-  /// is room. A reload briefly wants two. Default `64`.
+  /// is room. A reload briefly wants two. Default `256`.
   pub tunnels: u32,
   /// Parallel connections one client may open for one service; a token may
   /// lower it, never raise it. Default `16`.
@@ -41,10 +41,10 @@ pub struct Limits {
 impl Default for Limits {
   fn default() -> Self {
     Limits {
-      request_body: ByteSize::mb(10),
-      concurrent_requests: 100,
+      request_body: ByteSize::mb(100),
+      concurrent_requests: 1_000,
       websockets: 10_000,
-      tunnels: 64,
+      tunnels: 256,
       connections_per_service: 16,
       streams_per_ip: 0,
       ip_rate: IpRate::default(),
@@ -55,17 +55,17 @@ impl Default for Limits {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct IpRate {
-  /// Burst capacity. Default `100`.
+  /// Burst capacity. Default `500`.
   pub burst: f64,
-  /// Requests per second the bucket refills by. Default `5`.
+  /// Requests per second the bucket refills by. Default `50`.
   pub per_second: f64,
 }
 
 impl Default for IpRate {
   fn default() -> Self {
     IpRate {
-      burst: 100.0,
-      per_second: 5.0,
+      burst: 500.0,
+      per_second: 50.0,
     }
   }
 }

@@ -37,7 +37,10 @@ serde_json = "1.0"
 # Settings documents (APERIO_INIT_FILE, `aperio-server apply`) are yaml.
 serde_yaml = "0.9"
 # The settings document's types: `aperio-server schema` emits its JSON schema.
+aperio-abi = { path = "../aperio-abi" }
+aperio-sdk = { path = "../aperio-sdk" }
 aperio-config = { path = "../aperio-config", features = ["openapi"] }
+libloading = "0.8"
 base64 = "0.22"
 # The AES-256-GCM used for encrypted backups (`backup_crypto.rs`). Already in
 # this binary through rustls, so naming it here adds an algorithm rather than a

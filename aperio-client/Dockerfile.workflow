@@ -1,18 +1,11 @@
 # syntax=docker/dockerfile:1
 #
-# Runtime image for aperio-client. Like the server image, the binary is prebuilt
-# (musl-static) by the Release workflow's binary matrix and copied in per
-# platform, no compilation happens in this image. See aperio-server/Dockerfile
-# for the full rationale.
-#
-# The build context must contain the prebuilt binaries at
-# `dist-docker/aperio-client-<arch>` (arch = amd64 | arm64); the release
-# workflow stages them there. `TARGETARCH` is set per platform by buildx.
-#
-# This is used only by the release workflow. For a from-source build, use the
-# sibling `Dockerfile`, which compiles the crate itself.
-FROM alpine:latest
-RUN apk add --no-cache ca-certificates
+# Runtime image for aperio-client. Prebuilt glibc binaries are staged into
+# `dist-docker/aperio-client-<arch>` (amd64 | arm64) by the Release workflow.
+FROM debian:bookworm-slim
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 ARG TARGETARCH

@@ -1,5 +1,6 @@
 import {
   ArrowDownUpIcon,
+  BlocksIcon,
   RadioTowerIcon,
   Building2Icon,
   InboxIcon,
@@ -11,6 +12,7 @@ import { AdminKeysSection } from './AdminKeysSection'
 import { ExportImportSection } from './ExportImportSection'
 import { InboxSection } from './InboxSection'
 import { MessagesSection } from './MessagesSection'
+import { ModulesSection } from './ModulesSection'
 import { OrganizationsSection } from './OrganizationsSection'
 import { SettingsSection } from './SettingsSection'
 import { UsersSection } from './UsersSection'
@@ -32,6 +34,7 @@ import type { Page } from './AppSidebar'
  */
 export const SETTINGS_PAGES = [
   'settings',
+  'modules',
   'export',
   'organizations',
   'users',
@@ -54,12 +57,13 @@ export function isSettingsPage(page: Page): page is SettingsPage {
  */
 export const SETTINGS_PANES: PaneSpec<SettingsPage>[] = [
   { id: 'settings', label: 'Server Settings', icon: Settings2Icon, minRole: 'admin', masterOnly: true },
+  { id: 'modules', label: 'Modules', icon: BlocksIcon, minRole: 'admin', masterOnly: true },
   { id: 'export', label: 'Export & Import', icon: ArrowDownUpIcon, minRole: 'admin', masterOnly: true },
   { id: 'organizations', label: 'Organizations', icon: Building2Icon, minRole: 'admin', masterOnly: true },
   { id: 'users', label: 'Users', icon: UsersIcon, minRole: 'admin' },
-  { id: 'webhooks', label: 'Webhooks', icon: WebhookIcon, minRole: 'viewer' },
-  { id: 'inbox', label: 'Webhook Inbox', icon: InboxIcon, minRole: 'viewer' },
-  { id: 'messages', label: 'Messages', icon: RadioTowerIcon, minRole: 'viewer' },
+  { id: 'webhooks', label: 'Webhooks', icon: WebhookIcon, minRole: 'viewer', module: 'webhooks' },
+  { id: 'inbox', label: 'Webhook Inbox', icon: InboxIcon, minRole: 'viewer', module: 'inbox' },
+  { id: 'messages', label: 'Messages', icon: RadioTowerIcon, minRole: 'viewer', module: 'pubsub' },
 ]
 
 export function SettingsDialog({
@@ -94,6 +98,7 @@ export function SettingsDialog({
       {(current) => (
         <>
           {current === 'settings' && <SettingsSection />}
+          {current === 'modules' && <ModulesSection />}
           {current === 'export' && <ExportImportSection />}
           {current === 'organizations' && <OrganizationsSection />}
           {current === 'users' && (

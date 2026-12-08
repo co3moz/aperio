@@ -19,6 +19,7 @@ mod jwt;
 mod limits;
 mod live;
 mod metrics_labels;
+mod modules;
 mod oidc;
 mod otlp_identity;
 mod outbound;
@@ -149,6 +150,7 @@ pub fn run() {
       AdminAction::ListKeys => cli::admin_list_keys(),
       AdminAction::RevokeKey { id } => cli::admin_revoke_key(&id),
     },
+    Some(Command::Module { action }) => cli::modules::run(action),
   };
   std::process::exit(code);
 }

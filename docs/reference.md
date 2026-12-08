@@ -1,10 +1,10 @@
 # Reference
 
-Every setting of both sides, and every HTTP endpoint. The two settings sections are generated from the doc comments in `aperio-config`, the same text an editor shows from the JSON Schema and the dashboard shows beside a field; change the comment, then run `APERIO_BLESS=1 cargo test -p aperio-config reference`. How the settings are written and changed is in [Configuration](configuration.md).
+Every setting of both sides, and every HTTP endpoint. The two settings sections are generated from the doc comments in `aperio-config`, the same text an editor shows from the JSON Schema and the dashboard shows beside a field; change the comment, then run `APERIO_BLESS=1 cargo test -p aperio-config reference`. How the settings are written and changed is in [02. Configuration](02-configuration.md).
 
 ## Client settings
 
-A client setting is a key of `aperio.yaml`, and its variable is derived from the key (see [One name, three spellings](configuration.md#one-name-three-spellings)).
+A client setting is a key of `aperio.yaml`, and its variable is derived from the key (see [One name, three spellings](02-configuration.md#one-name-three-spellings)).
 
 <!-- BEGIN GENERATED client-settings -->
 
@@ -33,6 +33,7 @@ What the client as a whole is, and how it reaches its server.
 | `APERIO_OTEL_BRIDGE_TRANSPORT` | `otel_bridge.transport` | How exports reach the server: `tunnel` sends them as frames on the WebSocket this client already holds, `https` posts them to the server's endpoint as ordinary requests. Default: `tunnel`. `tunnel` is the one that keeps the "exactly one outbound connection" property that makes this worth having; `https` exists because a client whose telemetry is bursty may prefer it to stay off the tunnel entirely, where it would share flow control with proxied traffic. |
 | `APERIO_PID_FILE` | `pid_file` | Path to write this process's pid to at startup, removed on a clean exit. For an init system that wants one; a process supervisor usually knows the pid without being told. |
 | `APERIO_RELOAD_DRAIN` | `reload_drain` | How long in-flight requests may finish when a configuration reload stops a service, before its tunnel connection is dropped. The client announces `Draining` first, so the server sends it nothing new while it finishes. `0s` drops the connection immediately. Default: `10s`. |
+| `APERIO_REQUIRES` | `requires` | Server modules this client requires to be active on the server (`waf` is required and fails fast if absent; `inbox?` is optional and warns if absent). May name official or third-party dynamic modules. |
 | `APERIO_SCALING_COLD_START` | `scaling.cold_start` | How long a visitor request may be held while a cold start completes (`0s` = do not hold, answer immediately). Default: `45s`. |
 | `APERIO_SCALING_COOLDOWN` | `scaling.cooldown` | Minimum gap between two calls for this bind. A new instance needs time to appear; without this the server would ask again while it is still starting. Default: `60s`. |
 | `APERIO_SCALING_MAX` | `scaling.max` | Ceiling the server will never ask to exceed (0 = only cold starts, no scale-out). Default: `0`. |
@@ -135,6 +136,7 @@ Maps of entries and the keys inside them, which have no flat spelling.
 | `include` | Other config files to read before this one, each path relative to the file that names it. Mappings merge key by key and anything else is replaced, the same rule as every other layer: a fragment can add a service, and this file wins over all of its includes. Later includes win over earlier ones. Chains may nest up to five deep; a cycle is an error. |
 | `services.<name>.bandwidth` | The service's share of the link: the server never pushes it faster than this, and the share is split across its `connections`. Settled against the top-level `bandwidth` budget when there is one. Bit suffixes (`kbit`/`mbit`/`gbit`) count as /8, byte suffixes (`kb`/`mb`/`gb`, or bare `k`/`m`/`g`) as x1000. |
 | `services.<name>.depends_on` | Services in this file that must have a live tunnel before this one opens its own. Waits for them, then proceeds regardless after a bounded grace period, because a dependency that never arrives must not keep a service that could serve traffic off the air forever. |
+| `services.<name>.modules` | Per-module configuration forwarded verbatim to loaded server modules (including third-party `.dll`/`.so` modules), keyed by module id. |
 | `tunnels` | Private local services a peer client may reach with `aperio-client bind`, keyed by the name binders use. Never exposed to the public web. |
 | `tunnels.<name>.custom_name` | What to call it on screen. Free text: any language, any punctuation, spaces. Nothing addresses it, so nothing breaks when it changes. |
 | `tunnels.<name>.encrypt` | End-to-end encrypt this tunnel between the two clients (X25519 + ChaCha20-Poly1305); the server only relays ciphertext. TCP only. Default: `false`. |
@@ -158,13 +160,13 @@ Maps of entries and the keys inside them, which have no flat spelling.
 
 ## Server settings
 
-A server setting is a path of the settings document, changed from the dashboard, `PUT /aperio/api/settings` or an import (see [Changing a setting](configuration.md#changing-a-setting)). The environment holds only the [boot settings](configuration.md#boot-environment). `sites` is written up in [Sites](configuration.md#sites), and `alerts.rules` in [Observability](observability.md#your-own-rules).
+A server setting is a path of the settings document, changed from the dashboard, `PUT /aperio/api/settings` or an import (see [Changing a setting](02-configuration.md#changing-a-setting)). The environment holds only the [boot settings](02-configuration.md#boot-environment). `sites` is written up in [Sites](02-configuration.md#sites), and `alerts.rules` in [06. Operations and Observability](06-operations-and-observability.md#your-own-rules).
 
 <!-- BEGIN GENERATED server-settings -->
 
 ### `access`
 
-Who may reach a proxied route when nothing more specific says: `deny` (the default) refuses a route nothing declares, `public` serves it to anyone, and a method block or a list of them gates it. A client's `access:` speaks for its own service, and a site's `access` speaks for its hostname over both.
+Who may reach a proxied route when nothing more specific says: `aperio` (the default) requires an Aperio dashboard session, `deny` refuses a route nothing declares, `public` serves it to anyone, and a method block or a list of them gates it. A client's `access:` speaks for its own service, and a site's `access` speaks for its hostname over both.
 
 ### `advanced`
 
@@ -290,14 +292,14 @@ Ceilings that protect the server: body size, concurrency, tunnels.
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| `limits.concurrent_requests` | Proxied requests in flight across every tunnel; beyond it a request is answered `429`. | `100` |
+| `limits.concurrent_requests` | Proxied requests in flight across every tunnel; beyond it a request is answered `429`. | `1000` |
 | `limits.connections_per_service` | Parallel connections one client may open for one service; a token may lower it, never raise it. | `16` |
 | `limits.ip_rate` | The per-visitor-IP token bucket every request spends from. |  |
-| `limits.ip_rate.burst` | Burst capacity. | `100.0` |
-| `limits.ip_rate.per_second` | Requests per second the bucket refills by. | `5.0` |
-| `limits.request_body` | Largest request body a visitor may send. | `10MB` |
+| `limits.ip_rate.burst` | Burst capacity. | `500.0` |
+| `limits.ip_rate.per_second` | Requests per second the bucket refills by. | `50.0` |
+| `limits.request_body` | Largest request body a visitor may send. | `100MB` |
 | `limits.streams_per_ip` | Streamed responses one visitor address may hold open at once. `0` = no limit. | `0` |
-| `limits.tunnels` | Tunnel connections at once. A client holds one per connection it runs: one for several services sharing it, which is their default, one per service that does not, and a few more for a pool under load while there is room. A reload briefly wants two. | `64` |
+| `limits.tunnels` | Tunnel connections at once. A client holds one per connection it runs: one for several services sharing it, which is their default, one per service that does not, and a few more for a pool under load while there is room. A reload briefly wants two. | `256` |
 | `limits.websockets` | Proxied WebSockets open at once; beyond it an upgrade is answered `503`. `0` = no cap. | `10000` |
 
 ### `logging`
@@ -318,6 +320,19 @@ The Prometheus endpoint at `/aperio/metrics`.
 | --- | --- | --- |
 | `metrics.enabled` | Serve `/aperio/metrics`. | `false` |
 | `metrics.token` | Token required to scrape. Unset = a random one, generated once and kept in the data directory. |  |
+
+### `modules`
+
+Dynamic and official server modules: which modules are enabled, approved for on-demand client activation, or disabled, plus per-module settings.
+
+| Setting | Description | Default |
+| --- | --- | --- |
+| `modules.allow_unsigned` | Allow loading unsigned third-party dynamic module libraries (intended for local development). | `false` |
+| `modules.config` | Per-module dynamic configuration documents keyed by module id, passed to loaded modules via `on_settings`. |  |
+| `modules.dir` | Directory holding dynamic `.dll`/`.so`/`.dylib` module binaries. Unset uses `<data_dir>/modules`. Read at startup. |  |
+| `modules.disabled` | Module identifiers explicitly disabled (including default-enabled ones such as `inspector` or `topology` in lean production deployments). | `[]` |
+| `modules.enabled` | Module identifiers or `@meta-pack` names enabled at startup, in addition to the default-enabled starter modules. | `[]` |
+| `modules.on_demand` | Pre-approved module identifiers loaded lazily the first time an authorized client requests them via `requires:`. | `[]` |
 
 ### `oidc`
 
@@ -503,7 +518,7 @@ Webhook delivery.
 
 ## HTTP endpoints
 
-Every endpoint the server answers, grouped by what it is for. The OpenAPI document at `GET /aperio/api/openapi.json` has the same list with request and response schemas; the dashboard's *API Explorer* renders it, and `aperio-client api` wraps most of these as commands (see [Operations](operations.md#the-admin-api-from-the-command-line)). A test in `aperio-server` fails when an endpoint is missing here.
+Every endpoint the server answers, grouped by what it is for. The OpenAPI document at `GET /aperio/api/openapi.json` has the same list with request and response schemas; the dashboard's *API Explorer* renders it, and `aperio-client api` wraps most of these as commands (see [06. Operations and Observability](06-operations-and-observability.md#part-2-admin-cli-and-server-data)). A test in `aperio-server` fails when an endpoint is missing here.
 
 On the whole `/aperio/api/` surface the credential is a dashboard session or an admin key (`Authorization: Bearer`). Reads need `viewer`, changes `operator`, and users, sessions, settings, organizations and admin keys `admin`; a few server-global endpoints need **the server admin** (`*: admin`). The caller's organization fence applies first, so a child organization sees only its own rows. `security.admin_allowed_ips` fences the dashboard and the API, while the login, the probes, OIDC and the visitor sign-in stay reachable from anywhere.
 
@@ -587,7 +602,7 @@ On the whole `/aperio/api/` surface the credential is a dashboard session or an 
 
 ### Managed public TCP/UDP listeners
 
-See [Public listeners](tunnels.md#public-listeners). What a caller may do with a listener comes with its role in the listener's organization, and the organization's port allocation bounds everyone but the server admin.
+See [Public listeners](05-traffic-and-tunnels.md#public-listeners). What a caller may do with a listener comes with its role in the listener's organization, and the organization's port allocation bounds everyone but the server admin.
 
 | Endpoint | What it does | Credential |
 | --- | --- | --- |
@@ -704,6 +719,9 @@ See [Public listeners](tunnels.md#public-listeners). What a caller may do with a
 | `POST /aperio/api/import` | Applies a dump created by /aperio/api/export; every section present in the document replaces its store, a missing one leaves it untouched (admin only). | a dashboard session or admin key, **`*` Admin** (every organization) |
 | `GET /aperio/api/settings` | The settings document, with which paths are security-relevant and which need a restart. | a dashboard session or admin key, **the server admin** (`*: admin`) |
 | `PUT /aperio/api/settings` | Replaces the settings document; omitted fields take their defaults. Security-relevant paths take `*` Admin and a recent sign-in. | a dashboard session or admin key, **the server admin** (`*: admin`) |
+| `GET /aperio/api/capabilities` | Active server modules, ABI version, dynamic UI manifests, and dashboard slot contributions. | a dashboard session or admin key (viewer+) |
+| `GET /aperio/api/modules` | Full inventory of official and dynamic modules, meta-packs, and pending client module requests. | a dashboard session or admin key, **the server admin** (`*: admin`) |
+| `POST /aperio/api/modules/{id}/mode` | Sets a module's lifecycle mode (`enabled`, `on-demand`, or `disabled`) and persists it in server settings. | a dashboard session or admin key, **the server admin** (`*: admin`) |
 
 ### Edge proxy and telemetry
 

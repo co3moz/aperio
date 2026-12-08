@@ -462,9 +462,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
+            target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
+            target: aarch64-unknown-linux-gnu
           - os: macos-latest
             target: aarch64-apple-darwin
           - os: macos-latest
@@ -535,3 +535,7 @@ jobs:
       - name: Build to populate cache (client, without it)
         if: steps.probe.outputs.cache-hit != 'true'
         run: cargo build --release --locked -p aperio-client --target ${{ matrix.target }}
+
+      - name: Build to populate cache (official dynamic modules)
+        if: steps.probe.outputs.cache-hit != 'true'
+        run: cargo build --release --locked -p aperio-mod-inbox -p aperio-mod-alerts -p aperio-mod-waf -p aperio-mod-compression -p aperio-mod-guard-pinning -p aperio-mod-guard-canary -p aperio-mod-guard-stealth -p aperio-mod-rate-limit -p aperio-mod-quotas --target ${{ matrix.target }}

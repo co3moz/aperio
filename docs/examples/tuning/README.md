@@ -1,3 +1,13 @@
 # Tuning
 
-Capacity settings on both sides: per-service concurrency, connection pools, bandwidth and timeouts on the client; server-wide limits on the server. The values are illustrative; measure before copying. See [Limits and backpressure](../../traffic.md#limits-and-backpressure) and [Connections](../../traffic.md#connections).
+Per-service connection pools, concurrency queues, bandwidth pacing, slow-endpoint timeouts, and server-wide capacity ceilings.
+
+- **Modules:** [`quotas`](../../modules/traffic-and-cache.md#quotas) (for `bandwidth:`)
+- **Guide:** [05. Traffic and Tunnels](../../05-traffic-and-tunnels.md#limits-and-backpressure)
+
+## Run
+
+```bash
+APERIO_SERVER_TOKEN=apr_tuning_multi_change_me APERIO_INIT_FILE=server-init.yaml aperio-server
+aperio-client
+```

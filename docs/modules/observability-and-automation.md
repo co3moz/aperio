@@ -1,0 +1,246 @@
+# Observability and Automation Modules
+
+Optional modules for deep analytics, audit/access logs, OpenTelemetry, alerts, webhooks, webhook inbox, pub/sub messaging, autoscaling, edge proxies, and backup/retention operations.
+
+---
+
+## `analytics`
+
+**What it does:** Adds per-stage latency breakdowns, anomaly detection, slowest p95 endpoints, 30-minute route status trends, bandwidth attribution, and 30-day uptime SLA tracking to the dashboard **Breakdown** page. Included in `@observability`.
+
+**Enable:** `aperio-server module enable analytics`
+
+**Example (CLI):**
+
+```bash
+aperio-client api slow-endpoints
+aperio-client api stage-stats
+aperio-client api route-trends
+aperio-client api uptime
+```
+
+---
+
+## `logging-audit`
+
+**What it does:** Writes structured JSONL access logs to disk (`logging.access_log`) with sampling, and maintains tamper-evident hash-chain verification and rotation for `audit.jsonl`. Included in `@observability`.
+
+**Enable:** `aperio-server module enable logging-audit`
+
+**Example (`server-init.yaml` + CLI):**
+
+```yaml
+settings:
+  modules:
+    enabled: [logging-audit]
+  logging:
+    access_log: ./data/access.jsonl
+    sample_rate: 1.0
+  audit:
+    max_size: 10MB
+    max_files: 3
+```
+
+```bash
+aperio-server audit verify
+```
+
+---
+
+## `otel`
+
+**What it does:** Exports OpenTelemetry spans for every proxied request (`otel.enabled`, restart required) and runs the client-to-server OTLP tunnel bridge (`otel.bridge`) for isolated edge hosts. Included in `@observability`.
+
+**Enable:** `aperio-server module enable otel`
+
+**Example (`server-init.yaml` + `aperio.yaml`):**
+
+```yaml
+# server-init.yaml
+settings:
+  modules:
+    enabled: [otel]
+  otel:
+    enabled: true
+    endpoint: http://otel-collector:4318
+    sample_rate: 0.01
+    bridge: true
+```
+
+```yaml
+# aperio.yaml (token needs allow_otel)
+otel_bridge:
+  listen: 127.0.0.1:4318
+```
+
+---
+
+## `alerts`
+
+**What it does:** Evaluates built-in error-rate and client-down thresholds plus custom metric rules (`connected_clients`, `pending_requests`, `store_bytes`, Linux `rss_bytes`), emitting `alert_triggered` and `alert_resolved`. Included in `@observability`.
+
+**Enable:** `aperio-server module enable alerts`
+
+**Example (`server-init.yaml`):**
+
+```yaml
+settings:
+  modules:
+    enabled: [alerts]
+  alerts:
+    error_rate: 0.05
+    window: 5m
+    min_requests: 20
+    client_down: 2m
+    rules:
+      - { name: no_clients, metric: connected_clients, below: 1, for: 120 }
+```
+
+---
+
+## `webhooks`
+
+**What it does:** Delivers signed organization-scoped event notifications (`JSON`, `slack`, `discord`, `teams`) with automatic retries (`1, 5, 25, 60` s), a 500-entry delivery log, live testing, and one-click redelivery. Included in `@observability`.
+
+**Enable:** `aperio-server module enable webhooks`
+
+**Example (CLI):**
+
+```bash
+aperio-client api webhook create \
+  --url https://hooks.example.com/aperio \
+  --events "client_disconnected,alert_triggered" \
+  --secret "a-16-to-128-char-hmac-secret"
+```
+
+---
+
+## `inbox`
+
+**What it does:** Stores the newest 500 inbound `POST` webhooks for any service with `webhook_inbox: true`, letting you inspect payloads and **re-fire** them after your backend recovers.
+
+**Enable:** `aperio-server module enable inbox`
+
+**Example (`aperio.yaml` + CLI):**
+
+```yaml
+requires: [inbox]
+services:
+  stripe_hooks:
+    target: http://localhost:3000
+    hostname: hooks.example.com
+    access: public
+    webhook_inbox: true
+```
+
+```bash
+aperio-client api inbox list
+aperio-client api inbox refire <entry-id>
+```
+
+---
+
+## `pubsub`
+
+**What it does:** Provides organization-scoped MQTT-style topic messaging (`+` / `#`) over existing client tunnels, including `run:` command triggers, local HTTP SSE/POST (`messages.listen`), and a local MQTT 3.1.1 translator (`messages.mqtt_listen`).
+
+**Enable:** `aperio-server module enable pubsub`
+
+**Example (`aperio.yaml` + CLI):**
+
+```yaml
+requires: [pubsub]
+subscribe:
+  - topic: deploy/web
+    run: ./deploy.sh
+messages:
+  listen: 127.0.0.1:1888
+  mqtt_listen: 127.0.0.1:1883
+```
+
+```bash
+aperio-client api publish deploy/web --payload v2.1.0
+```
+
+---
+
+## `scaling`
+
+**What it does:** Calls your orchestrator webhook on `cold_start`, `scale_out`, and `scale_in` based on live tunnel utilization, paired with client `idle_timeout` for scale-to-zero.
+
+**Enable:** `aperio-server module enable scaling`
+
+**Example (`server-init.yaml` + `aperio.yaml`):**
+
+```yaml
+# server-init.yaml
+settings:
+  modules:
+    enabled: [scaling]
+  scaling:
+    enabled: true
+```
+
+```yaml
+# aperio.yaml
+requires: [scaling]
+idle_timeout: 5m
+scaling:
+  url: https://api.provider.example/scale
+  secret: ${SCALE_SECRET}
+  min: 0
+  max: 8
+  cold_start: 45s
+defaults:
+  limits: { concurrent_requests: 10 }
+```
+
+---
+
+## `edge`
+
+**What it does:** Exposes read-only endpoints (`/aperio/api/edge/ask` for Caddy `on_demand_tls` and `/aperio/api/edge/traefik` for Traefik's HTTP provider) so an external proxy learns connected hostnames dynamically.
+
+**Enable:** `aperio-server module enable edge`
+
+**Example (`server-init.yaml`):**
+
+```yaml
+settings:
+  modules:
+    enabled: [edge]
+  edge:
+    token: ${EDGE_TOKEN}    # restart required
+```
+
+---
+
+## `ops-data`
+
+**What it does:** Adds scheduled encrypted database backups (`backup.*`), automatic retention pruning and DB size caps (`retention.*`), and GDPR right-to-erasure (`POST /aperio/api/purge`). Included in `@saas`.
+
+**Enable:** `aperio-server module enable ops-data`
+
+**Example (`server-init.yaml` + CLI):**
+
+```yaml
+settings:
+  modules:
+    enabled: [ops-data]
+  backup:
+    interval: 24h
+    dir: ./data/backups
+    keep: 7
+  retention:
+    captures: 7d
+    audit: 90d
+    db_max_size: 1GB
+```
+
+```bash
+aperio-client api purge --hostname app.example.com
+```
+
+---
+
+**Back to:** [Module Catalog](README.md) | [03. Modules](../03-modules.md)

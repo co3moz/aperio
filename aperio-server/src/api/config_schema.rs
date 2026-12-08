@@ -9,12 +9,16 @@
 //! *running* server understands, so a field cannot quietly outlive or predate
 //! the binary it is configuring.
 
+use std::sync::Arc;
+
 use axum::{
   Json,
-  extract::Path,
+  extract::{Path, State},
   http::StatusCode,
   response::{IntoResponse, Response},
 };
+
+use crate::state::AppState;
 
 /// Returns the requested configuration schema: `client` for `aperio.yaml`,
 /// `server` for `aperio-server.yaml`.
@@ -24,18 +28,39 @@ use axum::{
   responses(
     (status = 200, description = "JSON Schema document", body = serde_json::Value),
     (status = 404, description = "Unknown schema kind")))]
-pub(crate) async fn config_schema_handler(Path(kind): Path<String>) -> Response {
-  let schema = match kind.trim().to_ascii_lowercase().as_str() {
+pub(crate) async fn config_schema_handler(
+  State(state): State<Arc<AppState>>,
+  Path(kind): Path<String>,
+) -> Response {
+  let normalized = kind.trim().to_ascii_lowercase();
+  let schema = match normalized.as_str() {
     "client" => aperio_config::schema_json(),
     "server" => aperio_config::server_schema_json(),
     "expose" => aperio_config::expose_schema_json(),
     "expose-policy" => aperio_config::expose_policy_schema_json(),
     _ => return (StatusCode::NOT_FOUND, "Unknown schema kind").into_response(),
   };
-  // The generated document is valid JSON by construction; parsing it back is
-  // only so axum sends it as `application/json` rather than a quoted string.
   match serde_json::from_str::<serde_json::Value>(&schema) {
-    Ok(value) => Json(value).into_response(),
+    Ok(mut value) => {
+      if normalized == "server" {
+        let dyn_schemas = state.modules.dynamic_settings_schemas();
+        if !dyn_schemas.is_empty()
+          && let Some(props) = value
+            .pointer_mut("/properties/modules/properties/config")
+            .and_then(|v| v.as_object_mut())
+        {
+          let mut mod_props = serde_json::Map::new();
+          for (id, s) in dyn_schemas {
+            mod_props.insert(id, s);
+          }
+          props.insert(
+            "properties".to_string(),
+            serde_json::Value::Object(mod_props),
+          );
+        }
+      }
+      Json(value).into_response()
+    }
     Err(e) => (
       StatusCode::INTERNAL_SERVER_ERROR,
       format!("schema is not valid JSON: {e}"),

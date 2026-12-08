@@ -1,3 +1,15 @@
-# Static sites
+# Static Sites (`serve:`)
 
-Two directories on two hostnames from one client, with no backend: `serve:` in place of `target:`. Start the client from this folder so `./sites/a` and `./sites/b` resolve. See [Static files](../../configuration.md#static-files-serve).
+Publish two local HTML directories on two hostnames directly from `aperio-client` with no external web server.
+
+- **Modules:** Base (no extra modules required)
+- **Guide:** [02. Configuration](../../02-configuration.md#static-files-serve)
+
+## Run
+
+Start the client from inside this folder so `./sites/a` and `./sites/b` resolve:
+
+```bash
+APERIO_SERVER_TOKEN=apr_static_change_me aperio-server
+aperio-client
+```

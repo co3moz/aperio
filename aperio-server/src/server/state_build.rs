@@ -37,6 +37,8 @@ pub(crate) async fn build_state(
   init: Option<crate::api::export::ImportDump>,
 ) -> Option<StartupBundle> {
   let data_dir = boot.data_dir.clone();
+  let boot_mods = crate::boot::boot_modules();
+  let modules = crate::modules::ModuleHost::new(&settings.modules, &data_dir, &boot_mods);
   crate::live::set(settings.clone());
   let config::Resolved {
     config,
@@ -161,6 +163,7 @@ pub(crate) async fn build_state(
     settings_store: Mutex::new(crate::store::settings::SettingsStore::load(&data_dir)),
     started_with: Arc::new(settings.clone()),
     data_dir: data_dir.clone(),
+    modules,
     exposes: Mutex::new(crate::expose_manager::ExposeManager::load(&data_dir)),
     active_proxied_requests: Arc::new(AtomicUsize::new(0)),
     active_ws_connections: Arc::new(AtomicUsize::new(0)),
@@ -220,6 +223,7 @@ pub(crate) async fn build_state(
     limit_counters: Default::default(),
   });
 
+  state.modules.attach_state(&state);
   crate::access_log::spawn_telemetry_collector(state.clone(), telemetry_rx);
 
   // A first start configured from the init file applies the rest of the

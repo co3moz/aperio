@@ -155,6 +155,9 @@ pub(crate) struct Explanation {
   #[serde(skip_serializing_if = "Option::is_none")]
   pub(crate) summary_params: Option<serde_json::Value>,
   pub(crate) steps: Vec<Step>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  #[schema(value_type = Vec<serde_json::Value>)]
+  pub(crate) module_steps: Vec<aperio_sdk::types::ExplainStep>,
 }
 
 /// Splits a hostname-or-URL into a hostname and, when it carried one, a path.
@@ -1280,6 +1283,11 @@ pub(crate) async fn explain_handler(
       None,
     )
   });
+  let module_steps = state.modules.run_explain(&aperio_sdk::types::ExplainInput {
+    hostname: hostname.clone(),
+    path: path.clone(),
+    method: method.clone(),
+  });
   Json(Explanation {
     hostname,
     path,
@@ -1289,6 +1297,7 @@ pub(crate) async fn explain_handler(
     summary_code,
     summary_params,
     steps,
+    module_steps,
   })
   .into_response()
 }

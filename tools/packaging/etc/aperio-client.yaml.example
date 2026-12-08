@@ -19,7 +19,7 @@ server:
 # backends under `services:`, even when there is exactly one. `target` is a
 # backend this machine can reach; `serve` is a directory of static files
 # instead. What every service shares goes under `defaults:`. See
-# docs/reference.md for every setting, and docs/configuration.md for how a
+# docs/reference.md for every setting, and docs/02-configuration.md for how a
 # file is laid out.
 services:
   myapp:

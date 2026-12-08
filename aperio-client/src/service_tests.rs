@@ -117,6 +117,8 @@ pub(crate) fn test_spec(ws_url: &str, target: &str) -> ServiceSpec {
     webhook_inbox: false,
     denied: None,
     scaling: None,
+    requires: Vec::new(),
+    modules: std::collections::BTreeMap::new(),
   }
 }
 

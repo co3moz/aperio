@@ -401,6 +401,10 @@ pub struct ServiceDecl {
   /// dies, and these come from clients.
   #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
   pub metrics_labels: std::collections::BTreeMap<String, String>,
+  /// Per-service opaque configuration blobs keyed by server module ID,
+  /// forwarded to loaded server modules during `on_client_declare`.
+  #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+  pub modules: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 fn is_zero_u32(v: &u32) -> bool {

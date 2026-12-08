@@ -1,3 +1,13 @@
-# Primary and standby
+# Load Balancing (Primary/Standby and Sticky Sessions)
 
-`routing.lb_strategy: primary-standby` on the server, and a `priority` per service: this machine is primary for the web app and standby for the API. Run a copy on a second machine with the two priorities swapped, and each takes over the other's role when it goes. See [Routing](../../traffic.md#routing).
+Route traffic to primary (`priority: 0`) clients and fail over automatically to standbys (`priority: 1`), or switch `lb_strategy` to `round-robin` or `sticky`.
+
+- **Modules:** Base (no extra modules required)
+- **Guide:** [05. Traffic and Tunnels](../../05-traffic-and-tunnels.md#routing)
+
+## Run
+
+```bash
+APERIO_SERVER_TOKEN=apr_load_balancing_multi_change_me APERIO_INIT_FILE=server-init.yaml aperio-server
+aperio-client
+```

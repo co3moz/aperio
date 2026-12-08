@@ -849,6 +849,61 @@ impl ConnCtx {
     if protocol.is_some() {
       handle.client_protocol = protocol;
     }
+    // Dynamic module declaration hooks (`CAP_CLIENT_DECLARE`, e.g. guard-pinning,
+    // guard-canary, custom 3rd-party service policies).
+    let mod_decl = aperio_sdk::types::DeclareView {
+      client_id: client_id.clone(),
+      client_ip: handle.client_ip.clone(),
+      org_id: handle.perms.org_id.clone(),
+      token_id: handle.perms.token_id.clone(),
+      token_name: handle.perms.token_name.clone(),
+      device_key: None,
+      service_name: declaration.service.clone(),
+      hostnames: handle
+        .service_at(service_index)
+        .effective_hostnames()
+        .into_iter()
+        .cloned()
+        .collect(),
+      path: handle
+        .service_at(service_index)
+        .effective_path_bind()
+        .cloned(),
+      public: handle.service_at(service_index).public,
+      canary_token: false,
+      module_config: if declaration.modules.is_empty() {
+        serde_json::Value::Null
+      } else {
+        serde_json::to_value(&declaration.modules).unwrap_or(serde_json::Value::Null)
+      },
+    };
+    for (mod_id, decision) in state.modules.run_client_declare(&mod_decl) {
+      match decision {
+        aperio_sdk::types::DeclareDecision::Allow => {}
+        aperio_sdk::types::DeclareDecision::Notice { message } => {
+          self.notify_once(
+            handle,
+            service_index,
+            declaration.service.as_deref(),
+            format!("[{mod_id}] {message}"),
+          );
+        }
+        aperio_sdk::types::DeclareDecision::Veto { reason } => {
+          warn!(
+            "Client {} service vetoed by module `{}`: {}",
+            client_id, mod_id, reason
+          );
+          handle.service_at_mut(service_index).policy_conflict =
+            Some(format!("[{mod_id}] {reason}"));
+          self.notify_once(
+            handle,
+            service_index,
+            declaration.service.as_deref(),
+            format!("[{mod_id}] {reason}"),
+          );
+        }
+      }
+    }
     // Dynamic-token clients are subject to token pinning.
     if let Some(id) = handle.perms.token_id.clone() {
       deferred.pin = Some((

@@ -1,10 +1,13 @@
 # Simple
 
-The smallest pair: one master token, one backend on port 3000.
+The smallest working pair: one server and one client exposing `http://localhost:3000`.
+
+- **Modules:** Base (no extra modules required)
+- **Guide:** [01. Getting Started](../../01-getting-started.md)
+
+## Run
 
 ```bash
 APERIO_SERVER_TOKEN=apr_simple_change_me aperio-server
-aperio-client            # reads ./aperio.yaml
+aperio-client
 ```
-
-See [Getting Started](../../getting-started.md).

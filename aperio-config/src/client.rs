@@ -810,6 +810,11 @@ pub struct ServiceEntry {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["8mbit", "500kbit"]))]
   pub bandwidth: Option<String>,
+  /// Per-module configuration forwarded verbatim to loaded server modules
+  /// (including third-party `.dll`/`.so` modules), keyed by module id.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[schemars(extend("examples" = [{"geoip": {"allow": ["TR", "DE"]}}]))]
+  pub modules: Option<BTreeMap<String, serde_json::Value>>,
   /// Everything `defaults:` can say, for this service alone.
   #[serde(flatten)]
   pub policy: ServicePolicy,

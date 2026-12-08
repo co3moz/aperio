@@ -1,0 +1,13 @@
+[package]
+name = "aperio-sdk"
+version = "0.13.1"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.88"
+description = "Safe Rust SDK for building official and third-party Aperio dynamic server modules"
+
+[dependencies]
+aperio-abi = { path = "../aperio-abi" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

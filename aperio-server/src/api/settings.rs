@@ -220,6 +220,9 @@ pub(crate) async fn apply_settings(
   }
   // The egress (`outbound.proxy`) is fixed for the life of the process,
   // since the clients built from it are kept; it is a restart path.
+  state
+    .modules
+    .apply_settings(&new.modules, &crate::boot::boot_modules());
   crate::live::set(new);
   swap_config(state, config).await;
   Ok(Applied { changed })

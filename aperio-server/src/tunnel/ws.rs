@@ -245,6 +245,45 @@ pub(crate) async fn ws_handler(
     return refused;
   }
 
+  // Client module negotiation (`x-aperio-require-modules`): activates approved
+  // on-demand modules and fails fast with 424 if a required module is absent.
+  if let Some(raw_req) = headers
+    .get(aperio_config::REQUIRE_MODULES_HEADER)
+    .and_then(|v| v.to_str().ok())
+  {
+    let specs: Vec<String> = raw_req
+      .split(',')
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .map(str::to_string)
+      .collect();
+    if !specs.is_empty() {
+      let label = perms
+        .token_name
+        .clone()
+        .unwrap_or_else(|| tunnel_client_ip.to_string());
+      match state.modules.negotiate_client_modules(&label, &specs) {
+        Ok(warnings) => {
+          for w in warnings {
+            warn!("Client {} module negotiation: {}", label, w);
+          }
+        }
+        Err(msg) => {
+          warn!("Tunnel connection refused from {} (424): {}", addr, msg);
+          let mut resp = (StatusCode::FAILED_DEPENDENCY, msg).into_response();
+          if let Ok(value) =
+            axum::http::HeaderValue::from_str(&state.modules.handshake_header_value())
+          {
+            resp
+              .headers_mut()
+              .insert(aperio_config::MODULES_HEADER, value);
+          }
+          return resp;
+        }
+      }
+    }
+  }
+
   // Validate maximum active tunnels limit (protects against file descriptor exhaustion).
   // Uses an atomic counter so that concurrent upgrade attempts cannot race past the limit.
   loop {
@@ -292,6 +331,7 @@ pub(crate) async fn ws_handler(
   let ceiling = perms.connection_ceiling(state.config().max_connections_per_service);
   // Read before the state is moved into the upgrade callback below.
   let alternates = state.config().alternate_servers.join(",");
+  let active_modules_hdr = state.modules.handshake_header_value();
   // And before `perms` is: what this connection may declare is a property of
   // its token, not of the build.
   let may_declare_gate = perms.allow_public;
@@ -343,6 +383,13 @@ pub(crate) async fn ws_handler(
     response
       .headers_mut()
       .insert(ALTERNATE_SERVERS_HEADER, value);
+  }
+  if !active_modules_hdr.is_empty()
+    && let Ok(value) = axum::http::HeaderValue::from_str(&active_modules_hdr)
+  {
+    response
+      .headers_mut()
+      .insert(aperio_config::MODULES_HEADER, value);
   }
   response
 }

@@ -244,9 +244,14 @@ pub(crate) fn build_config(
 
   crate::oidc::grant_policy(&s.oidc)?;
 
-  // One value says what a route nothing declares answers: refused, served
-  // to anyone, or gated.
+  // One value says what a route nothing declares answers: Aperio dashboard
+  // sign-in (the default), refused outright (`deny`), served to anyone
+  // (`public`), or gated by a custom method block.
   let (visitor_auth, default_access) = match &s.access {
+    aperio_config::ServerAccess::Aperio => (
+      crate::visitor_auth::Policy::default(),
+      crate::settings::DefaultAccess::Aperio,
+    ),
     aperio_config::ServerAccess::Deny => (
       crate::visitor_auth::Policy::default(),
       crate::settings::DefaultAccess::Deny,

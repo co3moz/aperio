@@ -1,0 +1,22 @@
+server:
+  url: https://tunnel.example.com
+  token: apr_modules_change_me
+
+# Declare server module requirements negotiated at the WebSocket handshake.
+# Required entries fail fast with HTTP 424 if the server neither has them
+# enabled nor lists them in `modules.on_demand`. Append `?` (or `?optional`)
+# to warn instead of failing.
+requires:
+  - inbox
+  - cache?optional
+
+services:
+  webhooks:
+    target: http://localhost:3000
+    hostname: hooks.example.com
+    access: public
+    webhook_inbox: true
+    # Per-service configuration forwarded to loaded dynamic modules.
+    modules:
+      inbox:
+        capture_headers: true

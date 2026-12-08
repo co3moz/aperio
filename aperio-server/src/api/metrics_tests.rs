@@ -155,6 +155,7 @@ fn build_state(config: ServerConfig) -> Arc<AppState> {
     ))),
     started_with: Arc::new(aperio_config::server_settings::ServerSettings::default()),
     data_dir: tmp_dir("data"),
+    modules: crate::modules::ModuleHost::new(&Default::default(), &tmp_dir("modules"), &[]),
     dashboard_enabled: true,
     panel_hostnames: std::sync::RwLock::new(Vec::new()),
     shutdown: watch::channel(false).0,

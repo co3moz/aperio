@@ -46,9 +46,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
+            target: x86_64-unknown-linux-gnu
           - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
+            target: aarch64-unknown-linux-gnu
           - os: macos-latest
             target: aarch64-apple-darwin
           - os: macos-latest
@@ -113,6 +113,9 @@ jobs:
       - name: Build the client
         run: cargo build --release --locked -p aperio-client --target ${{ matrix.target }}
 
+      - name: Build official dynamic modules
+        run: cargo build --release --locked -p aperio-mod-inbox -p aperio-mod-alerts -p aperio-mod-waf -p aperio-mod-compression -p aperio-mod-guard-pinning -p aperio-mod-guard-canary -p aperio-mod-guard-stealth -p aperio-mod-rate-limit -p aperio-mod-quotas --target ${{ matrix.target }}
+
       - name: Package (tar.gz)
         if: runner.os != 'Windows'
         run: |
@@ -121,16 +124,24 @@ jobs:
             tar -C "target/${{ matrix.target }}/release" -czf "dist-pkg/${bin}-${{ matrix.target }}.tar.gz" "${bin}"
             (cd dist-pkg && shasum -a 256 "${bin}-${{ matrix.target }}.tar.gz" > "${bin}-${{ matrix.target }}.tar.gz.sha256")
           done
+          mkdir -p dist-mods
+          for lib in target/${{ matrix.target }}/release/libaperio_mod_*.so target/${{ matrix.target }}/release/libaperio_mod_*.dylib; do
+            [ -f "$lib" ] || continue
+            cp "$lib" dist-mods/
+            (cd dist-mods && shasum -a 256 "$(basename "$lib")" > "$(basename "$lib").sha256")
+          done
+          tar -C dist-mods -czf "dist-pkg/aperio-modules-${{ matrix.target }}.tar.gz" .
+          (cd dist-pkg && shasum -a 256 "aperio-modules-${{ matrix.target }}.tar.gz" > "aperio-modules-${{ matrix.target }}.tar.gz.sha256")
 
       # Native packages, from the binaries built two steps up. Only for Linux:
       # a .deb or .rpm is a Linux artifact, and the two
-      # musl targets are the ones an ordinary server runs.
+      # gnu targets are the ones an ordinary server runs (glibc enables dynamic .so modules).
       #
       # nfpm rather than cargo-deb plus a second tool for rpm: one description
       # produces both formats, and neither format's own tooling has to exist on
       # the runner, which has neither dpkg nor rpmbuild.
       - name: Package (deb, rpm)
-        if: contains(matrix.target, 'linux-musl')
+        if: contains(matrix.target, 'linux-gnu')
         env:
           NFPM_VER: "2.47.0"
         run: |
@@ -175,6 +186,15 @@ jobs:
             $hash = (Get-FileHash "dist-pkg/$bin-${{ matrix.target }}.zip" -Algorithm SHA256).Hash.ToLower()
             "$hash  $bin-${{ matrix.target }}.zip" | Out-File -Encoding ascii "dist-pkg/$bin-${{ matrix.target }}.zip.sha256"
           }
+          New-Item -ItemType Directory -Force dist-mods | Out-Null
+          Get-ChildItem "target/${{ matrix.target }}/release/aperio_mod_*.dll" | ForEach-Object {
+            Copy-Item $_.FullName -Destination dist-mods/
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Out-File -Encoding ascii "dist-mods/$($_.Name).sha256"
+          }
+          Compress-Archive -Path "dist-mods/*" -DestinationPath "dist-pkg/aperio-modules-${{ matrix.target }}.zip"
+          $mhash = (Get-FileHash "dist-pkg/aperio-modules-${{ matrix.target }}.zip" -Algorithm SHA256).Hash.ToLower()
+          "$mhash  aperio-modules-${{ matrix.target }}.zip" | Out-File -Encoding ascii "dist-pkg/aperio-modules-${{ matrix.target }}.zip.sha256"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -237,12 +257,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Only the two Linux musl artifacts are needed for the images; they are
+      # Only the two Linux gnu artifacts are needed for the images; they are
       # merged into ./pkg/ regardless of which build-matrix job produced them.
       - name: Download prebuilt Linux binaries
         uses: actions/download-artifact@v4
         with:
-          pattern: pkg-*-linux-musl
+          pattern: pkg-*-linux-gnu
           path: pkg
           merge-multiple: true
 
@@ -252,9 +272,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-docker
-          tar -xzf "pkg/${{ matrix.image }}-x86_64-unknown-linux-musl.tar.gz" -C dist-docker
+          tar -xzf "pkg/${{ matrix.image }}-x86_64-unknown-linux-gnu.tar.gz" -C dist-docker
           mv "dist-docker/${{ matrix.image }}" "dist-docker/${{ matrix.image }}-amd64"
-          tar -xzf "pkg/${{ matrix.image }}-aarch64-unknown-linux-musl.tar.gz" -C dist-docker
+          tar -xzf "pkg/${{ matrix.image }}-aarch64-unknown-linux-gnu.tar.gz" -C dist-docker
           mv "dist-docker/${{ matrix.image }}" "dist-docker/${{ matrix.image }}-arm64"
 
       - name: Set up QEMU

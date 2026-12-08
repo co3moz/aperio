@@ -59,6 +59,12 @@ pub struct FileConfig {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = [["services/prod.yaml", "shared/health.yaml"]]))]
   pub include: Option<Vec<String>>,
+  /// Server modules this client requires to be active on the server (`waf`
+  /// is required and fails fast if absent; `inbox?` is optional and warns if
+  /// absent). May name official or third-party dynamic modules.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[schemars(extend("examples" = [["waf", "inbox?"]]))]
+  pub requires: Option<Vec<String>>,
   /// What every service gets unless its own entry says otherwise: the same
   /// keys a `services:` entry takes, apart from where its traffic comes from
   /// and goes to. The environment and the command line write here too, so

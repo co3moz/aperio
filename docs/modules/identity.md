@@ -1,0 +1,132 @@
+# Identity Modules
+
+Optional modules for enterprise SSO, passkeys, two-factor auth, JWT validation, forward auth, and temporary share links. All except `share-links` are bundled in `@enterprise-auth`.
+
+---
+
+## `auth-oidc`
+
+**What it does:** Adds OIDC login for dashboard operators (global and per-organization), per-hostname visitor SSO (`access: { method: sso }`), organization dashboard panels, and `dashboard.fenced_login`. Included in `@enterprise-auth`.
+
+**Enable:** `aperio-server module enable auth-oidc`
+
+**Example (`server-init.yaml`):**
+
+```yaml
+settings:
+  modules:
+    enabled: [auth-oidc]
+  # Visitor SSO on a hostname (register https://app.example.com/aperio/sso/callback):
+  access:
+    method: sso
+    issuer: https://accounts.google.com
+    client_id: ${SSO_CLIENT_ID}
+    client_secret: ${SSO_CLIENT_SECRET}
+    allowed_emails: ["*@company.com"]
+  # Operator dashboard OIDC (separate):
+  oidc:
+    issuer: https://idp.company.com
+    client_id: ${OIDC_CLIENT_ID}
+    client_secret: ${OIDC_CLIENT_SECRET}
+    groups_claim: groups
+    group_grants: { admins: "*:admin", devs: "master:operator" }
+```
+
+---
+
+## `auth-passkeys`
+
+**What it does:** Enables WebAuthn passkey registration and passwordless login for named dashboard users. Included in `@enterprise-auth`.
+
+**Enable:** `aperio-server module enable auth-passkeys`
+
+**Example (`server-init.yaml`):**
+
+```yaml
+settings:
+  modules:
+    enabled: [auth-passkeys]
+  dashboard:
+    webauthn:
+      origin: https://tunnel.example.com
+      rp_id: example.com
+```
+
+---
+
+## `auth-totp`
+
+**What it does:** Adds TOTP authenticator app 2FA and 8 single-use recovery codes for named dashboard users, with admin reset. Included in `@enterprise-auth`.
+
+**Enable:** `aperio-server module enable auth-totp`
+
+**Example:** Once enabled, signed-in dashboard users enroll from the sidebar profile menu. Use `--totp 123456` with `aperio-client login --user alice --password -`.
+
+---
+
+## `auth-jwt`
+
+**What it does:** Verifies visitor JWTs in `Authorization: Bearer` or a cookie against a JWKS URL or `hmac_secret` (Cloudflare Access, AWS ALB OIDC, custom issuers). Included in `@enterprise-auth`.
+
+**Enable:** `aperio-server module enable auth-jwt`
+
+**Example (`aperio.yaml`):**
+
+```yaml
+requires: [auth-jwt]
+services:
+  app:
+    target: http://localhost:3000
+    hostname: app.example.com
+    access:
+      - method: jwt
+        jwks_url: https://accounts.example.com/.well-known/jwks.json
+        issuer: https://accounts.example.com
+        audience: aperio
+        claims: { groups: engineering }
+        cookie: CF_Authorization
+```
+
+---
+
+## `auth-forward`
+
+**What it does:** Delegates visitor authentication to an external HTTP endpoint (`auth_request` style), either called directly by the server or over the tunnel (`via: client`). Included in `@enterprise-auth`.
+
+**Enable:** `aperio-server module enable auth-forward`
+
+**Example (`aperio.yaml`):**
+
+```yaml
+requires: [auth-forward]
+services:
+  app:
+    target: http://localhost:3000
+    hostname: app.example.com
+    access:
+      - method: forward
+        url: http://127.0.0.1:7070/_authcheck
+        request_headers: [cookie, authorization]
+        response_headers: [x-auth-user]
+        cache: 30
+        via: client
+```
+
+---
+
+## `share-links`
+
+**What it does:** Mints stateless, signed, expiring share URLs that grant temporary gate-free access to a hostname and optional path prefix.
+
+**Enable:** `aperio-server module enable share-links`
+
+**Example (CLI):**
+
+```bash
+aperio-client api share --hostname app.example.com --path /docs --expire 1d
+# -> https://app.example.com/docs?aperio_share=...
+```
+
+---
+
+**Back to:** [Module Catalog](README.md) | [03. Modules](../03-modules.md)

@@ -433,6 +433,20 @@ pub(crate) fn build_specs(
       ),
       cache: cache_active,
       cache_policy,
+      requires: build_module_requires(
+        &settings.requires,
+        p.webhook_inbox.unwrap_or(false),
+        cache_active,
+        server_side,
+        !tunnels.is_empty(),
+        !settings.subscribe.is_empty()
+          || settings.messages_listen.is_some()
+          || settings.messages_mqtt_listen.is_some(),
+        settings.otel_bridge.is_some(),
+        settings.scaling.is_some(),
+        entry.modules.as_ref(),
+      ),
+      modules: entry.modules.clone().unwrap_or_default(),
     });
   }
   validate_depends_on(&specs)?;
@@ -442,6 +456,77 @@ pub(crate) fn build_specs(
   settle_multiplexed_bandwidth(&mut specs);
   size_default_pools(&mut specs);
   Ok(specs)
+}
+
+/// Builds the module requirement list for one service, combining explicit
+/// top-level `requires:` entries with auto-inferred optional requirements for
+/// module-backed features configured on the service or client.
+///
+/// Explicit entries in `requires:` keep their exact required/optional status;
+/// auto-inferred entries are suffixed with `?optional` so they can wake an
+/// on-demand module on the server without hard-failing existing configs that
+/// did not declare strict `requires:`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_module_requires(
+  explicit: &[String],
+  webhook_inbox: bool,
+  cache_active: bool,
+  server_side: bool,
+  has_tunnels: bool,
+  has_pubsub: bool,
+  has_otel: bool,
+  has_scaling: bool,
+  service_modules: Option<&std::collections::BTreeMap<String, serde_json::Value>>,
+) -> Vec<String> {
+  let mut out: Vec<String> = Vec::new();
+  let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+  for raw in explicit {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+      continue;
+    }
+    let (id, _) = aperio_config::parse_require_spec(trimmed);
+    if !id.is_empty() && seen_ids.insert(id) {
+      out.push(trimmed.to_string());
+    }
+  }
+
+  let mut push_optional = |id: &str| {
+    let norm = id.trim().to_ascii_lowercase();
+    if !norm.is_empty() && seen_ids.insert(norm.clone()) {
+      out.push(format!("{norm}?optional"));
+    }
+  };
+
+  if webhook_inbox {
+    push_optional("inbox");
+  }
+  if cache_active {
+    push_optional("cache");
+  }
+  if server_side {
+    push_optional("server-side");
+  }
+  if has_tunnels {
+    push_optional("tunnels");
+  }
+  if has_pubsub {
+    push_optional("pubsub");
+  }
+  if has_otel {
+    push_optional("otel");
+  }
+  if has_scaling {
+    push_optional("scaling");
+  }
+  if let Some(map) = service_modules {
+    for mod_id in map.keys() {
+      push_optional(mod_id);
+    }
+  }
+
+  out
 }
 
 /// Gives a service that wrote no `connections:` its default pool, once it is

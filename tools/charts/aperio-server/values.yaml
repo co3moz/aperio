@@ -35,7 +35,7 @@ existingSecret: ""
 tokenKey: token
 
 # Extra environment for the container. The server reads only its boot
-# settings from the environment (see docs/configuration.md), so this is for
+# settings from the environment (see docs/02-configuration.md), so this is for
 # those, a backup encryption key from a Secret for instance.
 extraEnv: []
 #  - name: APERIO_BACKUP_KEY
@@ -74,7 +74,7 @@ service:
 
 # In a cluster the ingress controller terminates TLS; the server's own HTTPS
 # listener (`tls`) is for a server on a machine of its own. See "In front of
-# the server" in docs/deployment.md.
+# the server" in docs/07-deployment.md.
 ingress:
   enabled: false
   className: ""

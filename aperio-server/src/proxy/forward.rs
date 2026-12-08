@@ -46,8 +46,62 @@ pub(crate) async fn proxy_http_request(
   let uri_str = uri_without_token(&uri);
   let start_time = Instant::now();
 
-  // 1. Per-IP Rate Limiting (Token Bucket)
-  if !state.check_rate_limit(caller_ip).await {
+  // 0. Dynamic module pre-request hooks (`CAP_REQUEST_PRE`, e.g. WAF / custom guards).
+  let mod_pre_req = aperio_sdk::types::RequestView {
+    method: method_str.clone(),
+    host: extract_request_host(&headers),
+    path: uri.path().to_string(),
+    query: uri.query().map(str::to_string),
+    caller_ip: caller_ip.to_string(),
+    headers: headers
+      .iter()
+      .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
+      .collect(),
+    content_length: headers
+      .get("content-length")
+      .and_then(|v| v.to_str().ok())
+      .and_then(|s| s.parse::<u64>().ok()),
+  };
+  let mut headers = headers;
+  match state.modules.run_request_pre(&mod_pre_req) {
+    aperio_sdk::types::RequestDecision::Allow => {}
+    aperio_sdk::types::RequestDecision::Deny {
+      status,
+      body: deny_body,
+      headers: deny_headers,
+    } => {
+      let code = StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN);
+      let mut builder = Response::builder().status(code);
+      for (k, v) in deny_headers {
+        builder = builder.header(k, v);
+      }
+      return builder
+        .body(Body::from(deny_body))
+        .unwrap_or_else(|_| (code, "Denied by module").into_response());
+    }
+    aperio_sdk::types::RequestDecision::ModifyHeaders { add, remove } => {
+      for name in remove {
+        if let Ok(hn) = HeaderName::from_bytes(name.as_bytes()) {
+          headers.remove(&hn);
+        }
+      }
+      for (k, v) in add {
+        if let (Ok(hn), Ok(hv)) = (
+          HeaderName::from_bytes(k.as_bytes()),
+          HeaderValue::from_str(&v),
+        ) {
+          headers.insert(hn, hv);
+        }
+      }
+    }
+  }
+
+  // 1. Per-IP Rate Limiting (Token Bucket), skipped when the `rate-limit`
+  // module is disabled or replaced by a dynamic `.dll/.so` module.
+  if state.modules.is_active("rate-limit")
+    && !state.modules.has_dynamic_module("rate-limit")
+    && !state.check_rate_limit(caller_ip).await
+  {
     log_request_failure(
       &state,
       &method_str,
@@ -301,7 +355,7 @@ pub(crate) async fn proxy_http_request(
 
   // A site's `waf` deny rules: reject path/method/header attacks with 403
   // before the request is dispatched or its body read.
-  {
+  if state.modules.is_active("waf") && !state.modules.has_dynamic_module("waf") {
     let cfg = state.config();
     if cfg.sites.has_waf()
       && let Some(reason) = cfg.sites.waf_deny(
@@ -328,9 +382,10 @@ pub(crate) async fn proxy_http_request(
 
   // A site's `rate_limit`: a shared token bucket caps aggregate rps to a
   // matched host+path+method, protecting expensive endpoints.
-  if !state
-    .check_route_rate_limit(request_host.as_deref(), &uri_path_owned, &method_str)
-    .await
+  if state.modules.is_active("rate-limit")
+    && !state
+      .check_route_rate_limit(request_host.as_deref(), &uri_path_owned, &method_str)
+      .await
   {
     log_request_failure(
       &state,
@@ -363,7 +418,8 @@ pub(crate) async fn proxy_http_request(
   // re-dispatch.
   // This only asks whether anything serves the route, so it must not go
   // through `pick_proxy_client`, which rotates the group's round-robin cursor.
-  if state.config().scaling_enabled
+  if state.modules.is_active("scaling")
+    && state.config().scaling_enabled
     && !crate::routing::route_exists(
       &state,
       &uri_path_owned,
@@ -565,16 +621,20 @@ pub(crate) async fn proxy_http_request(
   // a fresh cached GET/HEAD answer skips the tunnel round-trip entirely.
   // Expired entries with an origin validator trigger conditional revalidation
   // (`If-None-Match` / `If-Modified-Since` -> `304 Not Modified`).
-  let mut cache_ctx = resolve_request_cache(
-    &state,
-    &selected,
-    &method_str,
-    &uri_str,
-    &uri_path_owned,
-    request_host.as_deref(),
-    &headers,
-    visitor.as_ref(),
-  );
+  let mut cache_ctx = if state.modules.is_active("cache") {
+    resolve_request_cache(
+      &state,
+      &selected,
+      &method_str,
+      &uri_str,
+      &uri_path_owned,
+      request_host.as_deref(),
+      &headers,
+      visitor.as_ref(),
+    )
+  } else {
+    None
+  };
   // Aligned range-slice caching (`range: {mode: slice}`): splits large media
   // or blob reads into independently cached persistent disk slices.
   if let Some(ref ctx) = cache_ctx

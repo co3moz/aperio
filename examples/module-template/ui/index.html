@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Hello Header Module</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; color: #1f2937; }
+    pre { background: #f3f4f6; padding: 12px; border-radius: 8px; overflow: auto; }
+    button { padding: 6px 12px; border-radius: 6px; border: 1px solid #d1d5db; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h2>Hello Header Module (Sandboxed Iframe)</h2>
+  <p>This UI talks strictly to <code>/aperio/api/modules/hello-header/*</code> through the dashboard postMessage bridge.</p>
+  <button id="refresh">Refresh Stats</button>
+  <pre id="out">Loading...</pre>
+  <script>
+    let seq = 1;
+    const pending = new Map();
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (!msg || msg.type !== 'aperio:api:result') return;
+      const entry = pending.get(msg.id);
+      if (!entry) return;
+      pending.delete(msg.id);
+      if (msg.ok) entry.resolve(msg.data);
+      else entry.reject(new Error(msg.error || 'request failed'));
+    });
+
+    function callModuleApi(path, method = 'GET') {
+      const id = String(seq++);
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        window.parent.postMessage({ type: 'aperio:api', id, path, method }, '*');
+      });
+    }
+
+    async function load() {
+      const out = document.getElementById('out');
+      try {
+        const data = await callModuleApi('/stats');
+        out.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        out.textContent = 'Error: ' + err.message;
+      }
+    }
+
+    document.getElementById('refresh').addEventListener('click', load);
+    load();
+  </script>
+</body>
+</html>

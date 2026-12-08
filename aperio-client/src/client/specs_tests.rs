@@ -398,3 +398,31 @@ fn a_resilience_profile_sets_retry_and_the_breaker_and_a_written_value_wins() {
     "and the rest is still the profile's"
   );
 }
+
+#[test]
+fn requires_and_service_modules_propagate_to_spec() {
+  let specs = specs(
+    "requires:\n\
+     \x20 - inbox\n\
+     \x20 - waf?optional\n\
+     services:\n\
+     \x20 hook:\n\
+     \x20   target: 'http://localhost:3000'\n\
+     \x20   webhook_inbox: true\n\
+     \x20   cache: {enabled: true}\n\
+     \x20   modules:\n\
+     \x20     custom-audit:\n\
+     \x20       level: strict\n",
+  );
+  assert_eq!(specs.len(), 1);
+  let s = &specs[0];
+  // Explicit `inbox` stays required (not downgraded to optional by auto-inference).
+  assert!(s.requires.contains(&"inbox".to_string()));
+  assert!(s.requires.contains(&"waf?optional".to_string()));
+  assert!(s.requires.contains(&"cache?optional".to_string()));
+  assert!(s.requires.contains(&"custom-audit?optional".to_string()));
+  assert_eq!(
+    s.modules.get("custom-audit"),
+    Some(&serde_json::json!({ "level": "strict" }))
+  );
+}

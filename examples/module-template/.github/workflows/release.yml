@@ -1,0 +1,40 @@
+name: Release Module
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            file: libaperio_mod_hello.so
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            file: libaperio_mod_hello.so
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            file: libaperio_mod_hello.dylib
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            file: aperio_mod_hello.dll
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
+      - name: Checksum
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.file }}" "dist/${{ matrix.file }}"
+          (cd dist && shasum -a 256 "${{ matrix.file }}" > "${{ matrix.file }}.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: module-${{ matrix.target }}
+          path: dist/*

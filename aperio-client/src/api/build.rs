@@ -19,6 +19,12 @@ pub(crate) fn build_call(
   let scope = Scope::from_opts(opts);
   Ok(match command {
     ApiCommand::Expose(command) => build_expose_call(command)?,
+    ApiCommand::Capabilities => Call::get("/aperio/api/capabilities"),
+    ApiCommand::Modules(ModulesCmd::List) => Call::get("/aperio/api/modules"),
+    ApiCommand::Modules(ModulesCmd::Mode { id, mode }) => Call::post(
+      format!("/aperio/api/modules/{id}/mode"),
+      json!({ "mode": mode }),
+    ),
     ApiCommand::Share(a) => {
       let mut body = Map::new();
       body.insert("hostname".into(), Value::String(scope.require_hostname()?));

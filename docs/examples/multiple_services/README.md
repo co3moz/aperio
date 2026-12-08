@@ -1,3 +1,13 @@
-# Multiple services
+# Multiple Services
 
-One client publishing three backends: a web app with a health probe, an API with a concurrency cap, and a docs server on a path. They share one connection to the server. See [A file](../../configuration.md#a-file) and [Connections](../../traffic.md#connections).
+Publish three local backends (web, API with concurrency cap, docs on `/docs`) over a single multiplexed WebSocket tunnel.
+
+- **Modules:** Base (no extra modules required)
+- **Guide:** [02. Configuration](../../02-configuration.md#writing-aperioyaml)
+
+## Run
+
+```bash
+APERIO_SERVER_TOKEN=apr_multi_change_me aperio-server
+aperio-client
+```

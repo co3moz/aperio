@@ -1,0 +1,97 @@
+# Traffic and Cache Modules
+
+Optional modules for rate limiting, tenant quotas, and two-tier HTTP response caching.
+
+---
+
+## `rate-limit`
+
+**What it does:** Enforces per-visitor IP rate limits (`limits.ip_rate`), aggregate per-site rate limits (`sites[].rate_limit`), concurrent stream caps per IP (`limits.streams_per_ip`), and client adaptive concurrency. Included in `@minimal-prod` and `@saas`.
+
+**Enable:** `aperio-server module enable rate-limit`
+
+**Example (`server-init.yaml`):**
+
+```yaml
+settings:
+  modules:
+    enabled: [sites, rate-limit]
+  limits:
+    ip_rate: { burst: 200, per_second: 20 }
+    streams_per_ip: 16
+  sites:
+    - hostname: api.example.com
+      path: /login
+      rate_limit: { rps: 5, burst: 10 }
+```
+
+---
+
+## `quotas`
+
+**What it does:** Enforces per-token RPS/daily byte quotas, per-organization monthly quotas (`clients`, `tokens`, `users`, `monthly_bytes`), `org_usage` billing webhooks, and client bandwidth pacing. Included in `@saas`.
+
+**Enable:** `aperio-server module enable quotas`
+
+**Example (CLI + `aperio.yaml`):**
+
+```bash
+# Set an organization's monthly cap:
+curl -X PUT https://tunnel.example.com/aperio/api/orgs/acme/quota \
+  -H "Authorization: Bearer $ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"max_clients":10,"max_tokens":20,"monthly_bytes":107374182400}'
+```
+
+```yaml
+# Client-side bandwidth cap:
+services:
+  media:
+    target: http://localhost:6000
+    hostname: media.example.com
+    bandwidth: 8mbit
+```
+
+---
+
+## `cache`
+
+**What it does:** Caches `GET`/`HEAD` responses at the server in RAM and/or persistent disk (`<data_dir>/cache/`), with path-keyed `cache.rules:`, conditional `304` origin revalidation, aligned range-slice caching for large blobs, and `offline: true` stale serving.
+
+**Enable:** `aperio-server module enable cache`
+
+**Example (`server-init.yaml` + `aperio.yaml`):**
+
+```yaml
+# server-init.yaml
+settings:
+  modules:
+    enabled: [cache]
+  cache:
+    enabled: true
+    size: 64MB
+    max_stale: 1h
+    persistent:
+      enabled: true
+      size: 2GB
+```
+
+```yaml
+# aperio.yaml
+requires: [cache]
+services:
+  www:
+    target: http://localhost:3000
+    hostname: www.example.com
+    access: public
+    cache:
+      offline: true
+      rules:
+        '/assets/*': { enabled: true, storage: memory }
+        '/blobs/**': { enabled: true, storage: persistent, range: { mode: slice, slice_size: 4MB } }
+```
+
+Purge entries anytime with `aperio-client api cache purge --hostname www.example.com --path-prefix /assets/`.
+
+---
+
+**Back to:** [Module Catalog](README.md) | [03. Modules](../03-modules.md)

@@ -292,6 +292,22 @@
           "10s"
         ]
       },
+      "requires": {
+        "description": "Server modules this client requires to be active on the server (`waf`\nis required and fails fast if absent; `inbox?` is optional and warns if\nabsent). May name official or third-party dynamic modules.",
+        "type": [
+          "array",
+          "null"
+        ],
+        "examples": [
+          [
+            "waf",
+            "inbox?"
+          ]
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
       "scaling": {
         "description": "Autoscaling: the endpoint the server calls when this client's services\nneed capacity. Applies to every service this client exposes; each\nhostname bind gets its own record on the server.",
         "anyOf": [
@@ -2419,6 +2435,24 @@
               "1.3"
             ]
           },
+          "modules": {
+            "description": "Per-module configuration forwarded verbatim to loaded server modules\n(including third-party `.dll`/`.so` modules), keyed by module id.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "examples": [
+              {
+                "geoip": {
+                  "allow": [
+                    "TR",
+                    "DE"
+                  ]
+                }
+              }
+            ]
+          },
           "multiplex": {
             "description": "Carry the service on one WebSocket shared with the client's other\nservices, instead of a connection of its own.\n\nWhat it saves is the whole cost of a connection per service: one\nsocket, one TLS session, one reader, one writer and one heartbeat. What\nit costs is that the services then share a link, so a large response\noccupies the writer the others send through, and a dropped connection\ntakes all of them down together. Two services are needed for it to do\nanything, and `connections:` is not honored for a service that asks for\nit, one connection is what multiplexing means. Default: shared, for one\nof several services that writes nothing a shared socket would change (a\n`connections:` above one, a `bandwidth:` of its own, `startup_delay:`,\n`depends_on:` or `tcp_target:`); `false` keeps a connection of its own.",
             "type": [
@@ -3703,10 +3737,11 @@
     "type": "object",
     "properties": {
       "access": {
-        "description": "Who may reach a proxied route when nothing more specific says: `deny`\n(the default) refuses a route nothing declares, `public` serves it to\nanyone, and a method block or a list of them gates it. A client's\n`access:` speaks for its own service, and a site's `access` speaks for\nits hostname over both.",
+        "description": "Who may reach a proxied route when nothing more specific says: `aperio`\n(the default) requires an Aperio dashboard session, `deny` refuses a\nroute nothing declares, `public` serves it to anyone, and a method block\nor a list of them gates it. A client's `access:` speaks for its own\nservice, and a site's `access` speaks for its hostname over both.",
         "$ref": "#/$defs/ServerAccess",
-        "default": "deny",
+        "default": "aperio",
         "examples": [
+          "aperio",
           "deny",
           "public",
           {
@@ -3817,15 +3852,15 @@
         "description": "Ceilings that protect the server: body size, concurrency, tunnels.",
         "$ref": "#/$defs/Limits",
         "default": {
-          "concurrent_requests": 100,
+          "concurrent_requests": 1000,
           "connections_per_service": 16,
           "ip_rate": {
-            "burst": 100,
-            "per_second": 5
+            "burst": 500,
+            "per_second": 50
           },
-          "request_body": "10MB",
+          "request_body": "100MB",
           "streams_per_ip": 0,
-          "tunnels": 64,
+          "tunnels": 256,
           "websockets": 10000
         }
       },
@@ -3842,6 +3877,16 @@
         "$ref": "#/$defs/Metrics",
         "default": {
           "enabled": false
+        }
+      },
+      "modules": {
+        "description": "Dynamic and official server modules: which modules are enabled, approved\nfor on-demand client activation, or disabled, plus per-module settings.",
+        "$ref": "#/$defs/ModulesSettings",
+        "default": {
+          "allow_unsigned": false,
+          "disabled": [],
+          "enabled": [],
+          "on_demand": []
         }
       },
       "oidc": {
@@ -5214,16 +5259,16 @@
         "type": "object",
         "properties": {
           "burst": {
-            "description": "Burst capacity. Default `100`.",
+            "description": "Burst capacity. Default `500`.",
             "type": "number",
             "format": "double",
-            "default": 100
+            "default": 500
           },
           "per_second": {
-            "description": "Requests per second the bucket refills by. Default `5`.",
+            "description": "Requests per second the bucket refills by. Default `50`.",
             "type": "number",
             "format": "double",
-            "default": 5
+            "default": 50
           }
         },
         "additionalProperties": false
@@ -5248,10 +5293,10 @@
         "type": "object",
         "properties": {
           "concurrent_requests": {
-            "description": "Proxied requests in flight across every tunnel; beyond it a request is\nanswered `429`. Default `100`.",
+            "description": "Proxied requests in flight across every tunnel; beyond it a request is\nanswered `429`. Default `1000`.",
             "type": "integer",
             "format": "uint32",
-            "default": 100,
+            "default": 1000,
             "minimum": 0
           },
           "connections_per_service": {
@@ -5265,12 +5310,12 @@
             "description": "The per-visitor-IP token bucket every request spends from.",
             "$ref": "#/$defs/IpRate",
             "default": {
-              "burst": 100,
-              "per_second": 5
+              "burst": 500,
+              "per_second": 50
             }
           },
           "request_body": {
-            "description": "Largest request body a visitor may send. Default `10MB`.",
+            "description": "Largest request body a visitor may send. Default `100MB`.",
             "anyOf": [
               {
                 "type": "string",
@@ -5281,7 +5326,7 @@
                 "minimum": 0
               }
             ],
-            "default": "10MB",
+            "default": "100MB",
             "examples": [
               "512KB",
               "10MB",
@@ -5296,10 +5341,10 @@
             "minimum": 0
           },
           "tunnels": {
-            "description": "Tunnel connections at once. A client holds one per connection it runs:\none for several services sharing it, which is their default, one per\nservice that does not, and a few more for a pool under load while there\nis room. A reload briefly wants two. Default `64`.",
+            "description": "Tunnel connections at once. A client holds one per connection it runs:\none for several services sharing it, which is their default, one per\nservice that does not, and a few more for a pool under load while there\nis room. A reload briefly wants two. Default `256`.",
             "type": "integer",
             "format": "uint32",
-            "default": 64,
+            "default": 256,
             "minimum": 0
           },
           "websockets": {
@@ -5449,6 +5494,83 @@
             "examples": [
               "a-long-random-metrics-token"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ModulesSettings": {
+        "description": "Server settings block controlling active, on-demand, and disabled modules\nas well as per-module configuration for dynamic `.dll`/`.so`/`.dylib` plugins.",
+        "type": "object",
+        "properties": {
+          "allow_unsigned": {
+            "description": "Allow loading unsigned third-party dynamic module libraries (intended for\nlocal development). Default `false`.",
+            "type": "boolean",
+            "default": false
+          },
+          "config": {
+            "description": "Per-module dynamic configuration documents keyed by module id, passed to\nloaded modules via `on_settings`.",
+            "type": "object",
+            "additionalProperties": true,
+            "examples": [
+              {
+                "inbox": {
+                  "max_entries": 500
+                }
+              }
+            ]
+          },
+          "dir": {
+            "description": "Directory holding dynamic `.dll`/`.so`/`.dylib` module binaries. Unset\nuses `<data_dir>/modules`. Read at startup.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "./data/modules"
+            ]
+          },
+          "disabled": {
+            "description": "Module identifiers explicitly disabled (including default-enabled ones\nsuch as `inspector` or `topology` in lean production deployments).",
+            "type": "array",
+            "default": [],
+            "examples": [
+              [
+                "inspector",
+                "topology"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "description": "Module identifiers or `@meta-pack` names enabled at startup, in addition\nto the default-enabled starter modules.",
+            "type": "array",
+            "default": [],
+            "examples": [
+              [
+                "waf",
+                "alerts",
+                "@hardened"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "on_demand": {
+            "description": "Pre-approved module identifiers loaded lazily the first time an authorized\nclient requests them via `requires:`.",
+            "type": "array",
+            "default": [],
+            "examples": [
+              [
+                "inbox",
+                "cache"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
@@ -6368,11 +6490,12 @@
         "additionalProperties": false
       },
       "ServerAccess": {
-        "description": "`deny` (the default), `public`, one method block, or a list of them (any one admits).",
+        "description": "`aperio` (the default), `deny`, `public`, one method block, or a list of them (any one admits).",
         "anyOf": [
           {
             "type": "string",
             "enum": [
+              "aperio",
               "deny",
               "public"
             ]

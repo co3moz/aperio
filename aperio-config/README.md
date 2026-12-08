@@ -44,7 +44,7 @@ the binaries accept.
 
 ## When you change a field
 
-1. For a client field, follow the [one-name rule](../docs/configuration.md#one-name-three-spellings):
+1. For a client field, follow the [one-name rule](../docs/02-configuration.md#one-name-three-spellings):
    its environment variable is derived from the schema, so there is no env
    plumbing to write. A flag, when the setting earns one, writes the same key
    (`CliArgs::overlay` in `aperio-client/src/config/cli.rs`).

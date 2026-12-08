@@ -103,7 +103,7 @@ fn every_docs_example_document_starts_a_server() {
     crate::server::state_build::config::build_config(&settings, "tok", &temp_dir())
       .unwrap_or_else(|e| panic!("{shown}: {e}"));
   }
-  assert!(seen >= 18, "only {seen} first-start documents found");
+  assert!(seen >= 16, "only {seen} first-start documents found");
 }
 
 /// `aperio-config` lists the sections a document may carry so its own checks

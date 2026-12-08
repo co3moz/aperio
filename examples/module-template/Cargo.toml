@@ -1,0 +1,18 @@
+[package]
+name = "aperio-mod-hello"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Starter template for a third-party Aperio dynamic module"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# In your own repository, point this at a git tag or crates.io release of aperio-sdk:
+# aperio-sdk = { git = "https://github.com/co3moz/aperio", tag = "v0.14.0" }
+aperio-sdk = { path = "../../aperio-sdk" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[workspace]

@@ -110,6 +110,7 @@ pub(crate) fn settings_from(assembled: layers::Assembled) -> Result<ClientSettin
     messages_mqtt_listen: nonempty(config.messages.as_ref().and_then(|m| m.mqtt_listen.clone())),
     otel_bridge: config.otel_bridge.clone(),
     scaling: config.scaling.clone(),
+    requires: config.requires.clone().unwrap_or_default(),
     idle_timeout: config.idle_timeout.map(|s| s.as_secs()).filter(|s| *s > 0),
     reload_drain_secs: config.reload_drain.map(|s| s.as_secs()).unwrap_or(10),
     bandwidth: nonempty(config.bandwidth.clone()),

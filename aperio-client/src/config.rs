@@ -115,6 +115,9 @@ pub(crate) struct ClientSettings {
   /// Autoscaling declaration: the endpoint the server calls when a service of
   /// this client needs capacity.
   pub(crate) scaling: Option<aperio_config::ScalingDecl>,
+  /// Server modules required (or requested as optional with `?optional`) by
+  /// this client, announced on the WebSocket handshake.
+  pub(crate) requires: Vec<String>,
   /// Retire this client after it has served nothing for this long, in
   /// seconds (None = never).
   pub(crate) idle_timeout: Option<u64>,

@@ -9,6 +9,9 @@ use clap::{Parser, Subcommand};
 
 use aperio_config::server_settings::ServerSettings;
 
+pub(crate) mod modules;
+pub(crate) use modules::ModuleAction;
+
 /// Aperio tunnel server.
 #[derive(Parser)]
 #[command(name = "aperio-server", version, about, long_about = None)]
@@ -55,6 +58,11 @@ pub(crate) enum Command {
   Admin {
     #[command(subcommand)]
     action: AdminAction,
+  },
+  /// Manage server modules: list, enable, disable, on-demand, install, remove.
+  Module {
+    #[command(subcommand)]
+    action: ModuleAction,
   },
 }
 

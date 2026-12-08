@@ -61,6 +61,7 @@ pub(crate) const SERVICE_DECL_IN_SERVICE_STATE: &[(&str, Option<&str>)] = &[
   ("connections_max", Some("connections_max")),
   ("config_notes", Some("config_notes")),
   ("metrics_labels", Some("metrics_labels")),
+  ("modules", None),
   ("scaling", None),
 ];
 

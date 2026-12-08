@@ -21,7 +21,7 @@ Aperio server installed. Before starting it:
   2. systemctl enable --now aperio-server
 
 It listens on 127.0.0.1:8080 and does not terminate TLS; put a reverse proxy
-in front of it. See https://github.com/co3moz/aperio/blob/master/docs/edge-proxy.md
+in front of it. See https://github.com/co3moz/aperio/blob/master/docs/07-deployment.md
 
 MSG
 fi

@@ -2,6 +2,8 @@ server:
   url: https://tunnel.example.com
   token: apr_cache_multi_change_me
 
+requires: [cache]
+
 services:
   www:
     access: public

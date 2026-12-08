@@ -8,6 +8,8 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: ["@observability"]
   # --- Prometheus ---
   metrics:
     enabled: true

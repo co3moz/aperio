@@ -895,6 +895,91 @@ export const exposeApi = {
   setPolicy: (policy: ExposePolicy) => request<ExposePolicy>(`/exposes/policies/${encodeURIComponent(policy.org_id)}`, json('PUT', policy)),
 }
 
+export type ModuleMode = 'enabled' | 'on-demand' | 'disabled'
+export type ModuleLifecycle = 'active' | 'on-demand' | 'disabled' | 'dormant' | 'faulted'
+
+export interface ModuleRowAction {
+  label: string
+  method: string
+  endpoint: string
+  min_role?: string
+  confirm?: boolean
+}
+
+export interface ModuleDeclarativeView {
+  list_endpoint: string
+  detail_endpoint?: string | null
+  clear_endpoint?: string | null
+  columns: string[]
+  row_actions?: ModuleRowAction[]
+}
+
+export interface ModuleUiSpec {
+  placement: 'nav-page' | 'settings-pane' | 'tools-pane'
+  label: string
+  icon?: string
+  min_role?: string
+  kind: 'declarative' | 'esm' | 'iframe'
+  entry?: string | null
+  view?: ModuleDeclarativeView | null
+}
+
+export interface ModuleUiSlotSpec {
+  slot: string
+  title: string
+  schema?: Record<string, unknown> | null
+  endpoint?: string | null
+  kind?: 'declarative' | 'esm' | 'iframe'
+  entry?: string | null
+}
+
+export interface ModuleView {
+  id: string
+  version: string
+  category: string
+  description: string
+  tier: string
+  source: string
+  state: ModuleLifecycle
+  requires: string[]
+  fault?: string | null
+  path?: string | null
+  sha256?: string | null
+  ui?: ModuleUiSpec | null
+  ui_slots?: ModuleUiSlotSpec[]
+  settings_schema?: Record<string, unknown> | null
+}
+
+export interface CapabilitiesPayload {
+  core_version: string
+  abi_version: number
+  active: string[]
+  on_demand: string[]
+  disabled: string[]
+  modules: ModuleView[]
+}
+
+export interface PendingModuleRequest {
+  module_id: string
+  client: string
+  count: number
+}
+
+export interface MetaPackView {
+  name: string
+  description: string
+  modules: string[]
+}
+
+export interface ModulesInventory {
+  abi_version: number
+  modules_dir: string
+  allow_unsigned: boolean
+  modules: ModuleView[]
+  pending_requests: PendingModuleRequest[]
+  meta_packs: MetaPackView[]
+}
+
 export const api = {
   stats: () => request<ServerStats>('/stats'),
   declaredTunnels: () => request<DeclaredTunnel[]>('/tunnels'),
@@ -1081,6 +1166,17 @@ export const api = {
       json('PUT', oidc),
     ),
   selectOrg: (id: string) => request<{ selected: string }>('/orgs/select', json('POST', { id })),
+  capabilities: () => request<CapabilitiesPayload>('/capabilities'),
+  modules: () => request<ModulesInventory>('/modules'),
+  setModuleMode: (id: string, mode: ModuleMode) =>
+    request<{ id: string; mode: string; active: boolean }>(
+      `/modules/${encodeURIComponent(id)}/mode`,
+      json('POST', { mode }),
+    ),
+  moduleRequest: <T = unknown>(moduleId: string, subPath: string, init?: RequestInit) => {
+    const clean = subPath.startsWith('/') ? subPath : `/${subPath}`
+    return request<T>(`/modules/${encodeURIComponent(moduleId)}${clean}`, init)
+  },
 }
 
 /** Ends the dashboard session. Lives at /aperio/auth/logout (outside the /api
