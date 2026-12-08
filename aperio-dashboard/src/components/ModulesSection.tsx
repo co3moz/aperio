@@ -1,6 +1,23 @@
-import { BlocksIcon, PackageIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react'
+import {
+  BlocksIcon,
+  CheckCircle2Icon,
+  PackageIcon,
+  RefreshCwIcon,
+  ShieldAlertIcon,
+  TriangleAlertIcon,
+} from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -12,8 +29,17 @@ import {
   type ModuleLifecycle,
   type ModuleMode,
   type ModulesInventory,
+  type ModuleView,
 } from '@/lib/api'
 import { useCapabilities } from '@/lib/capabilities'
+import {
+  computeAffectedTargets,
+  computePackDiff,
+  computeSingleModuleDiff,
+  type AffectedTarget,
+  type LiveImpactSnapshot,
+  type ModuleChangePlan,
+} from '@/lib/moduleImpact'
 import { cn } from '@/lib/utils'
 
 const STATE_STYLES: Record<ModuleLifecycle, string> = {
@@ -24,6 +50,45 @@ const STATE_STYLES: Record<ModuleLifecycle, string> = {
   faulted: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
 }
 
+type PendingAction =
+  | { kind: 'pack'; pack: MetaPackView; plan: ModuleChangePlan }
+  | { kind: 'single'; mod: ModuleView; nextMode: ModuleMode; plan: ModuleChangePlan }
+
+async function inspectLiveImpact(disablingIds: string[]): Promise<{
+  connectedClients: number
+  affected: AffectedTarget[]
+}> {
+  const off = new Set(disablingIds)
+  const [statsRes, tunnelsRes, subsRes, scalingRes, maintRes, webhooksRes, inboxRes, cacheRes] =
+    await Promise.allSettled([
+      api.stats(),
+      off.has('tunnels') || off.has('exposes') ? api.declaredTunnels() : Promise.resolve([]),
+      off.has('pubsub') ? api.subscribers() : Promise.resolve([]),
+      off.has('scaling') ? api.scaling() : Promise.resolve([]),
+      off.has('maintenance') ? api.maintenance() : Promise.resolve([]),
+      off.has('webhooks') ? api.webhooks() : Promise.resolve([]),
+      off.has('inbox') ? api.inbox() : Promise.resolve([]),
+      off.has('cache') ? api.cacheStats() : Promise.resolve(null),
+    ])
+
+  const activeClients = statsRes.status === 'fulfilled' ? statsRes.value.active_clients : []
+  const snapshot: LiveImpactSnapshot = {
+    activeClients,
+    declaredTunnels: tunnelsRes.status === 'fulfilled' ? tunnelsRes.value : [],
+    subscribers: subsRes.status === 'fulfilled' ? subsRes.value : [],
+    scaling: scalingRes.status === 'fulfilled' ? scalingRes.value : [],
+    maintenance: maintRes.status === 'fulfilled' ? maintRes.value : [],
+    webhooks: webhooksRes.status === 'fulfilled' ? webhooksRes.value : [],
+    inboxCount: inboxRes.status === 'fulfilled' ? inboxRes.value.length : 0,
+    cacheStats: cacheRes.status === 'fulfilled' ? cacheRes.value : null,
+  }
+
+  return {
+    connectedClients: statsRes.status === 'fulfilled' ? statsRes.value.connected_clients_count : 0,
+    affected: computeAffectedTargets(disablingIds, snapshot),
+  }
+}
+
 export function ModulesSection() {
   const { t } = useI18n()
   const { refresh: refreshCapabilities } = useCapabilities()
@@ -32,6 +97,11 @@ export function ModulesSection() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>('all')
+
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
+  const [checkingImpact, setCheckingImpact] = useState(false)
+  const [connectedClients, setConnectedClients] = useState(0)
+  const [affectedTargets, setAffectedTargets] = useState<AffectedTarget[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -49,7 +119,23 @@ export function ModulesSection() {
     void load()
   }, [load])
 
-  const changeMode = async (id: string, mode: ModuleMode) => {
+  const openConfirmation = (action: PendingAction) => {
+    setPendingAction(action)
+    setAffectedTargets([])
+    setConnectedClients(0)
+    setCheckingImpact(true)
+    const disabling = [...action.plan.willDisable, ...action.plan.affectedDependents]
+    void inspectLiveImpact(disabling)
+      .then((res) => {
+        setConnectedClients(res.connectedClients)
+        setAffectedTargets(res.affected)
+      })
+      .finally(() => {
+        setCheckingImpact(false)
+      })
+  }
+
+  const executeChangeMode = async (id: string, mode: ModuleMode) => {
     setBusyId(id)
     try {
       await api.setModuleMode(id, mode)
@@ -63,7 +149,7 @@ export function ModulesSection() {
     }
   }
 
-  const applyPack = async (pack: MetaPackView) => {
+  const executeApplyPack = async (pack: MetaPackView) => {
     setBusyId(pack.name)
     try {
       const current = await api.settings()
@@ -84,6 +170,69 @@ export function ModulesSection() {
       toast.error(e instanceof Error ? e.message : String(e))
     } finally {
       setBusyId(null)
+    }
+  }
+
+  const requestPackApply = (pack: MetaPackView) => {
+    if (!inventory) return
+    const plan = computePackDiff(inventory, pack)
+    openConfirmation({ kind: 'pack', pack, plan })
+  }
+
+  const requestModeChange = (mod: ModuleView, nextMode: ModuleMode) => {
+    if (!inventory) return
+    // Ignore clicking the button that already matches the current state.
+    if (
+      (nextMode === 'enabled' && mod.state === 'active') ||
+      (nextMode === 'on-demand' && mod.state === 'on-demand') ||
+      (nextMode === 'disabled' && mod.state === 'disabled')
+    ) {
+      return
+    }
+    const plan = computeSingleModuleDiff(inventory, mod, nextMode)
+    // Enabling an inactive module is non-destructive; turning off an active one asks for confirmation.
+    if (nextMode === 'enabled') {
+      void executeChangeMode(mod.id, nextMode)
+      return
+    }
+    openConfirmation({ kind: 'single', mod, nextMode, plan })
+  }
+
+  const confirmPending = async () => {
+    const action = pendingAction
+    if (!action) return
+    setPendingAction(null)
+    if (action.kind === 'pack') {
+      await executeApplyPack(action.pack)
+    } else {
+      await executeChangeMode(action.mod.id, action.nextMode)
+    }
+  }
+
+  const reasonLabel = (reasonKey: AffectedTarget['reasonKey']): string => {
+    switch (reasonKey) {
+      case 'allowed_ips':
+        return t('uses allowed_ips')
+      case 'bandwidth':
+        return t('uses bandwidth pacing')
+      case 'random_subdomain':
+        return t('uses random subdomain')
+      case 'inspector_capture':
+        return t('request capture will stop')
+      case 'declared_tunnel':
+        return t('active TCP/UDP tunnel')
+      case 'pubsub_subscriber':
+        return t('active pub/sub subscriber')
+      case 'scaling_record':
+        return t('armed autoscaling rule')
+      case 'maintenance_flag':
+        return t('active maintenance flag')
+      case 'active_webhook':
+        return t('active webhook')
+      case 'inbox_entries':
+        return t('stored webhook inbox entries')
+      case 'cache_entries':
+        return t('cached responses')
     }
   }
 
@@ -110,6 +259,12 @@ export function ModulesSection() {
     () => (inventory?.modules ?? []).filter((m) => m.state === 'active').length,
     [inventory],
   )
+
+  const hasDestructiveImpact =
+    pendingAction != null &&
+    (pendingAction.plan.willDisable.length > 0 ||
+      pendingAction.plan.affectedDependents.length > 0 ||
+      affectedTargets.length > 0)
 
   return (
     <div className="flex flex-col gap-5">
@@ -161,14 +316,14 @@ export function ModulesSection() {
                     size="xs"
                     variant="outline"
                     disabled={busyId === req.module_id}
-                    onClick={() => void changeMode(req.module_id, 'on-demand')}
+                    onClick={() => void executeChangeMode(req.module_id, 'on-demand')}
                   >
                     {t('Allow On-Demand')}
                   </Button>
                   <Button
                     size="xs"
                     disabled={busyId === req.module_id}
-                    onClick={() => void changeMode(req.module_id, 'enabled')}
+                    onClick={() => void executeChangeMode(req.module_id, 'enabled')}
                   >
                     {t('Enable')}
                   </Button>
@@ -204,7 +359,7 @@ export function ModulesSection() {
                   size="xs"
                   variant="outline"
                   disabled={busyId === pack.name}
-                  onClick={() => void applyPack(pack)}
+                  onClick={() => requestPackApply(pack)}
                 >
                   {t('Apply')}
                 </Button>
@@ -292,7 +447,7 @@ export function ModulesSection() {
                     size="xs"
                     variant={mod.state === 'active' ? 'default' : 'outline'}
                     disabled={isBusy}
-                    onClick={() => void changeMode(mod.id, 'enabled')}
+                    onClick={() => requestModeChange(mod, 'enabled')}
                   >
                     {t('Enabled')}
                   </Button>
@@ -300,7 +455,7 @@ export function ModulesSection() {
                     size="xs"
                     variant={mod.state === 'on-demand' ? 'default' : 'outline'}
                     disabled={isBusy}
-                    onClick={() => void changeMode(mod.id, 'on-demand')}
+                    onClick={() => requestModeChange(mod, 'on-demand')}
                   >
                     {t('On-Demand')}
                   </Button>
@@ -308,7 +463,7 @@ export function ModulesSection() {
                     size="xs"
                     variant={mod.state === 'disabled' ? 'default' : 'outline'}
                     disabled={isBusy}
-                    onClick={() => void changeMode(mod.id, 'disabled')}
+                    onClick={() => requestModeChange(mod, 'disabled')}
                   >
                     {t('Disabled')}
                   </Button>
@@ -318,6 +473,177 @@ export function ModulesSection() {
           )
         })}
       </div>
+
+      <AlertDialog
+        open={pendingAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingAction(null)
+        }}
+      >
+        <AlertDialogContent className="sm:max-w-lg">
+          {pendingAction && (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle className="flex items-center gap-2">
+                  {hasDestructiveImpact ? (
+                    <ShieldAlertIcon className="size-5 shrink-0 text-amber-500" />
+                  ) : (
+                    <PackageIcon className="size-5 shrink-0 text-primary" />
+                  )}
+                  <span>
+                    {pendingAction.kind === 'pack'
+                      ? t('Apply module pack {pack}?', { pack: pendingAction.pack.name })
+                      : pendingAction.nextMode === 'disabled'
+                        ? t('Disable module {id}?', { id: pendingAction.mod.id })
+                        : t('Switch {id} to on-demand?', { id: pendingAction.mod.id })}
+                  </span>
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {pendingAction.kind === 'pack'
+                    ? t('Review which modules will be disabled or enabled before applying this pack.')
+                    : t('Review the live impact before changing this module state.')}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+
+              <div className="flex max-h-72 flex-col gap-3 overflow-y-auto pr-1 text-xs">
+                {pendingAction.plan.willDisable.length > 0 && (
+                  <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3">
+                    <div className="mb-1.5 font-medium text-red-700 dark:text-red-400">
+                      {t('Modules that will be disabled ({count})', {
+                        count: pendingAction.plan.willDisable.length,
+                      })}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {pendingAction.plan.willDisable.map((id) => (
+                        <Badge
+                          key={id}
+                          variant="outline"
+                          className="border-red-500/30 bg-red-500/10 font-mono text-[11px] text-red-700 dark:text-red-300"
+                        >
+                          {id}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {pendingAction.plan.affectedDependents.length > 0 && (
+                  <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                    <div className="mb-1.5 font-medium text-amber-700 dark:text-amber-300">
+                      {t('Active modules depending on this module')}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {pendingAction.plan.affectedDependents.map((id) => (
+                        <Badge
+                          key={id}
+                          variant="outline"
+                          className="border-amber-500/40 font-mono text-[11px]"
+                        >
+                          {id}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {pendingAction.plan.willEnable.length > 0 && (
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+                    <div className="mb-1.5 font-medium text-emerald-700 dark:text-emerald-400">
+                      {t('Modules that will be enabled ({count})', {
+                        count: pendingAction.plan.willEnable.length,
+                      })}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {pendingAction.plan.willEnable.map((id) => (
+                        <Badge
+                          key={id}
+                          variant="outline"
+                          className="border-emerald-500/30 bg-emerald-500/10 font-mono text-[11px] text-emerald-700 dark:text-emerald-300"
+                        >
+                          {id}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {pendingAction.plan.willDisable.length === 0 &&
+                  pendingAction.plan.willEnable.length === 0 && (
+                    <div className="rounded-lg border bg-muted/40 p-3 text-muted-foreground">
+                      {t('No module states will change compared to the current configuration.')}
+                    </div>
+                  )}
+
+                <div
+                  className={cn(
+                    'rounded-lg border p-3',
+                    affectedTargets.length > 0
+                      ? 'border-amber-500/40 bg-amber-500/5'
+                      : 'bg-muted/30',
+                  )}
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-2 font-medium">
+                    <span className="flex items-center gap-1.5">
+                      {affectedTargets.length > 0 ? (
+                        <TriangleAlertIcon className="size-3.5 text-amber-500" />
+                      ) : (
+                        <CheckCircle2Icon className="size-3.5 text-emerald-500" />
+                      )}
+                      <span>{t('Live client impact')}</span>
+                    </span>
+                    {!checkingImpact && (
+                      <span className="text-[11px] font-normal text-muted-foreground">
+                        {t('{count} connected', { count: connectedClients })}
+                      </span>
+                    )}
+                  </div>
+
+                  {checkingImpact ? (
+                    <p className="text-muted-foreground">{t('Checking connected clients…')}</p>
+                  ) : affectedTargets.length > 0 ? (
+                    <ul className="flex flex-col gap-1.5">
+                      {affectedTargets.map((item) => (
+                        <li
+                          key={`${item.moduleId}:${item.reasonKey}:${item.target}`}
+                          className="flex flex-wrap items-center justify-between gap-1 rounded border bg-background/80 px-2 py-1"
+                        >
+                          <span className="font-mono font-medium">{item.target}</span>
+                          <span className="flex items-center gap-1.5 text-muted-foreground">
+                            <span>{reasonLabel(item.reasonKey)}</span>
+                            {item.detail && <code className="font-mono">({item.detail})</code>}
+                            <Badge variant="outline" className="font-mono text-[10px]">
+                              {item.moduleId}
+                            </Badge>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-muted-foreground">
+                      {t('No active clients appear to be affected right now. Confirm to apply this change anyway.')}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
+                <AlertDialogAction
+                  variant={hasDestructiveImpact ? 'destructive' : 'default'}
+                  disabled={checkingImpact}
+                  onClick={() => void confirmPending()}
+                >
+                  {pendingAction.kind === 'pack'
+                    ? t('Apply {pack}', { pack: pendingAction.pack.name })
+                    : pendingAction.nextMode === 'disabled'
+                      ? t('Disable {id}', { id: pendingAction.mod.id })
+                      : t('Confirm')}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
