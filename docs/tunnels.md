@@ -1,6 +1,6 @@
 # Tunnels
 
-Raw TCP and UDP services that are not routed as websites: a database, an SSH daemon, a DNS resolver. A client declares them; another client binds one to a local port, or the server opens a public port for it. It is a narrow path, built for reaching a private service when you need to, not for high load.
+Raw TCP and UDP services that are not routed as websites: a database, an SSH daemon, a DNS resolver. A client declares them; another client binds one to a local port, or the server opens a public port for it. Private peer tunnels are provided by the default-enabled `tunnels` module (opt-out via `modules.disabled`), while public listeners (`exposes`, `exposes-policy`) and preview environments (`preview`) are optional modules.
 
 The same API also mints short-lived preview hostnames, covered at the end under [Preview environments](#preview-environments).
 
@@ -67,7 +67,7 @@ A UDP tunnel opens a local UDP socket on the binder. Each local peer gets its ow
 
 ## Public listeners
 
-A public listener has the server itself open a TCP or UDP port and relay it into a declared tunnel, so no binder is needed. Create one from the **Tunnels** page or with the API:
+Provided by the optional `exposes` module (with per-organization port allocations in `exposes-policy`). A public listener has the server itself open a TCP or UDP port and relay it into a declared tunnel, so no binder is needed. Create one from the **Tunnels** page or with the API:
 
 ```bash
 aperio-client api expose create --file ssh-expose.json
@@ -97,7 +97,7 @@ The port accepts the named tunnel only from a client of the named organization. 
 
 ## Preview environments
 
-One API call mints a short-lived token scoped to one hostname, so a CI job can publish a pull request and tear it down:
+Provided by the optional `preview` module. One API call mints a short-lived token scoped to one hostname, so a CI job can publish a pull request and tear it down:
 
 ```bash
 curl -X POST https://tunnel.example.com/aperio/api/tunnels \
@@ -106,7 +106,7 @@ curl -X POST https://tunnel.example.com/aperio/api/tunnels \
 # → {"id": "...", "hostname": "pr-123.example.com", "token": "apr_...", "expires_at": ...}
 ```
 
-Omit `hostname` for a random subdomain. `ttl_seconds` defaults to an hour, at most seven days, and bounds when the token can connect; `DELETE /aperio/api/tunnels/{id}` is what ends a preview. The client needs the server URL, the token, its target and who may visit (`APERIO_ACCESS=public`, or a gate), since routes are closed by default; the hostname is bound on connect. `aperio-client api tunnel create --name pr-42 --expire 2h` does the same.
+Omit `hostname` for a random subdomain. `ttl_seconds` defaults to an hour, at most seven days, and bounds when the token can connect; `DELETE /aperio/api/tunnels/{id}` is what ends a preview. The client needs the server URL, the token, and its target; set `APERIO_ACCESS=public` for a public preview, or omit it to keep the preview behind your Aperio dashboard login (`access: aperio`). The hostname is bound on connect. `aperio-client api tunnel create --name pr-42 --expire 2h` does the same.
 
 The [GitHub Action](../aperio-tunnel-action/README.md) wraps it: it provisions the tunnel, runs the client for the rest of the job, and revokes it at the end.
 
@@ -124,4 +124,4 @@ The [GitHub Action](../aperio-tunnel-action/README.md) wraps it: it provisions t
 
 ## Examples
 
-[`emergency_tunnels`](examples/emergency_tunnels/), [`encrypted_tunnels`](examples/encrypted_tunnels/), [`public_expose`](examples/public_expose/), [`mqtt`](examples/mqtt/), [`random_subdomain`](examples/random_subdomain/).
+[`emergency_tunnels`](examples/emergency_tunnels/), [`encrypted_tunnels`](examples/encrypted_tunnels/), [`public_expose`](examples/public_expose/), [`random_subdomain`](examples/random_subdomain/).

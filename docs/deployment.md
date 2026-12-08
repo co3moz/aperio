@@ -1,12 +1,14 @@
 # Deployment
 
-Installing the server and its clients, putting them into production, and upgrading them.
+Installing the server and its clients, choosing modules, putting them into production, and upgrading them.
 
 ## Installing
 
-**Containers.** `ghcr.io/co3moz/aperio-server` and `ghcr.io/co3moz/aperio-client`, as in [Getting Started](getting-started.md). Mount a volume at the server's data directory (`/app/data` in the image).
+**Containers.** One server image line (`ghcr.io/co3moz/aperio-server:<version>`) and one client image (`ghcr.io/co3moz/aperio-client:<version>`), as in [Getting Started](getting-started.md). Mount a volume at `/app/data`, which stores `aperio.db`, `audit.jsonl`, installed dynamic modules (`modules/`), and persistent disk cache (`cache/`). Enable optional capabilities at boot with `APERIO_MODULES` (for example `-e APERIO_MODULES=@hardened,cache`) or configure them from the dashboard.
 
-**Packages.** Every release attaches `.deb` and `.rpm` packages for both binaries on `amd64` and `arm64`, a Homebrew formula and a Scoop manifest:
+**Linux binary model (`glibc`).** Linux releases of `aperio-server` are dynamically linked against `glibc` (`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`, running on `debian:bookworm-slim` in the official container image) so the server can load `.so` dynamic modules via `dlopen` at runtime. Each release also attaches official module archives (`aperio-modules-<target>.tar.gz` / `.zip`); drop any `.so`/`.dylib`/`.dll` into `<data_dir>/modules/` or install it with `aperio-server module install`.
+
+**Packages.** Every release attaches `.deb` and `.rpm` packages for both binaries on `amd64` and `arm64`, a Homebrew formula, and a Scoop manifest:
 
 ```bash
 sudo dpkg -i aperio-server_<version>_amd64.deb      # or: sudo rpm -i aperio-server-<version>-1.x86_64.rpm
@@ -19,15 +21,15 @@ scoop install https://github.com/co3moz/aperio/releases/latest/download/aperio-c
 | `/usr/bin/aperio-server`, `/usr/bin/aperio-client` | the binaries |
 | `/usr/lib/systemd/system/aperio-server.service` | the server unit |
 | `/usr/lib/systemd/system/aperio-client@.service` | the client unit, one instance per config file |
-| `/etc/aperio/aperio-server.env` | the server's boot settings, `0640 root:aperio` |
+| `/etc/aperio/aperio-server.env` | the server's boot settings (`APERIO_SERVER_TOKEN`, `APERIO_MODULES`, etc.), `0640 root:aperio` |
 | `/etc/aperio/server-init.yaml` | the settings a new server starts with |
 | `/etc/aperio/aperio-client.yaml.example` | the template a client instance is made from |
-| `/var/lib/aperio`, `/var/lib/aperio-client/<instance>` | the server's and each client's state |
+| `/var/lib/aperio`, `/var/lib/aperio-client/<instance>` | the server's state (database, `modules/`, `cache/`) and each client's state |
 
 Installing starts nothing, because the shipped environment file holds a placeholder token:
 
 ```bash
-sudoedit /etc/aperio/aperio-server.env          # set APERIO_SERVER_TOKEN
+sudoedit /etc/aperio/aperio-server.env          # set APERIO_SERVER_TOKEN (and optionally APERIO_MODULES)
 sudo systemctl enable --now aperio-server
 
 sudo install -o root -g aperio -m 0640 /etc/aperio/aperio-client.yaml.example /etc/aperio/myapp.yaml
@@ -35,7 +37,7 @@ sudoedit /etc/aperio/myapp.yaml
 sudo systemctl enable --now aperio-client@myapp
 ```
 
-Both units run as the `aperio` account under a strict sandbox (`ProtectSystem=strict`, `NoNewPrivileges`, a system-call filter and the rest). Moving the data directory therefore takes an override:
+Both units run as the `aperio` account under a strict sandbox (`ProtectSystem=strict`, `NoNewPrivileges`, a system-call filter, and the rest). Moving the data directory therefore takes an override:
 
 ```ini
 # sudo systemctl edit aperio-server
@@ -54,7 +56,7 @@ helm install aperio ./tools/charts/aperio-server --set existingSecret=aperio-tok
   --set image.tag=<version> --set ingress.enabled=true --set ingress.hosts[0].host=tunnel.example.com
 ```
 
-`initSettings:` in the values becomes the first-start document; changing it on an installed release changes nothing, so roll settings out with an import. Other boot settings go through `extraEnv`. `/aperio/healthz` is the liveness probe and `/aperio/readyz` turns `503` the moment a shutdown starts, so traffic leaves the pod before it stops.
+`initSettings:` in the values becomes the first-start document; changing it on an installed release changes nothing, so roll settings out with an import. Other boot settings (such as `APERIO_MODULES`) go through `extraEnv`. `/aperio/healthz` is the liveness probe and `/aperio/readyz` turns `503` the moment a shutdown starts, so traffic leaves the pod before it stops.
 
 The client belongs in your workload's pod as a sidecar, where `localhost` is the app and nothing needs a Service or an Ingress. Scaling the workload adds clients behind the same hostname:
 
@@ -72,7 +74,7 @@ The client belongs in your workload's pod as a sidecar, where `localhost` is the
 
 ## In front of the server
 
-The server speaks plain HTTP on `PORT`. Never put that port bare on the internet: either serve HTTPS from the server itself, or put a TLS-terminating proxy or a CDN in front of it.
+The server speaks plain HTTP on `PORT`. Never put that port bare on the internet: either serve HTTPS from the server itself (`tls` module), or put a TLS-terminating proxy or a CDN in front of it.
 
 **HTTPS from the server.** `tls.enabled` opens a second listener on `tls.port` (443), with certificates from PEM files, from an ACME authority (Let's Encrypt unless `tls.acme.directory` names another), or both:
 
@@ -98,13 +100,14 @@ settings:
 
 ## Before going live
 
-- **Credentials.** A master token of 32 random bytes (`openssl rand -hex 32`); scoped tokens for every client; a named user per operator with the least role, and a second factor for admins. Set `oidc.redirect_url` if you use OIDC. Seed a few canary tokens where a leak would expose them; using one raises `canary_tripped`.
+- **Choose your module profile.** Enable `@hardened` for internet-facing deployments, `@observability` for traces/alerts/audit, or disable heavy developer modules (`modules.disabled: [inspector, topology]`) on lean edge nodes. See [Modules](modules.md).
+- **Credentials.** A master token of 32 random bytes (`openssl rand -hex 32`); scoped tokens for every client; a named user per operator with the least role, and a second factor (`auth-totp` or `auth-passkeys`) for admins. Set `oidc.redirect_url` if you use OIDC. Seed a few canary tokens (`guard-canary`) where a leak would expose them; using one raises `canary_tripped`.
 - **HTTPS.** The plain port is not on the internet: the server serves HTTPS itself, or a proxy in front of it does (above).
 - **The admin surface.** `security.admin_allowed_ips` fences the dashboard and the API to your operator network; `security.secure_cookies` is on behind a trusted proxy or with `tls.enabled`.
-- **Limits.** Size `limits.ip_rate`, `limits.concurrent_requests` and `limits.request_body` to your traffic; keep `security.login_lockout` on.
+- **Visitor default and limits.** Decide whether undeclared routes should stay on `access: aperio` (dashboard login) or switch to `access: deny` (stealth `504`). Size `limits.ip_rate`, `limits.concurrent_requests`, and `limits.request_body` to your traffic; keep `security.login_lockout` on.
 - **Outbound calls.** Where webhook or autoscaling owners are not fully trusted, set `outbound.allowlist`, or at least `outbound.block_private`, so the server cannot be pointed at your internal network.
 - **Data.** Set the `retention` periods and `retention.db_max_size`, schedule `backup` snapshots to somewhere off the box, and keep `inspector.redact` on.
-- **Watching.** A webhook on `canary_tripped`, `token_new_ip`, `alert_triggered` and `disk_usage_warning`; `alerts.error_rate` and `alerts.client_down`; metrics scraped; the audit log shipped and verified (`aperio-server audit verify`).
+- **Watching.** A webhook on `canary_tripped`, `token_new_ip`, `alert_triggered`, and `disk_usage_warning`; `alerts.error_rate` and `alerts.client_down`; metrics scraped; the audit log shipped and verified (`aperio-server audit verify`).
 - **The last look.** `aperio-server settings show` lists everything that differs from the defaults, and the startup log is clean: the server warns when its connection limits exceed the process's file-descriptor ceiling (`ulimit -n`, `LimitNOFILE=`) or its cache exceeds the container's memory.
 
 The trust boundaries behind this list are in [Architecture](architecture.md#trust-boundaries).
@@ -114,7 +117,7 @@ The trust boundaries behind this list are in [Architecture](architecture.md#trus
 A logical dump (export and import) is for undoing a bad change on a running server. A snapshot is for getting a machine back:
 
 1. Stop the server.
-2. Move the existing `aperio.db`, `aperio.db-wal` and `aperio.db-shm` aside, keeping them.
+2. Move the existing `aperio.db`, `aperio.db-wal`, and `aperio.db-shm` aside, keeping them.
 3. `aperio-server backup decrypt <snapshot> $APERIO_DATA_DIR/aperio.db`, and make sure **no `-wal` or `-shm` file remains beside it**: a stale write-ahead log describes a database that no longer exists.
 4. Give the file the ownership the server runs as.
 5. Start the server and check the clients and tokens. Tokens issued after the snapshot are gone.
@@ -123,7 +126,7 @@ Rehearse the whole sequence in staging, not just the decrypt.
 
 ## Upgrading
 
-**A client and a server pair only on the same minor release.** `0.13.0` and `0.13.4` work together; `0.13.x` and `0.12.x` do not, in either direction. The check happens at the WebSocket upgrade: a server on another minor answers `426` with a sentence naming both releases and the side to upgrade, and a client refuses a server on another minor the same way. A refused client keeps retrying, so it connects by itself once the other side is upgraded. `aperio-client check` shows the pairing. A patch never forces anything.
+**A client and a server pair only on the same minor release.** Patch releases within a minor pair freely (`0.14.0` and `0.14.3` work together); different minors do not, in either direction. The check happens at the WebSocket upgrade: a peer on another minor answers `426` with a sentence naming both releases and the side to upgrade. A refused client keeps retrying, so it connects by itself once the other side is upgraded. `aperio-client check` shows both version pairing and required server modules.
 
 1. Read the [CHANGELOG](../CHANGELOG.md); every change that needs action is marked **Breaking**.
 2. Export the settings and run `aperio-server check` on them with the new binary.
@@ -134,60 +137,16 @@ Rehearse the whole sequence in staging, not just the decrypt.
 
 The store only grows additively, so an older server can usually open a newer store. Across a minor release, downgrade the clients with it.
 
-### To 0.13
+### Upgrading to the modular architecture (0.14+)
 
-The server reads no configuration file and only its [boot settings](configuration.md#boot-environment) from the environment; every other setting lives in the database. A 0.13 server that finds an old variable refuses to start and names the setting that replaced it. Moving a deployment over:
+Key changes when upgrading from `0.13.x`:
 
-1. Write the old file, environment and dashboard overrides (`settings.json`) as one document under `settings:`, in the new names.
-2. Check it: `aperio-server check server-init.yaml`. A key still written the 0.12 way is refused naming the one to write, so the old file pasted under `settings:` is a workable first draft.
-3. Start 0.13 once with `APERIO_INIT_FILE=server-init.yaml` and without the old variables. Tokens, users and statistics are untouched.
-4. Keep the file in git as a record; it is not read again.
+- **Default visitor gate is now `access: aperio`.** Live undeclared routes ask for an Aperio dashboard login instead of returning `504`. To restore strict closed-by-default behavior, set `access: deny` in server settings (and enable `guard-stealth` if desired).
+- **Generous default limits.** Base defaults increased to `limits.request_body: 100MB`, `limits.concurrent_requests: 1000`, `limits.tunnels: 256`, and `limits.ip_rate: { burst: 500, per_second: 50 }`. Set explicit values if you relied on the tighter 0.13 ceilings.
+- **Linux dynamic `glibc` binaries.** Official Linux release tarballs and containers use `linux-gnu` (`debian:bookworm-slim`) instead of static `musl` so dynamic `.so` modules can load at runtime. Alpine/musl-only hosts should run the official container image or build from source.
+- **Protocol v11.** Upgrade both `aperio-server` and `aperio-client` together (`ServiceDecl` now carries `cache_policy` and `modules`, and handshakes negotiate `x-aperio-require-modules`).
+- **Modules.** Configure `modules.enabled`, `modules.on_demand`, and `modules.disabled` via settings, `APERIO_MODULES`, `aperio-server module`, or the dashboard **Settings -> Modules** pane.
 
-| 0.12 | 0.13 |
-| --- | --- |
-| `trusted_proxies`, `trust_proxy`, `real_ip_header` | `proxy.trusted`, `proxy.trust`, `proxy.real_ip_header` |
-| `server.auth`, `server_auth` | `access: {method: basic, users: "user:password"}` |
-| `default_access: deny` / `allow` | `access: deny` / `access: public` |
-| `ignore_client_auth: true` | `access` on a site for each hostname it should decide |
-| `admin_allowed_ips`, `denied_ips`, `secure_cookies` | `security.admin_allowed_ips`, `security.denied_ips`, `security.secure_cookies` |
-| `max_body_size`, `max_concurrent_requests`, `max_tunnels` | `limits.request_body`, `limits.concurrent_requests`, `limits.tunnels` |
-| `gateway_timeout`, `gateway_response_timeout` | `gateway.timeout`, `gateway.response_timeout` |
-| `lb_strategy`, `random_subdomain` | `routing.lb_strategy`, `routing.random_subdomain` |
-| `cache: true`, `cache.max_bytes` | `cache.enabled: true`, `cache.size` |
-| `oidc_*` | `oidc.*` |
-| `alert_error_rate: 5` (percent), `alert_rules:` | `alerts.error_rate: 0.05`, `alerts.rules:` |
-| `failover`, `outlier` | `resilience.failover`, `resilience.outlier`, defaulting to `resilience.profile` |
-| `stream`, `tunnel.compression` | `advanced.stream`, `advanced.compression` |
-| `504_page`, `503_page` (paths) | `pages.unavailable`, `pages.maintenance` of the `*` site (the HTML) |
-| `routes:`, `rate_limits:`, `waf:`, `fallbacks:`, `error_pages:`, `maintenance_windows:`, `headers:` | one [`sites:`](configuration.md#sites) list |
-| `expose:` | [public listeners](tunnels.md#public-listeners), from the dashboard or the API |
-| `--check-config`, `--print-config`, `--print-schema`, `--verify-audit`, `--decrypt-backup` | `check`, `settings show`, `schema`, `audit verify`, `backup decrypt` |
+### Upgrading from 0.12
 
-A 0.13 client refuses a 0.12 file and names every key that moved:
-
-| 0.12 | 0.13 |
-| --- | --- |
-| `server: URL`, `token:` | `server: {url, token}` |
-| `services:`, `tunnels:` as lists with `name:` | maps keyed by name |
-| a service setting at the top level | the same key under `defaults:` |
-| `public: true`, `auth:` | `access: public`, `access:` with a method |
-| `max_concurrent`, `adaptive_concurrency`, `max_request_body`, `max_response_body`, `max_redirects` | `limits.concurrent_requests`, `.adaptive_concurrency`, `.request_body`, `.response_body`, `.redirects` |
-| `target_health`, `health_interval`, `health_timeout`, `health_threshold`, `wait_for_backend` | `health.endpoint`, `.interval`, `.timeout`, `.threshold`, `.wait_for_backend` |
-| `capture` | `inspector` |
-| `cache: true`, `resilience: true` | `cache: {enabled: true, offline: true}` |
-| `retry.backoff: 100` (ms) | `retry.delay: 100ms` |
-| `ip_family`, `egress_proxy`, `tls_min_version`, `tls_cipher_suites` | `server.ip_family`, `server.proxy`, `server.min_tls_version`, `server.tls_cipher_suites` |
-| `messages_listen`, `messages_mqtt_listen` | `messages.listen`, `messages.mqtt_listen` |
-| `bind-tunnels:`, `--bind-tunnels` | `binds:`, `aperio-client bind` |
-| `--public`, `--server`, `--token`, `--host`, `--target` | `--access public`, `--server-url`, `--server-token`, `--hostname`, the positional target |
-
-Variables follow the keys (`APERIO_PUBLIC=1` is `APERIO_ACCESS=public`), and **the environment now beats the file**, so a stale variable in a unit file wins where the file used to.
-
-Behaviour that changed without a key to point at:
-- **Resilience works harder by default.** Under `safe`, a request whose client dies is re-dispatched and failing clients are ejected. `resilience: {profile: off}` on the server and `resilience: off` under the client's `defaults:` restore 0.12.
-- **`*: admin` is the server admin.** `master: admin` now administers master alone; grant `*: admin` to whoever runs the server.
-- **Public listeners follow the role**, within the organization's port allocation. Review the allocations.
-- **A service naming no hostname no longer serves every unclaimed one.** Write `hostname: "*"` where that was meant.
-- **OIDC gates no visitor by being configured.** Write `access: {method: aperio}` or `{method: sso, ...}` where it did.
-- **A client answers only the `forward` checks it declared.** A `forward` with `via: client` written in the server's own `access` needs `allow_server_forward: true` on every client that should answer it; set it before upgrading those clients.
-- **Several services share one connection and a lone one grows a pool.** `multiplex: false` and `connections: 1` restore the old shape.
+If upgrading from `0.12.x`, note that server configuration moved from files and environment variables into `aperio.db` (`APERIO_INIT_FILE` for first start), client keys moved under `server:` / `defaults:` / `services:` / `limits:` / `health:` / `access:`, and `*: admin` became the server-wide admin grant. Run `aperio-server check` and `aperio-client check` against your old files: both binaries name every moved key and its replacement.

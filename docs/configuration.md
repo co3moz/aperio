@@ -185,14 +185,35 @@ aperio-client completions SHELL        Print a completion script
 
 `aperio-client init` writes the `aperio.yaml` a one-liner means, with the token as `${APERIO_SERVER_TOKEN}`. It refuses to replace a file without `--force`; `--stdout` prints instead.
 
-`aperio-client check` resolves the configuration, reports the layer behind each value, and checks every hop: the server's health and release, the token (a real handshake), every target and its health endpoint, every `serve:` directory and every declared tunnel. It exits non-zero on any failure, so it works as a deploy gate.
+`aperio-client check` resolves the configuration, reports the layer behind each value, and checks every hop: the server's health and release, required server modules (`requires:`), the token (a real handshake), every target and its health endpoint, every `serve:` directory, and every declared tunnel. It exits non-zero on any failure, so it works as a deploy gate.
+
+### Declaring server modules (`requires:` and `modules:`)
+
+`aperio-client` stays a single portable binary with no client-side DLLs. When a client depends on an optional server module, declare it at the top level with `requires:`, and pass per-service module configuration under `services.<name>.modules:`:
+
+```yaml
+requires:
+  - inbox
+  - cache?optional
+
+services:
+  webhooks:
+    target: http://localhost:3000
+    hostname: hooks.example.com
+    webhook_inbox: true
+    modules:
+      inbox:
+        capture_headers: true
+```
+
+During the WebSocket handshake, the server activates any requested module listed in its pre-approved `modules.on_demand` pool. If a required module (without `?` or `?optional`) is neither active nor in `on_demand`, the handshake fails with HTTP `424 Failed Dependency` naming the missing module and queues a pending approval request in the dashboard. See [Modules](modules.md).
 
 ### When the server does not apply a setting
 
 The client asks and the server, with the client's token, decides. When the server does not apply something a service asked for, the client's own log says so once per connection, as `The server says, about web: ...`. That covers:
 - a service nothing routes to: no hostname and none granted, or a `hostname: "*"` its token may not claim;
-- a service refused because it declares no `access:` and the server's `access` is `deny`;
-- a route another client already serves with a different `access`, `allowed_ips` or `denied`;
+- a service refused because it declares no `access:` and the server's `access` is `deny` (under the default `access: aperio`, undeclared routes ask for Aperio dashboard login instead);
+- a route another client already serves with a different `access`, `allowed_ips`, or `denied`;
 - an `access:` the token does not permit, or a site's `access` deciding instead;
 - a hostname or path the token does not grant;
 - `cache:` while the server's cache is off;
@@ -228,12 +249,13 @@ The server reads only these variables, the ones it needs before its database ope
 | `APERIO_SERVER_TOKEN` | **Required.** The master token: authenticates clients and signs in to the dashboard as the built-in admin `aperio`. |  |
 | `HOST` | Bind address. | `0.0.0.0` |
 | `PORT` | Listen port. | `8080` |
-| `APERIO_DATA_DIR` | The database, the audit log and the metrics token. Mount a volume here. | `./data` |
+| `APERIO_DATA_DIR` | The database, installed dynamic modules (`modules/`), persistent cache (`cache/`), the audit log, and the metrics token. Mount a volume here. | `./data` |
 | `LOG_LEVEL` | `error`, `warn`, `info`, `debug` or `trace`. | `info` |
 | `APERIO_REUSEPORT` | `1` binds with `SO_REUSEPORT`, so a new process can start before the old one stops. | `0` |
 | `APERIO_BACKUP_KEY` | Key that encrypts backup snapshots: 64 hex characters or base64 of 32 bytes. Unset writes them in the clear. |  |
 | `APERIO_BACKUP_KEY_FILE` | File holding that key. Refused inside `backup.dir`. |  |
 | `APERIO_INIT_FILE` | A settings document applied on the first start, into an empty database. See [The first start](#the-first-start). |  |
+| `APERIO_MODULES` | Comma-separated module IDs or `@meta-pack` names enabled at startup (e.g. `@hardened,inbox,cache`). See [Modules](modules.md). |  |
 
 ### Changing a setting
 
@@ -287,6 +309,9 @@ curl -fsS -b cookies.txt -H 'Content-Type: application/json' \
 | `aperio-server apply FILE` | Store a document's settings for the next start of a stopped server. |
 | `aperio-server check FILE` | Check a document without applying it. |
 | `aperio-server schema` | Print the settings JSON Schema. |
+| `aperio-server module list`, `module packs` | List official and dynamic modules, or show available `@meta-packs`. |
+| `aperio-server module enable\|disable\|on-demand ID...` | Persist module lifecycle modes in the server settings. |
+| `aperio-server module install FILE [--sha256 HEX]`, `module remove ID` | Install (with optional SHA-256 verification) or remove a dynamic module binary under `<data_dir>/modules/`. |
 | `aperio-server audit verify` | Verify the audit log's hash chain. |
 | `aperio-server backup decrypt IN [OUT]` | Decrypt a backup snapshot. |
 | `aperio-server admin create-key --name NAME [--role admin] [--org '*'] [--expire 90d]` | Mint an admin key and print its secret once. |
@@ -342,4 +367,4 @@ An organization, a service and a tunnel are addressed by a **handle**: `a-z`, `0
 
 ## Examples
 
-Runnable pairs in [`docs/examples`](examples/README.md): [`simple`](examples/simple/), [`multiple_services`](examples/multiple_services/), [`headers`](examples/headers/), [`static_site`](examples/static_site/).
+Runnable pairs in [`docs/examples`](examples/README.md): [`simple`](examples/simple/), [`multiple_services`](examples/multiple_services/), [`modules`](examples/modules/), [`headers`](examples/headers/), [`static_site`](examples/static_site/).

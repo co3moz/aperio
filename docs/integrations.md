@@ -1,10 +1,10 @@
 # Integrations
 
-Three ways Aperio connects to things around it: clients signalling each other, the server asking your provider for capacity, and an edge proxy in front of the server learning hostnames that appear at runtime.
+Three ways Aperio connects to things around it, each packaged as an optional module so servers that do not use it pay zero overhead: clients signalling each other (`pubsub`), the server asking your provider for capacity (`scaling`), and an edge proxy in front of the server learning hostnames that appear at runtime (`edge`).
 
 ## Messages between clients
 
-The clients of one organization can publish and subscribe over the tunnel they already hold: no port to open, and the token they connected with is the credential.
+Provided by the optional `pubsub` module. The clients of one organization can publish and subscribe over the tunnel they already hold: no port to open, and the token they connected with is the credential.
 
 **Publish** from a script with an admin key, or from the client's local face (below):
 
@@ -56,7 +56,7 @@ The settings dialog's **Messages** pane lists subscribers and publishes test mes
 
 ## Autoscaling
 
-The server sees demand and supply at the same moment, so it decides *when* more capacity is needed and calls a URL you control to ask for it. Starting anything is your provider's job.
+Provided by the optional `scaling` module. The server sees demand and supply at the same moment, so it decides *when* more capacity is needed and calls a URL you control to ask for it. Starting anything is your provider's job.
 
 - **Cold start.** A request for a hostname nobody serves calls your endpoint and is held, up to `cold_start`, until an instance is routable.
 - **Scale out.** When the pool stays saturated for `window`, it asks for one more.
@@ -99,7 +99,7 @@ The declaration is stored on the server against the hostname, so a cold start wo
 
 ## Behind a dynamic edge proxy
 
-When Traefik or Caddy terminates TLS in front of the server, it has to learn hostnames that appear when a client connects. Without a proxy, the server does the same by itself: `tls.acme.on_demand` obtains a certificate for a hostname a client serves the first time it is reached ([In front of the server](deployment.md#in-front-of-the-server)).
+Provided by the optional `edge` module. When Traefik or Caddy terminates TLS in front of the server, it has to learn hostnames that appear when a client connects. Without a proxy, the server does the same by itself: `tls.acme.on_demand` obtains a certificate for a hostname a client serves the first time it is reached ([In front of the server](deployment.md#in-front-of-the-server)).
 
 **One wildcard domain** needs nothing: give the edge one wildcard route and one wildcard certificate, which is the natural fit for random subdomains.
 
@@ -141,4 +141,4 @@ A hostname counts as served while a client is connected for it, even with its ba
 
 ## Examples
 
-[`messaging`](examples/messaging/), [`mqtt`](examples/mqtt/), [`autoscaling`](examples/autoscaling/).
+[`messaging`](examples/messaging/), [`autoscaling`](examples/autoscaling/).

@@ -1,0 +1,30 @@
+# First-start settings for this example, read once into an empty data
+# directory. Start the server with:
+#
+#   APERIO_SERVER_TOKEN=apr_modules_change_me APERIO_INIT_FILE=server-init.yaml aperio-server
+#
+# You can also enable modules or @meta-packs at boot with APERIO_MODULES:
+#
+#   APERIO_MODULES=@hardened,inbox APERIO_SERVER_TOKEN=apr_modules_change_me aperio-server
+
+settings:
+  modules:
+    # Enable a curated meta-pack plus individual optional modules at startup.
+    enabled:
+      - "@hardened"
+      - inbox
+    # Allow authorized clients to trigger lazy activation via `requires:`.
+    on_demand:
+      - cache
+      - pubsub
+    # Opt out of default-enabled modules you do not need in production.
+    disabled:
+      - topology
+    # Per-module JSON configuration forwarded to dynamic modules via `on_settings`.
+    config:
+      waf:
+        blocked_paths:
+          - "^/wp-admin"
+          - "\\.env$"
+      inbox:
+        max_entries: 500

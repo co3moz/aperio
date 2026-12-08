@@ -1,6 +1,6 @@
 # Observability
 
-What the server tells you about itself: metrics, traces, alerts, logs, the audit trail and webhooks.
+What the server tells you about itself: metrics, traces, alerts, logs, the audit trail, and webhooks. `/aperio/metrics` and structured stdout access logs are in Base; `stats`, `inspector`, and `topology` are default-enabled modules; `analytics`, `otel`, `alerts`, `logging-audit`, and `webhooks` are optional modules (bundled in `@observability`).
 
 ## Metrics
 
@@ -30,7 +30,7 @@ scrape_configs:
 
 ## Traces
 
-`otel.enabled: true` exports a span per proxied request over OTLP, with a child per stage:
+Provided by the optional `otel` module. `otel.enabled: true` exports a span per proxied request over OTLP, with a child per stage:
 
 ```yaml
 otel:
@@ -52,6 +52,8 @@ otel_bridge:
 The server stamps each export with the token and organization it came from and forwards it to its own collector. Protobuf only; a full queue drops exports rather than blocking the application.
 
 ## Alerts
+
+Provided by the optional `alerts` module.
 
 ```yaml
 alerts:
@@ -90,7 +92,7 @@ alerts:
 
 ## Audit log
 
-Administrative and security events are appended to `audit.jsonl` in the data directory, each with the actor, their address, the organization and details, hash-chained so tampering shows: `aperio-server audit verify`. It rotates at `audit.max_size` (10 MB), keeping `audit.max_files` (3).
+Provided by the optional `logging-audit` module (included in `@observability`). Administrative and security events are appended to `audit.jsonl` in the data directory, each with the actor, their address, the organization and details, hash-chained so tampering shows: `aperio-server audit verify`. It rotates at `audit.max_size` (10 MB), keeping `audit.max_files` (3).
 
 The dashboard's **Audit Log** shows the latest 200 of the caller's organization. `GET /aperio/api/audit` searches the whole log with `event` (exact), `actor`, `q` (substring), `from`, `to` and `limit` (up to 5000); `/aperio/api/export/audit.csv` returns the same as CSV. The organization fence applies before any filter.
 
@@ -108,7 +110,7 @@ The dashboard's **Audit Log** shows the latest 200 of the caller's organization.
 
 ## Webhooks
 
-A webhook (dashboard, or `aperio-client api webhook create`) receives the events it subscribes to (`*` for all) as JSON `POST`s, only for its own organization:
+Provided by the optional `webhooks` module. A webhook (dashboard, or `aperio-client api webhook create`) receives the events it subscribes to (`*` for all) as JSON `POST`s, only for its own organization:
 
 ```json
 { "event": "client_connected", "timestamp": "2026-07-06T15:16:37+03:00", "data": { "client_id": "...", "token": "tenant_a" } }

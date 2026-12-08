@@ -8,6 +8,9 @@ services:
   staff:
     target: http://localhost:3000
     hostname: staff.example.com
+    allowed_ips:
+      - 203.0.113.7          # office egress IP
+      - 10.0.0.0/8           # VPN range
     access:
       method: basic
       users: staff:${STAFF_PASSWORD}

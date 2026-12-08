@@ -17,7 +17,7 @@ page aligned with that list.
 A device opens the same WebSocket the client does: `GET /aperio/ws` with an
 upgrade, `Authorization: Bearer <token>`, and `x-aperio-release: <version>`
 naming the release whose protocol it speaks. The server pairs only with its
-own minor release (`0.13.x` with `0.13.y`), and refuses anything else,
+own minor release (`0.14.x` with `0.14.y`), and refuses anything else,
 a missing header included, with `426` and a sentence naming both releases.
 It announces its own release in the same header on the upgrade response,
 which a device should compare before it relies on anything. A device is
@@ -91,7 +91,7 @@ one HTTP target declares none of them and therefore receives none.
 | `TcpOpen` | server to client | a declared TCP tunnel |
 | `TcpData` | both ways | a declared TCP tunnel |
 | `TcpClose` | both ways | a declared TCP tunnel |
-| `TcpEof` | server to client | a declared TCP tunnel and protocol v10 |
+| `TcpEof` | server to client | a declared TCP tunnel (protocol v10+) |
 | `UdpOpen` | server to client | a declared UDP tunnel |
 | `UdpDatagram` | both ways | a declared UDP tunnel |
 | `UdpClose` | both ways | a declared UDP tunnel |

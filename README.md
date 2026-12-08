@@ -12,6 +12,7 @@ Expose a local service through one outbound connection. The client needs no inbo
 
 - **It is yours.** Two binaries you run: no account, no third-party relay, nothing priced per tunnel.
 - **Nothing else to run.** The server keeps its state in a SQLite file beside it and carries its dashboard inside the binary.
+- **Modular by design.** A lean core (`aperio-server:<version>`) with optional capabilities packaged as dynamic modules (`.so`/`.dylib`/`.dll`, C-ABI v1) and curated `@meta-packs` (`@hardened`, `@enterprise-auth`, `@saas`, `@observability`).
 - **One connection out.** The client dials the server, so the machine serving your app can sit behind NAT or a firewall that allows nothing inbound.
 - **Small.** Measured on an Apple M-series machine, the server binary is about 14 MB and the client's 6 MB, each using about as much memory at idle.
 
@@ -35,7 +36,7 @@ docker run -d --network host \
   ghcr.io/co3moz/aperio-client:latest
 ```
 
-Open `http://your-server-ip:8080`. The dashboard is at `/aperio` (user `aperio`, password: the token). A route is served only where something says so, which is why the client says `APERIO_HOSTNAME='*'` (every hostname nothing else claims) and `APERIO_ACCESS=public` (open to everyone).
+Open `http://your-server-ip:8080`. The dashboard is at `/aperio` (user `aperio`, password: the token). By default, live routes require your Aperio dashboard login (`access: aperio`), so passing `APERIO_ACCESS=public` opens the route to anonymous visitors and `APERIO_HOSTNAME='*'` serves every hostname nothing else claims.
 
 Without Docker, `curl -sSf https://raw.githubusercontent.com/co3moz/aperio/master/install.sh | sh`, `brew install --formula https://github.com/co3moz/aperio/releases/latest/download/aperio-client.rb`, or the `.deb`/`.rpm` on every release:
 
@@ -52,7 +53,7 @@ aperio-client 3000 --server-url https://tunnel.example.com --server-token a-long
 | **Carries** | HTTP/1.1 and HTTP/2, WebSockets, gRPC, static files with no backend, raw TCP and UDP, messages between clients |
 | **Routes** | hostname and path binds, round-robin, primary and standby tiers, sticky sessions, canary splits, random subdomains, in-flight failover |
 | **Protects** | a visitor gate (passwords, bearer keys, JWT, SSO, your own endpoint), share links, scoped tokens, organizations, passkeys and TOTP for operators |
-| **Operates** | live dashboard, request inspector with replay, maintenance mode, response cache, autoscaling hooks, Prometheus, OpenTelemetry, a tamper-evident audit log, webhooks |
+| **Operates** | adaptive modular dashboard, request inspector with replay, maintenance mode, two-tier memory/disk response cache, autoscaling hooks, Prometheus, OpenTelemetry, tamper-evident audit log, webhooks, dynamic C-ABI modules |
 
 Use it to show work in progress on a real URL, give every pull request a preview, publish from behind NAT, reach a private database in an incident, or run a tunnel service for other teams.
 
@@ -60,6 +61,7 @@ Use it to show work in progress on a real URL, give every pull request a preview
 
 - [Getting Started](docs/getting-started.md): a server and a client in five minutes.
 - [Configuration](docs/configuration.md): how the client's file and the server's settings work.
+- [Modules](docs/modules.md): dynamic module system, catalog, `@meta-packs`, on-demand activation, and third-party SDK.
 - [Reference](docs/reference.md): every setting and every endpoint.
 - [Access](docs/access.md): who may visit a site.
 - [Tokens and Organizations](docs/tokens-and-organizations.md): who may connect and administer, and tenancy.

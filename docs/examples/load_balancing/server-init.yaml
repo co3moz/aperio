@@ -10,6 +10,8 @@
 settings:
   routing:
     # Route each hostname to its lowest healthy priority tier.
+    # Use `round-robin` (default) for even spread, or `sticky` to pin each
+    # visitor to one client with an `aperio_affinity` cookie.
     lb_strategy: primary-standby
   gateway:
     # How long a silent client counts as alive before its tier is skipped.

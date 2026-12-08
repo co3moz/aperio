@@ -20,7 +20,7 @@ The server narrows the clients connected to it in stages, then picks one.
 
 ### Canary releases
 
-A site's `canary` sends a share of visitors to another version of a service:
+Provided by the optional `canary` module. A site's `canary` sends a share of visitors to another version of a service:
 
 ```yaml
 sites:
@@ -36,7 +36,7 @@ The split is per visitor (a hash of their address), not per request, so one page
 
 ### Random subdomains
 
-With `routing.random_subdomain: "*.example.com"` behind a wildcard DNS record and certificate, every client gets a hostname like `a1b2c3d4e5.example.com` beside its own binds. The `*` may sit inside the label (`*-test.example.com`). Parallel connections of one process share one name. `routing.preview_noindex` keeps search engines off them.
+Provided by the optional `preview` module. With `routing.random_subdomain: "*.example.com"` behind a wildcard DNS record and certificate, every client gets a hostname like `a1b2c3d4e5.example.com` beside its own binds. The `*` may sit inside the label (`*-test.example.com`). Parallel connections of one process share one name. `routing.preview_noindex` keeps search engines off them.
 
 ## Connections
 
@@ -118,7 +118,7 @@ A retry covers only failures before a response head, for requests that can be re
 
 ## Response cache
 
-The server can answer repeated `GET` and `HEAD` requests without crossing the tunnel, backed by two storage tiers:
+Provided by the optional `cache` module. The server can answer repeated `GET` and `HEAD` requests without crossing the tunnel, backed by two storage tiers:
 
 - **Memory tier** (`cache.size`, default `64MB`; `cache.max_object_size`, default `4MB`): fast, volatile RAM cache for small hot payloads.
 - **Persistent disk tier** (`cache.persistent.enabled`, default `false`; `cache.persistent.size`, default `2GB`; `cache.persistent.max_file_size`, default `512MB`): NGINX-style two-level hashed disk store with a SQLite index (`index.db`) that survives restarts and tees streamed responses directly to disk with zero added TTFB.
@@ -148,11 +148,13 @@ On top of that:
 - `Range` requests are sliced from the stored memory or disk body (`range: full`, the default), or bypass the cache when `range: off`.
 - `cache.negative_ttl` holds `404` and `410` answers briefly for hot missing URLs (off by default).
 
-`cache.offline: true` on a service or rule keeps cached memory and disk entries answering for up to `cache.max_stale` past their lifetime while no client of it is connected, marked `x-aperio-stale: true`, even under the server's `deny` default.
+`cache.offline: true` on a service or rule keeps cached memory and disk entries answering for up to `cache.max_stale` past their lifetime while no client of it is connected, marked `x-aperio-stale: true`, even when the server's `access` is `deny`.
 
 `POST /aperio/api/cache/purge` drops entries by `hostname`, `path_prefix`, `surrogate_key`, and optional `tier` (`all`, `memory`, or `persistent`). A service that opts in while `cache.enabled` or `cache.persistent.enabled` is off is told so in its log and via `/aperio/api/explain`.
 
 ## Limits and backpressure
+
+Base defaults are deliberately generous (`limits.request_body: 100MB`, `limits.concurrent_requests: 1000`, `limits.tunnels: 256`, `limits.ip_rate: { burst: 500, per_second: 50 }`). Per-visitor and per-site rate limits are governed by the `rate-limit` module, and per-token/per-organization quotas by the `quotas` module.
 
 **Which limit answered `429`.** Every refusal names itself in `x-aperio-limit`, and `aperio_rate_limited_total{limit=...}` counts them:
 
@@ -174,8 +176,8 @@ A load test comes from one address and meets `limits.ip_rate` first; raise it fo
 
 **What every request pays for.** On a saturated server, three conveniences are the first to switch off: the request inspector (`inspector.enabled` on the server, or `inspector: false` on one busy service), the per-request access event (`logging.access_events`), and OpenTelemetry at `otel.sample_rate: 1.0` (`0.01` keeps traces useful).
 
-**Compression.** `advanced.compression` compresses tunnel frames: a win on a slow or metered link, a loss on a fast LAN. Bodies over 32 KB travel as binary frames either way.
+**Compression (`compression` module).** `advanced.compression` compresses tunnel frames: a win on a slow or metered link, a loss on a fast LAN. Bodies over 32 KB travel as binary frames either way.
 
 ## Examples
 
-[`load_balancing`](examples/load_balancing/), [`sticky_sessions`](examples/sticky_sessions/), [`random_subdomain`](examples/random_subdomain/), [`routes`](examples/routes/), [`traffic_rules`](examples/traffic_rules/), [`failover`](examples/failover/), [`health_check`](examples/health_check/), [`cache`](examples/cache/), [`resilience`](examples/resilience/), [`tuning`](examples/tuning/).
+[`load_balancing`](examples/load_balancing/), [`random_subdomain`](examples/random_subdomain/), [`routes`](examples/routes/), [`traffic_rules`](examples/traffic_rules/), [`failover`](examples/failover/), [`health_check`](examples/health_check/), [`cache`](examples/cache/), [`tuning`](examples/tuning/).

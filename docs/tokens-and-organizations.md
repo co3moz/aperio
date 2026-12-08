@@ -31,17 +31,17 @@ A bind the token does not permit is ignored and the client is told. Editing a to
 
 **Rotation.** `POST /aperio/api/tokens/{id}/rotate` with `{"grace_seconds": 86400}` issues a new secret and keeps the old one working for the grace period; `0` cuts it off at once. Identity, scope and live connections are unchanged.
 
-**Pinning.** `security.token_pinning: true` binds each token to the first device that uses it. A client announces a device key, generated on its first run and kept beside its id when it reads a config file; a container gives one with `APERIO_DEVICE_KEY`. A later connection with a different or missing key is refused and raises `token_pin_mismatch`. To move a token to another machine, carry the key or rotate the token.
+**Pinning (`guard-pinning` module).** `security.token_pinning: true` binds each token to the first device that uses it. A client announces a device key, generated on its first run and kept beside its id when it reads a config file; a container gives one with `APERIO_DEVICE_KEY`. A later connection with a different or missing key is refused and raises `token_pin_mismatch`. To move a token to another machine, carry the key or rotate the token.
 
 ## Signing in to the dashboard
 
 **Users.** Named users are created on the *Users* page, each with a role: **viewer** reads, **operator** runs day-to-day operations (clients, tokens, webhooks, maintenance, share links), **admin** also manages users and public listeners. The server's settings take the server admin, [below](#grants-and-the-server-admin). Passwords are Argon2id hashes. Roles are enforced by the server, not just hidden in the UI. Sessions last 24 hours and survive a restart.
 
-**Two-factor.** A named user enrolls an authenticator from the sidebar and keeps eight single-use recovery codes. An admin can reset a user's second factor. The built-in `aperio` account has no user record and cannot enroll.
+**Two-factor (`auth-totp` module).** A named user enrolls an authenticator from the sidebar and keeps eight single-use recovery codes. An admin can reset a user's second factor. The built-in `aperio` account has no user record and cannot enroll.
 
-**Passkeys.** With `dashboard.webauthn.origin` set to the dashboard's public URL, users register passkeys and sign in without a password. Set `dashboard.webauthn.rp_id` to a parent domain to make one passkey cover several hostnames.
+**Passkeys (`auth-passkeys` module).** With `dashboard.webauthn.origin` set to the dashboard's public URL, users register passkeys and sign in without a password. Set `dashboard.webauthn.rp_id` to a parent domain to make one passkey cover several hostnames.
 
-**OIDC.** `oidc.issuer`, `oidc.client_id` and `oidc.client_secret` add a sign-in through your identity provider, for operators. A login is matched to a user record by email and gets that record's grants; an email with no record gets `oidc.default_grants`, which is empty, so it is refused until someone grants it a role. A directory can own the grants: `oidc.groups_claim` names the claim and `oidc.group_grants` maps each group to `<org>:<role>`, applied at every login. Removing someone from a group takes effect at their next login; disable the record to end their sessions at once.
+**OIDC (`auth-oidc` module).** `oidc.issuer`, `oidc.client_id` and `oidc.client_secret` add a sign-in through your identity provider, for operators. A login is matched to a user record by email and gets that record's grants; an email with no record gets `oidc.default_grants`, which is empty, so it is refused until someone grants it a role. A directory can own the grants: `oidc.groups_claim` names the claim and `oidc.group_grants` maps each group to `<org>:<role>`, applied at every login. Removing someone from a group takes effect at their next login; disable the record to end their sessions at once.
 
 `dashboard.enabled: false` turns the dashboard off; the API stays.
 
@@ -84,9 +84,9 @@ aperio-client api org hostnames <id> --hostname "acme.com,*.acme.example.com"
 
 **`dashboard.fenced_login: true`** makes the login on a fenced hostname admit only that organization's people, and a session work only on the hostname it was made on. Turn it on after giving each fenced organization a panel, or its people cannot sign in at the server's own name.
 
-**Quotas** cap an organization's connected clients, tokens, users and monthly bytes: `PUT /aperio/api/orgs/{id}/quota`. `GET /aperio/api/orgs/{id}/usage` reports usage and emits an `org_usage` webhook for billing.
+**Quotas (`quotas` module)** cap an organization's connected clients, tokens, users and monthly bytes: `PUT /aperio/api/orgs/{id}/quota`. `GET /aperio/api/orgs/{id}/usage` reports usage and emits an `org_usage` webhook for billing.
 
-**Its own identity provider.** `aperio-client api org oidc <id> --issuer ... --client-id ... --client-secret ... --allowed-email '*@acme.com'` gives an organization its own OIDC sign-in at `/aperio/oidc/login?org=<id>`. Its users live in that organization and act only there. `--default-role` (default `admin`) and `--group-grant <group>=<role>` set what they get.
+**Its own identity provider (`auth-oidc` module).** `aperio-client api org oidc <id> --issuer ... --client-id ... --client-secret ... --allowed-email '*@acme.com'` gives an organization its own OIDC sign-in at `/aperio/oidc/login?org=<id>`. Its users live in that organization and act only there. `--default-role` (default `admin`) and `--group-grant <group>=<role>` set what they get.
 
 **Public listeners** follow the role: viewers read them, operators enable, disable and drain them, admins create and delete them, within the port allocation the server admin gives the organization. See [Public listeners](tunnels.md#public-listeners).
 
