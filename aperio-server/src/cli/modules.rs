@@ -224,7 +224,13 @@ fn mutate_mode(data_dir: &str, items: &[String], mode: TargetMode) -> i32 {
 }
 
 pub(crate) fn infer_module_id_from_path(path: &Path) -> Result<String, String> {
-  let stem = path
+  let raw_name = path
+    .file_name()
+    .and_then(|s| s.to_str())
+    .ok_or_else(|| format!("cannot infer module ID from '{}'", path.display()))?;
+  // Handle both POSIX `/` and Windows `\` separators regardless of host OS.
+  let base = raw_name.rsplit(['/', '\\']).next().unwrap_or(raw_name);
+  let stem = Path::new(base)
     .file_stem()
     .and_then(|s| s.to_str())
     .ok_or_else(|| format!("cannot infer module ID from '{}'", path.display()))?;
