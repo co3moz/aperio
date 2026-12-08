@@ -573,10 +573,9 @@ function AppShell() {
         page={page}
         activeDynamicPage={dynamicPageKey}
         overlay={overlay}
-        settingsPanes={settingsPanes}
-        toolsPanes={toolsPanes}
+        settingsOpen={isSettingsOverlay}
+        toolsOpen={isToolsOverlay}
         onNavigate={goto}
-        onOpenPane={openPane}
         onSelectDynamicPage={selectDynamicPage}
         sessionSeconds={session?.expires_in_seconds ?? null}
         version={health?.version ?? null}

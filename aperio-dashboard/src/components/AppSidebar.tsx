@@ -29,7 +29,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { OrgSwitcher } from './OrgSwitcher'
-import type { PaneSpec } from './PaneDialog'
 import {
   Sidebar,
   SidebarContent,
@@ -41,9 +40,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarRail,
 } from '@/components/ui/sidebar'
 import { useI18n } from '@/i18n'
@@ -151,10 +147,9 @@ export function AppSidebar({
   page,
   activeDynamicPage,
   overlay,
-  settingsPanes,
-  toolsPanes,
+  settingsOpen,
+  toolsOpen,
   onNavigate,
-  onOpenPane,
   onSelectDynamicPage,
   username,
   sessionSeconds,
@@ -171,12 +166,11 @@ export function AppSidebar({
   activeDynamicPage?: string | null
   /** The dialog pane open over the page, if one is. */
   overlay: string | null
-  /** The panes this session may open, listed under Settings and Tools so
-   *  every one has a door of its own (planned_features #162). */
-  settingsPanes: PaneSpec<string>[]
-  toolsPanes: PaneSpec<string>[]
+  /** True when any Settings dialog pane is currently open. */
+  settingsOpen: boolean
+  /** True when any Tools dialog pane is currently open. */
+  toolsOpen: boolean
   onNavigate: (page: Page) => void
-  onOpenPane: (pane: string) => void
   onSelectDynamicPage?: (key: string) => void
   /** Signed-in identity, shown in the footer entry. */
   username: string
@@ -237,37 +231,18 @@ export function AppSidebar({
               <SidebarGroupContent>
                 <SidebarMenu>
                   {pages.map((p) => {
-                    const children = p.id === 'settings' ? settingsPanes : p.id === 'audit' ? toolsPanes : []
-                    const childOpen = children.some((c) => c.id === overlay)
+                    const dialogOpen =
+                      (p.id === 'settings' && settingsOpen) || (p.id === 'audit' && toolsOpen)
                     return (
                       <SidebarMenuItem key={p.id}>
                         <SidebarMenuButton
                           tooltip={t(p.label)}
-                          isActive={overlay ? childOpen : !activeDynamicPage && page === p.id}
+                          isActive={overlay ? dialogOpen : !activeDynamicPage && page === p.id}
                           onClick={() => onNavigate(p.id)}
                         >
                           <p.icon />
                           <span>{t(p.label)}</span>
                         </SidebarMenuButton>
-                        {children.length > 0 && (
-                          <SidebarMenuSub>
-                            {children.map((c) => {
-                              const childLabel = translateModuleText(c.label, lang, c.i18n, t)
-                              return (
-                                <SidebarMenuSubItem key={c.id}>
-                                  <SidebarMenuSubButton
-                                    render={<button type="button" className="w-full" />}
-                                    isActive={overlay === c.id}
-                                    onClick={() => onOpenPane(c.id)}
-                                  >
-                                    <c.icon />
-                                    <span>{childLabel}</span>
-                                  </SidebarMenuSubButton>
-                                </SidebarMenuSubItem>
-                              )
-                            })}
-                          </SidebarMenuSub>
-                        )}
                       </SidebarMenuItem>
                     )
                   })}

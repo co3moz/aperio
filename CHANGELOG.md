@@ -34,6 +34,8 @@ project follows semantic versioning per release tag.
 
 - **Tunnel protocol moves to v11 to carry `ServiceDecl.cache_policy`.** Services announce their full `cache:` block and path-keyed rules over the tunnel heartbeat; as with every minor release since 0.13.0, server and clients upgrade together when this ships in the next minor release.
 
+- **Simplified dashboard sidebar under System.** **Settings** and **Tools** now appear as single top-level entries in the sidebar instead of expanding every dialog pane as nested sub-items, keeping navigation uncluttered since each dialog already carries its own pane menu.
+
 ### Fixed
 
 - **Active large HTTP/1.1 downloads on the client are no longer aborted by a whole-request timeout.** The client's HTTP/1.1 forwarding client now uses `connect_timeout` plus per-read `read_timeout` instead of a total request `.timeout()`, so large files that keep streaming bytes finish cleanly while hung or stalled backends still time out on schedule.
