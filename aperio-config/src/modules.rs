@@ -520,10 +520,14 @@ pub fn resolve_with_dependencies(specs: &[String]) -> Result<Vec<String>, String
   Ok(resolved)
 }
 
-/// Parses one client `requires:` entry (`"waf"` -> required, `"inbox?"` -> optional).
+/// Parses one client `requires:` entry (`"waf"` -> required `true`, `"inbox?"`
+/// or `"inbox?optional"` -> optional `false`).
 pub fn parse_require_spec(raw: &str) -> (String, bool) {
   let trimmed = raw.trim();
-  if let Some(id) = trimmed.strip_suffix('?') {
+  if let Some(id) = trimmed
+    .strip_suffix("?optional")
+    .or_else(|| trimmed.strip_suffix('?'))
+  {
     (id.trim().to_string(), false)
   } else {
     (trimmed.to_string(), true)

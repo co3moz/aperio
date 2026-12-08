@@ -49,4 +49,8 @@ fn dependency_resolution_orders_exposes_chain_and_expands_packs() {
 fn parse_require_spec_splits_required_and_optional() {
   assert_eq!(parse_require_spec("waf"), ("waf".to_string(), true));
   assert_eq!(parse_require_spec("inbox?"), ("inbox".to_string(), false));
+  assert_eq!(
+    parse_require_spec("cache?optional"),
+    ("cache".to_string(), false)
+  );
 }

@@ -248,14 +248,10 @@ pub(crate) fn build_config(
   // sign-in (the default), refused outright (`deny`), served to anyone
   // (`public`), or gated by a custom method block.
   let (visitor_auth, default_access) = match &s.access {
-    aperio_config::ServerAccess::Aperio => {
-      let setting = aperio_config::AuthSetting::One(Box::new(aperio_config::AuthMethodSpec {
-        method: "aperio".to_string(),
-        ..Default::default()
-      }));
-      let policy = crate::visitor_auth::Policy::compile(&setting);
-      (policy, crate::settings::DefaultAccess::Deny)
-    }
+    aperio_config::ServerAccess::Aperio => (
+      crate::visitor_auth::Policy::default(),
+      crate::settings::DefaultAccess::Aperio,
+    ),
     aperio_config::ServerAccess::Deny => (
       crate::visitor_auth::Policy::default(),
       crate::settings::DefaultAccess::Deny,

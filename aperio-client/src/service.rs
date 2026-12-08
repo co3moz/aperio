@@ -157,13 +157,13 @@ pub(crate) async fn run_service(
             let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
             for svc in &services {
               for raw in &svc.spec.requires {
-                let (id, optional) = aperio_config::parse_require_spec(raw);
+                let (id, required) = aperio_config::parse_require_spec(raw);
                 if id.is_empty() {
                   continue;
                 }
                 if seen_ids.insert(id.clone()) {
                   merged_reqs.push(raw.clone());
-                } else if !optional {
+                } else if required {
                   // Promote an earlier optional entry to required if any
                   // service on the shared socket requires it strictly.
                   if let Some(slot) = merged_reqs
@@ -237,8 +237,8 @@ pub(crate) async fn run_service(
                 .collect();
               for svc in &services {
                 for raw in &svc.spec.requires {
-                  let (id, optional) = aperio_config::parse_require_spec(raw);
-                  if optional && !active.contains(id.as_str()) {
+                  let (id, required) = aperio_config::parse_require_spec(raw);
+                  if !required && !active.contains(id.as_str()) {
                     warn!(
                       "[{}] Optional server module '{}' is not active on this server; features backed by it will stay inactive.",
                       svc.spec.label(),

@@ -181,10 +181,11 @@ fn a_gate_in_the_settings_is_the_gate_in_force() {
 
   let default_gate = build("{}").unwrap();
   assert_eq!(
-    default_gate.visitor_auth.method_names(),
-    vec!["aperio"],
-    "default access gates via aperio session"
+    default_gate.default_access,
+    crate::settings::DefaultAccess::Aperio,
+    "default access requires an aperio session on live undeclared routes"
   );
+  assert!(!default_gate.visitor_auth.gates());
 
   let open = build("access: public\n").unwrap();
   assert!(!open.visitor_auth.gates(), "access: public leaves no gate");

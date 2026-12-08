@@ -4,9 +4,12 @@ use std::time::Duration;
 pub(crate) use aperio_config::server_settings::{FailoverMode, LbStrategy};
 
 /// What a route nothing declares means, read off the server's `access`:
-/// `deny` refuses it, and `public` or a gate (`visitor_auth`) serves it.
+/// `aperio` (the default) requires an Aperio dashboard session for live
+/// undeclared routes, `deny` refuses them outright, and `public` serves them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DefaultAccess {
+  /// Undeclared live routes require an Aperio dashboard session.
+  Aperio,
   /// A route is served because something declared it reachable.
   Deny,
   /// Every route serves everyone unless something gates it.
