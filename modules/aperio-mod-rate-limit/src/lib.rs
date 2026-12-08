@@ -79,6 +79,7 @@ impl AperioPlugin for RateLimitModule {
         min_role: "viewer".to_string(),
         description: "Inspect active rate-limit settings and rejection counter".to_string(),
       }],
+      i18n: Default::default(),
     }
   }
 

@@ -100,7 +100,10 @@ fn an_audit_event_invalidates_its_topics_and_always_the_audit_ring() {
     "an event that changes no listed store still adds an audit row"
   );
   assert!(Topic::touched_by("import_applied").contains(&Topic::Users));
+  assert!(Topic::touched_by("module_mode_changed").contains(&Topic::Capabilities));
+  assert!(Topic::touched_by("settings_updated").contains(&Topic::Capabilities));
   assert!(Topic::Orgs.changes_everyone());
+  assert!(Topic::Capabilities.changes_everyone());
   assert!(!Topic::Tokens.changes_everyone());
 }
 

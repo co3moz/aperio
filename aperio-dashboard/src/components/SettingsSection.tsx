@@ -31,6 +31,7 @@ import { SERVER_GROUPS } from '@/lib/configGroups'
 import { cn } from '@/lib/utils'
 import { formatRelativeTime } from '@/lib/format'
 import { useI18n } from '@/i18n'
+import { useCapabilities } from '@/lib/capabilities'
 import { catalogEntry, settingAnchor } from '@/lib/settingsCatalog'
 
 /** What a stored credential reads as; writing it back keeps the credential. */
@@ -238,6 +239,7 @@ function YamlInput({
  */
 export function SettingsSection() {
   const { t } = useI18n()
+  const { activeModulesKey } = useCapabilities()
   const [payload, setPayload] = useState<SettingsPayload | null>(null)
   const [schema, setSchema] = useState<JsonSchema | null>(null)
   const [doc, setDoc] = useState<ServerSettings>({})
@@ -266,7 +268,7 @@ export function SettingsSection() {
         setMessage({ ok: false, text: e instanceof ApiError ? e.message : String(e) })
       })
   }
-  useEffect(load, [])
+  useEffect(load, [activeModulesKey])
 
   const sections = useMemo(() => (schema ? sectionsOf(schema) : new Map<string, Setting[]>()), [schema])
 
@@ -706,16 +708,21 @@ export function SettingsSection() {
         value={openGroups}
         onValueChange={(v) => setOpenGroups(v as string[])}
       >
-        {SERVER_GROUPS.map((group, i) => {
-          const settings = group.keys.flatMap((key) => sections.get(key) ?? [])
-          // How many of this group's settings are edited and not yet saved.
-          // On the header rather than inside, because the reason to want the
-          // number is to find the group you did not think to open.
-          const edited = settings.flatMap(leaves).filter(changedFromStored).length
-          return (
-            <Fragment key={group.title}>
-            {group.advanced && !SERVER_GROUPS[i - 1]?.advanced && <AdvancedFeaturesHeading />}
-            <AccordionItem value={String(i)}>
+        {(() => {
+          let shownAdvancedHeading = false
+          return SERVER_GROUPS.map((group, i) => {
+            const settings = group.keys.flatMap((key) => sections.get(key) ?? [])
+            if (settings.length === 0) return null
+            const showAdvanced = Boolean(group.advanced && !shownAdvancedHeading)
+            if (showAdvanced) shownAdvancedHeading = true
+            // How many of this group's settings are edited and not yet saved.
+            // On the header rather than inside, because the reason to want the
+            // number is to find the group you did not think to open.
+            const edited = settings.flatMap(leaves).filter(changedFromStored).length
+            return (
+              <Fragment key={group.title}>
+              {showAdvanced && <AdvancedFeaturesHeading />}
+              <AccordionItem value={String(i)}>
               <AccordionTrigger>
                 <span className="flex-1 text-left">{t(group.title)}</span>
                 {edited > 0 && <TintBadge tint="amber">{edited}</TintBadge>}
@@ -745,9 +752,10 @@ export function SettingsSection() {
                 </div>
               </AccordionContent>
             </AccordionItem>
-            </Fragment>
-          )
-        })}
+              </Fragment>
+            )
+          })
+        })()}
       </Accordion>
     </section>
   )

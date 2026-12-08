@@ -57,6 +57,19 @@ impl HostContext {
     }
   }
 
+  /// Pushes a live `capabilities` SSE invalidation to every connected dashboard
+  /// stream whenever a module loads, unloads, or changes lifecycle state.
+  pub(crate) fn notify_capabilities_changed(&self) {
+    let Some(state) = self.state.lock().ok().and_then(|g| g.upgrade()) else {
+      return;
+    };
+    let _ = state.changes_tx.send(crate::api::clients::topics::Change {
+      topic: crate::api::clients::topics::Topic::Capabilities,
+      org: None,
+      everyone: true,
+    });
+  }
+
   fn upgrade_state(&self) -> Option<(Arc<AppState>, Handle)> {
     let state = self.state.lock().ok()?.upgrade()?;
     let rt = self

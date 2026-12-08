@@ -65,6 +65,7 @@ import {
   type GroupSpec,
 } from '@/lib/configGroups'
 import { useI18n } from '@/i18n'
+import { useCapabilities } from '@/lib/capabilities'
 import { toast } from 'sonner'
 
 type Kind = 'client' | 'server'
@@ -168,12 +169,19 @@ function sectionsFor(
  */
 export function ConfigBuilderSection() {
   const { t } = useI18n()
+  const { activeModulesKey } = useCapabilities()
   const [kind, setKind] = useState<Kind>('client')
   const [schemas, setSchemas] = useState<Partial<Record<Kind, JsonSchema>>>({})
   const [docs, setDocs] = useState<Record<Kind, Doc>>({ client: {}, server: {} })
   const [error, setError] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+
+  // Drop cached server schema whenever active modules change so the builder
+  // picks up newly loaded module settings and drops disabled ones immediately.
+  useEffect(() => {
+    setSchemas((prev) => (prev.server ? { ...prev, server: undefined } : prev))
+  }, [activeModulesKey])
 
   const schema = schemas[kind]
   const doc = docs[kind]

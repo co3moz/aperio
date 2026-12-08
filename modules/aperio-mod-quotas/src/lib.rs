@@ -65,6 +65,7 @@ impl AperioPlugin for QuotasModule {
           description: "Reset in-memory quota counters".to_string(),
         },
       ],
+      i18n: Default::default(),
     }
   }
 

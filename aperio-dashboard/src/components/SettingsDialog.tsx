@@ -8,7 +8,9 @@ import {
   UsersIcon,
   WebhookIcon,
 } from 'lucide-react'
+import { useMemo } from 'react'
 import { AdminKeysSection } from './AdminKeysSection'
+import { DynamicModulePageView } from './DynamicModuleView'
 import { ExportImportSection } from './ExportImportSection'
 import { InboxSection } from './InboxSection'
 import { MessagesSection } from './MessagesSection'
@@ -20,6 +22,8 @@ import { WebhooksSection } from './WebhooksSection'
 import { PaneDialog, type PaneSpec } from './PaneDialog'
 import { useI18n } from '@/i18n'
 import type { Role } from '@/lib/api'
+import { useCapabilities } from '@/lib/capabilities'
+import { moduleIcon } from '@/lib/moduleIcons'
 import type { PaneFocus } from '@/lib/paneFocus'
 import type { Page } from './AppSidebar'
 
@@ -74,19 +78,33 @@ export function SettingsDialog({
   onNavigate,
   onClose,
 }: {
-  page: SettingsPage
+  page: string
   role: Role
   /** The built-in super-admin, the only one who sees the master-only panes. */
   serverAdmin: boolean
   focus?: PaneFocus | null
-  onNavigate: (page: SettingsPage) => void
+  onNavigate: (page: string) => void
   onClose: () => void
 }) {
   const { t } = useI18n()
+  const { dynamicSettingsPanes } = useCapabilities()
+  const panes = useMemo<PaneSpec<string>[]>(
+    () => [
+      ...SETTINGS_PANES,
+      ...dynamicSettingsPanes.map((dp) => ({
+        id: dp.key,
+        label: dp.page.label,
+        icon: moduleIcon(dp.page.icon),
+        minRole: dp.minRole,
+        i18n: dp.i18n,
+      })),
+    ],
+    [dynamicSettingsPanes],
+  )
   return (
     <PaneDialog
       page={page}
-      panes={SETTINGS_PANES}
+      panes={panes}
       role={role}
       serverAdmin={serverAdmin}
       focus={focus}
@@ -95,23 +113,35 @@ export function SettingsDialog({
       onNavigate={onNavigate}
       onClose={onClose}
     >
-      {(current) => (
-        <>
-          {current === 'settings' && <SettingsSection />}
-          {current === 'modules' && <ModulesSection />}
-          {current === 'export' && <ExportImportSection />}
-          {current === 'organizations' && <OrganizationsSection />}
-          {current === 'users' && (
-            <div className="space-y-6">
-              <UsersSection />
-              <AdminKeysSection />
-            </div>
-          )}
-          {current === 'webhooks' && <WebhooksSection />}
-          {current === 'inbox' && <InboxSection />}
-          {current === 'messages' && <MessagesSection />}
-        </>
-      )}
+      {(current) => {
+        const dynamicPane = dynamicSettingsPanes.find((dp) => dp.key === current)
+        if (dynamicPane) {
+          return (
+            <DynamicModulePageView
+              moduleId={dynamicPane.moduleId}
+              page={dynamicPane.page}
+              i18n={dynamicPane.i18n}
+            />
+          )
+        }
+        return (
+          <>
+            {current === 'settings' && <SettingsSection />}
+            {current === 'modules' && <ModulesSection />}
+            {current === 'export' && <ExportImportSection />}
+            {current === 'organizations' && <OrganizationsSection />}
+            {current === 'users' && (
+              <div className="space-y-6">
+                <UsersSection />
+                <AdminKeysSection />
+              </div>
+            )}
+            {current === 'webhooks' && <WebhooksSection />}
+            {current === 'inbox' && <InboxSection />}
+            {current === 'messages' && <MessagesSection />}
+          </>
+        )
+      }}
     </PaneDialog>
   )
 }

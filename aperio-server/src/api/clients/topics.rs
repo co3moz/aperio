@@ -51,6 +51,8 @@ pub(crate) enum Topic {
   Audit,
   CacheStats,
   SelfHealth,
+  /// Active modules, dynamic UI manifests, slots, and per-module i18n.
+  Capabilities,
   /// The caller's own session: sent on connect, again when the users or
   /// sessions of its organization change (a grant taken away, a revocation),
   /// and on a slow cadence so the expiry the page shows stays honest.
@@ -104,6 +106,7 @@ impl Topic {
     Topic::Audit,
     Topic::CacheStats,
     Topic::SelfHealth,
+    Topic::Capabilities,
     Topic::Session,
   ];
 
@@ -131,6 +134,7 @@ impl Topic {
       Topic::Audit => "audit",
       Topic::CacheStats => "cache_stats",
       Topic::SelfHealth => "self_health",
+      Topic::Capabilities => "capabilities",
       Topic::Session => "session",
     }
   }
@@ -166,6 +170,7 @@ impl Topic {
       Topic::Audit => "/api/audit",
       Topic::CacheStats => "/api/cache/stats",
       Topic::SelfHealth => "/api/self-health",
+      Topic::Capabilities => "/api/capabilities",
       Topic::Session => "/api/session",
     }
   }
@@ -196,7 +201,8 @@ impl Topic {
       | Topic::Inbox
       | Topic::Maintenance
       | Topic::Orgs
-      | Topic::Audit => Cadence::OnChange,
+      | Topic::Audit
+      | Topic::Capabilities => Cadence::OnChange,
       // Written by the delivery worker, off the audit path; ten seconds is
       // what the page polled at.
       Topic::Deliveries => Cadence::Ticks(5),
@@ -283,6 +289,7 @@ impl Topic {
         }
       }
       "cache_purged" => add(Topic::CacheStats),
+      "module_mode_changed" | "settings_updated" => add(Topic::Capabilities),
       _ => {}
     }
     out
@@ -290,7 +297,7 @@ impl Topic {
 
   /// Whether a change to this topic is every organization's business.
   pub(crate) fn changes_everyone(self) -> bool {
-    matches!(self, Topic::Orgs | Topic::Exposes)
+    matches!(self, Topic::Orgs | Topic::Exposes | Topic::Capabilities)
   }
 
   /// The document the topic's endpoint would answer this caller with, or
@@ -353,6 +360,7 @@ impl Topic {
       ),
       Topic::CacheStats => body_json(crate::api::purge::cache_stats_handler(s, h).await).await,
       Topic::SelfHealth => body_json(crate::api::observe::self_health_handler(s, h).await).await,
+      Topic::Capabilities => to_value(crate::api::modules::capabilities_handler(s).await.0),
       Topic::Session => body_json(crate::auth::session::auth_session_handler(s, h).await).await,
     }
   }

@@ -165,7 +165,7 @@ export function TrafficSection({
   onInspect,
 }: {
   logs: RequestLog[] | null
-  onInspect: (id: string) => void
+  onInspect?: (id: string) => void
 }) {
   const [filter, setFilter] = useState(() => readParams().get('q') ?? '')
   const [method, setMethod] = useState<string | null>(() => readParams().get('method'))
@@ -307,9 +307,9 @@ export function TrafficSection({
             visible.map((log) => (
               <div
                 key={log.id}
-                className="cursor-pointer"
-                onClick={() => onInspect(log.id)}
-                {...rowKeys(() => onInspect(log.id))}
+                className={onInspect ? 'cursor-pointer' : undefined}
+                onClick={onInspect ? () => onInspect(log.id) : undefined}
+                {...(onInspect ? rowKeys(() => onInspect(log.id)) : {})}
               >
                 <RecordRow
                   title={
@@ -351,10 +351,10 @@ export function TrafficSection({
               visible.map((log) => (
                 <TableRow
                   key={log.id}
-                  className="cursor-pointer"
-                  title={t('Click to inspect & replay')}
-                  onClick={() => onInspect(log.id)}
-                  {...rowKeys(() => onInspect(log.id))}
+                  className={onInspect ? 'cursor-pointer' : undefined}
+                  title={onInspect ? t('Click to inspect & replay') : undefined}
+                  onClick={onInspect ? () => onInspect(log.id) : undefined}
+                  {...(onInspect ? rowKeys(() => onInspect(log.id)) : {})}
                 >
                   <TableCell>
                     <Tooltip>

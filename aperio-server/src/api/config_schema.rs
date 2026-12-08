@@ -43,6 +43,9 @@ pub(crate) async fn config_schema_handler(
   match serde_json::from_str::<serde_json::Value>(&schema) {
     Ok(mut value) => {
       if normalized == "server" {
+        for path in state.modules.inactive_settings_sections() {
+          prune_schema_path(&mut value, path);
+        }
         let dyn_schemas = state.modules.dynamic_settings_schemas();
         if !dyn_schemas.is_empty()
           && let Some(props) = value
@@ -66,6 +69,51 @@ pub(crate) async fn config_schema_handler(
       format!("schema is not valid JSON: {e}"),
     )
       .into_response(),
+  }
+}
+
+/// Removes a dotted property path (for example `"cache"` or
+/// `"advanced.compression"`) from a JSON Schema document, following `$ref`
+/// definitions into `$defs` when nested structs are referenced.
+fn prune_schema_path(root: &mut serde_json::Value, dotted: &str) {
+  let segments: Vec<&str> = dotted.split('.').filter(|s| !s.is_empty()).collect();
+  if segments.is_empty() {
+    return;
+  }
+  let mut container_ptr = String::new();
+  for &seg in &segments[..segments.len() - 1] {
+    let prop_ptr = format!("{container_ptr}/properties/{seg}");
+    let Some(prop_val) = root.pointer(&prop_ptr) else {
+      return;
+    };
+    let ref_str = prop_val.get("$ref").and_then(|v| v.as_str()).or_else(|| {
+      prop_val
+        .get("anyOf")
+        .or_else(|| prop_val.get("oneOf"))
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+          arr
+            .iter()
+            .find_map(|b| b.get("$ref").and_then(|r| r.as_str()))
+        })
+    });
+    if let Some(ref_str) = ref_str {
+      if let Some(def_name) = ref_str.strip_prefix("#/$defs/") {
+        container_ptr = format!("/$defs/{def_name}");
+        continue;
+      }
+      return;
+    }
+    container_ptr = prop_ptr;
+  }
+  let last = segments[segments.len() - 1];
+  let props_ptr = format!("{container_ptr}/properties");
+  if let Some(props) = root.pointer_mut(&props_ptr).and_then(|v| v.as_object_mut()) {
+    props.remove(last);
+  }
+  let req_ptr = format!("{container_ptr}/required");
+  if let Some(req) = root.pointer_mut(&req_ptr).and_then(|v| v.as_array_mut()) {
+    req.retain(|v| v.as_str() != Some(last));
   }
 }
 

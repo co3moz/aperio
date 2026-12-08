@@ -149,6 +149,7 @@ impl AperioPlugin for WafModule {
         min_role: "viewer".to_string(),
         description: "Inspect active WAF rules and total blocked request count".to_string(),
       }],
+      i18n: Default::default(),
     }
   }
 

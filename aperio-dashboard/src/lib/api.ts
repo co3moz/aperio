@@ -948,6 +948,7 @@ export interface ModuleView {
   ui?: ModuleUiSpec | null
   ui_slots?: ModuleUiSlotSpec[]
   settings_schema?: Record<string, unknown> | null
+  i18n?: Record<string, Record<string, string>>
 }
 
 export interface CapabilitiesPayload {

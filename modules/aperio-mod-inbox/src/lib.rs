@@ -180,6 +180,17 @@ impl AperioPlugin for InboxModule {
           description: "Clear all captured webhooks for the active organization".to_string(),
         },
       ],
+      i18n: std::collections::BTreeMap::from([(
+        "tr".to_string(),
+        std::collections::BTreeMap::from([
+          (
+            "Webhook Inbox".to_string(),
+            "Webhook Gelen Kutusu".to_string(),
+          ),
+          ("Refire".to_string(), "Yeniden Gönder".to_string()),
+          ("Delete".to_string(), "Sil".to_string()),
+        ]),
+      )]),
     }
   }
 

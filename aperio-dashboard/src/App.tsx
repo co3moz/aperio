@@ -22,7 +22,7 @@ import { TOOLS_PANES, ToolsDialog, isToolsPage, type ToolsPage } from './compone
 import { SETTING_FIELDS, type FieldSpec } from '@/lib/settingsCatalog'
 import type { PaneFocus } from '@/lib/paneFocus'
 import type { SettingsPayload } from './lib/api'
-import { getAt } from '@/lib/configSchema'
+import { getAt, fieldsOf, type Field, type JsonSchema } from '@/lib/configSchema'
 import { logoDataUri } from '@/lib/logo'
 import { ActivityChart } from './components/ActivityChart'
 import { DOCS_BASE, GetStartedCard } from './components/GetStartedCard'
@@ -62,7 +62,10 @@ import { useThemeMode } from './theme'
 import { useI18n } from '@/i18n'
 import { SessionProvider } from '@/lib/session'
 import { CapabilitiesProvider, useCapabilities } from '@/lib/capabilities'
+import { translateModuleText } from '@/lib/moduleI18n'
+import { moduleIcon } from '@/lib/moduleIcons'
 import { DynamicModulePageView, ModuleSlotHost } from './components/DynamicModuleView'
+import type { PaneSpec } from './components/PaneDialog'
 import { PasskeysDialog } from './components/PasskeysDialog'
 import { TotpDialog } from './components/TotpDialog'
 import { cn } from '@/lib/utils'
@@ -95,6 +98,19 @@ function tabFromUrl(): Page {
   const t = readParams().get('tab')
   if (isPage(t)) return t
   return (t && LEGACY_TABS[t]) || 'overview'
+}
+
+function dynamicTabFromUrl(): string | null {
+  const t = readParams().get('tab')
+  return t && t.startsWith('mod:') ? t : null
+}
+
+function collectSchemaPaths(fields: Field[], out = new Set<string>()): Set<string> {
+  for (const f of fields) {
+    out.add(f.path)
+    if (f.children) collectSchemaPaths(f.children, out)
+  }
+  return out
 }
 
 // The settings dialog is not a destination, so it never appears in the URL,
@@ -178,8 +194,15 @@ export default function App() {
 }
 
 function AppShell() {
-  const { isActive, dynamicPages } = useCapabilities()
-  const [dynamicPageKey, setDynamicPageKey] = useState<string | null>(null)
+  const {
+    capabilities,
+    isActive,
+    hasDynamicUi,
+    dynamicNavPages,
+    dynamicSettingsPanes,
+    dynamicToolsPanes,
+  } = useCapabilities()
+  const [dynamicPageKey, setDynamicPageKey] = useState<string | null>(dynamicTabFromUrl)
   // Traffic and stats are pushed live over one SSE stream (with a polling
   // fallback if it drops); only the session lifetime is still polled.
   const { logs, stats, notifications, error: statsError, refreshStats } = useLiveData()
@@ -193,14 +216,14 @@ function AppShell() {
   const [inspectId, setInspectId] = useState<string | null>(() => readParams().get('inspect'))
   const [page, setPage] = useState<Page>(pageFromUrl)
   const [tunnelFocus, setTunnelFocus] = useState<{ expose?: string; client?: string } | null>(null)
-  const [overlay, setOverlay] = useState<OverlayPage | null>(paneFromUrl)
+  const [overlay, setOverlay] = useState<string | null>(paneFromUrl)
   // What the pane should reveal on arrival, and a counter so asking for the
   // same thing twice still counts as asking.
   const [focus, setFocus] = useState<PaneFocus | null>(null)
   const focusSeq = useRef(0)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const { appearance, toggle } = useThemeMode()
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
 
   // Navigate tabs through the URL so reloads/bookmarks land on the same tab and
   // the browser back button steps between them. A settings pane is the one
@@ -222,10 +245,13 @@ function AppShell() {
   const selectDynamicPage = useCallback((key: string) => {
     setOverlay(null)
     setDynamicPageKey(key)
+    const params = readParams()
+    params.set('tab', key)
+    writeParams(params, true)
   }, [])
 
-  /** Opens a dialog pane, optionally on something particular inside it. */
-  const openPane = useCallback((pane: OverlayPage, target?: string) => {
+  /** Opens a dialog pane (static or dynamic module pane), optionally focusing an item. */
+  const openPane = useCallback((pane: string, target?: string) => {
     setOverlay(pane)
     focusSeq.current += 1
     setFocus(target ? { target, seq: focusSeq.current } : null)
@@ -242,7 +268,9 @@ function AppShell() {
 
   useEffect(() => {
     const onPop = () => {
-      setPage(pageFromUrl())
+      const dyn = dynamicTabFromUrl()
+      setDynamicPageKey(dyn)
+      if (!dyn) setPage(pageFromUrl())
       setInspectId(readParams().get('inspect'))
     }
     window.addEventListener('popstate', onPop)
@@ -331,38 +359,81 @@ function AppShell() {
     (p: { minRole: Role; masterOnly?: boolean; module?: string }) =>
       ROLE_ORDER[role] >= ROLE_ORDER[p.minRole] &&
       (!p.masterOnly || serverAdmin) &&
-      (!p.module || isActive(p.module)),
-    [role, serverAdmin, isActive],
+      (!p.module || (isActive(p.module) && !hasDynamicUi(p.module))),
+    [role, serverAdmin, isActive, hasDynamicUi],
   )
-  const settingsPanes = useMemo(() => SETTINGS_PANES.filter(mayOpen), [mayOpen])
-  const toolsPanes = useMemo(() => TOOLS_PANES.filter(mayOpen), [mayOpen])
+  const settingsPanes = useMemo<PaneSpec<string>[]>(
+    () => [
+      ...SETTINGS_PANES.filter(mayOpen),
+      ...dynamicSettingsPanes
+        .filter((dp) => ROLE_ORDER[role] >= ROLE_ORDER[dp.minRole])
+        .map((dp) => ({
+          id: dp.key,
+          label: dp.page.label,
+          icon: moduleIcon(dp.page.icon),
+          minRole: dp.minRole,
+          i18n: dp.i18n,
+        })),
+    ],
+    [mayOpen, dynamicSettingsPanes, role],
+  )
+  const toolsPanes = useMemo<PaneSpec<string>[]>(
+    () => [
+      ...TOOLS_PANES.filter(mayOpen),
+      ...dynamicToolsPanes
+        .filter((dp) => ROLE_ORDER[role] >= ROLE_ORDER[dp.minRole])
+        .map((dp) => ({
+          id: dp.key,
+          label: dp.page.label,
+          icon: moduleIcon(dp.page.icon),
+          minRole: dp.minRole,
+          i18n: dp.i18n,
+        })),
+    ],
+    [mayOpen, dynamicToolsPanes, role],
+  )
   const panes = useMemo(() => [...settingsPanes, ...toolsPanes], [settingsPanes, toolsPanes])
-  // Only the super-admin may read the settings, so only they get them in the
-  // palette; for anyone else the request is a guaranteed 403.
-  //
-  // Re-read every time the palette opens, rather than once per tab. The values
-  // are the reason to show them at all, and one that was true when the tab
-  // loaded is worse than none: change a setting in the dialog next door and
-  // the palette would go on quoting the old one until a reload. Tied to the
-  // opening rather than a poll because that is the only moment it matters.
+  const visibleDynamicNav = useMemo(
+    () => dynamicNavPages.filter((dp) => ROLE_ORDER[role] >= ROLE_ORDER[dp.minRole]),
+    [dynamicNavPages, role],
+  )
   const [settingsPayload, setSettingsPayload] = useState<SettingsPayload | null>(null)
+  const [serverSchema, setServerSchema] = useState<JsonSchema | null>(null)
   useEffect(() => {
     if (!paletteOpen || !serverAdmin || role !== 'admin') return
     let live = true
-    api
-      .settings()
-      .then((p) => live && setSettingsPayload(p))
+    Promise.all([api.settings(), api.configSchema('server')])
+      .then(([p, s]) => {
+        if (!live) return
+        setSettingsPayload(p)
+        setServerSchema(s)
+      })
       .catch(() => {})
     return () => {
       live = false
     }
   }, [paletteOpen, serverAdmin, role])
 
-  // A role that can't see the current page (e.g. a viewer landing on a
-  // bookmarked ?tab=settings) is bounced to the overview.
+  const activeSettingPaths = useMemo(
+    () => (serverSchema ? collectSchemaPaths(fieldsOf(serverSchema, serverSchema)) : null),
+    [serverSchema],
+  )
+
+  // A role that can't see the current page (or a module that was just
+  // unloaded) bounces cleanly back to the overview.
   useEffect(() => {
-    if (session && !allowedPages.some((p) => p.id === page)) goto('overview')
-  }, [session, allowedPages, page, goto])
+    if (capabilities && dynamicPageKey && !visibleDynamicNav.some((d) => d.key === dynamicPageKey)) {
+      goto('overview')
+      return
+    }
+    if (session && !dynamicPageKey && !allowedPages.some((p) => p.id === page)) goto('overview')
+  }, [capabilities, session, allowedPages, visibleDynamicNav, dynamicPageKey, page, goto])
+
+  // Close a dynamic module dialog pane immediately if its module is unloaded.
+  useEffect(() => {
+    if (!capabilities || !overlay || !overlay.startsWith('mod:')) return
+    if (!panes.some((p) => p.id === overlay)) setOverlay(null)
+  }, [capabilities, overlay, panes])
 
   const commands = useMemo<Command[]>(
     () => [
@@ -373,6 +444,13 @@ function AppShell() {
         hint: t('Navigate'),
         icon: p.icon,
         run: () => goto(p.id),
+      })),
+      ...visibleDynamicNav.map((dp) => ({
+        id: `nav-${dp.key}`,
+        label: t('Go to {page}', { page: translateModuleText(dp.page.label, lang, dp.i18n, t) }),
+        hint: t('Modules'),
+        icon: moduleIcon(dp.page.icon),
+        run: () => selectDynamicPage(dp.key),
       })),
       {
         id: 'toggle-theme',
@@ -388,7 +466,7 @@ function AppShell() {
       // know it is in there.
       ...panes.map((p) => ({
         id: `pane-${p.id}`,
-        label: t('Go to {page}', { page: t(p.label) }),
+        label: t('Go to {page}', { page: translateModuleText(p.label, lang, p.i18n, t) }),
         icon: p.icon,
         group: t('Settings & Tools'),
         run: () => openPane(p.id),
@@ -403,42 +481,52 @@ function AppShell() {
         }),
       ),
 
-      // Every server setting by name, with what it is set to right now. The
-      // value is the point: half the reason to look a setting up is to check
-      // it, and that should not cost opening a dialog and a group to read one
-      // number.
-      ...(settingsPayload
-        ? SETTING_FIELDS.map(({ field, group }) => ({
-            id: `setting-${field.key}`,
-            label: t(field.label),
-            hint: t(group.title),
-            detail: describeSetting(settingsPayload, field),
-            keywords: `${field.key} ${group.title}`,
-            icon: Settings2Icon,
-            group: t('Server Settings'),
-            run: () => openPane('settings', `setting:${field.key}`),
-          }))
+      // Every active server setting by name, filtered by the live active schema
+      // so disabled modules' settings never appear in search.
+      ...(settingsPayload && activeSettingPaths
+        ? SETTING_FIELDS.filter(({ field }) => activeSettingPaths.has(field.key)).map(
+            ({ field, group }) => ({
+              id: `setting-${field.key}`,
+              label: t(field.label),
+              hint: t(group.title),
+              detail: describeSetting(settingsPayload, field),
+              keywords: `${field.key} ${group.title}`,
+              icon: Settings2Icon,
+              group: t('Server Settings'),
+              run: () => openPane('settings', `setting:${field.key}`),
+            }),
+          )
         : []),
     ],
     [
+      activeSettingPaths,
       allowedPages,
       appearance,
       toggle,
       goto,
+      lang,
       openPane,
       panes,
       role,
+      selectDynamicPage,
       serverAdmin,
       settingsPayload,
       signOut,
       t,
+      visibleDynamicNav,
     ],
   )
 
   const active = PAGES.find((p) => p.id === page) ?? PAGES[0]
   const activeDynamic = dynamicPageKey
-    ? dynamicPages.find((d) => d.key === dynamicPageKey) ?? null
+    ? visibleDynamicNav.find((d) => d.key === dynamicPageKey) ?? null
     : null
+  const isSettingsOverlay =
+    overlay !== null &&
+    (isSettingsPage(overlay as Page) || dynamicSettingsPanes.some((dp) => dp.key === overlay))
+  const isToolsOverlay =
+    overlay !== null &&
+    (isToolsPage(overlay as Page) || dynamicToolsPanes.some((dp) => dp.key === overlay))
   // Render nothing role-restricted until the redirect effect settles.
   const canView = !session || allowedPages.some((p) => p.id === page)
 
@@ -458,7 +546,7 @@ function AppShell() {
         onChanged={refreshSession}
       />
       <PasskeysDialog open={passkeysOpen} onOpenChange={setPasskeysOpen} />
-      {overlay && isSettingsPage(overlay) && (
+      {overlay && isSettingsOverlay && (
         <SettingsDialog
           page={overlay}
           role={role}
@@ -468,7 +556,7 @@ function AppShell() {
           onClose={() => setOverlay(null)}
         />
       )}
-      {overlay && isToolsPage(overlay) && (
+      {overlay && isToolsOverlay && (
         <ToolsDialog
           page={overlay}
           role={role}
@@ -488,6 +576,7 @@ function AppShell() {
         settingsPanes={settingsPanes}
         toolsPanes={toolsPanes}
         onNavigate={goto}
+        onOpenPane={openPane}
         onSelectDynamicPage={selectDynamicPage}
         sessionSeconds={session?.expires_in_seconds ?? null}
         version={health?.version ?? null}
@@ -503,10 +592,19 @@ function AppShell() {
           <Separator orientation="vertical" className="mr-1 !h-4" />
           <div className="flex min-w-0 flex-col">
             <span className="font-heading truncate text-sm font-semibold leading-tight">
-              {activeDynamic ? activeDynamic.page.label : t(active.label)}
+              {activeDynamic
+                ? translateModuleText(activeDynamic.page.label, lang, activeDynamic.i18n, t)
+                : t(active.label)}
             </span>
             <span className="hidden truncate text-xs text-muted-foreground sm:block">
-              {activeDynamic ? activeDynamic.moduleName : t(active.hint)}
+              {activeDynamic
+                ? translateModuleText(
+                    activeDynamic.description || activeDynamic.moduleName,
+                    lang,
+                    activeDynamic.i18n,
+                    t,
+                  )
+                : t(active.hint)}
             </span>
           </div>
           {active.docs && (
@@ -576,7 +674,11 @@ function AppShell() {
             </div>
           )}
           {activeDynamic ? (
-            <DynamicModulePageView moduleId={activeDynamic.moduleId} page={activeDynamic.page} />
+            <DynamicModulePageView
+              moduleId={activeDynamic.moduleId}
+              page={activeDynamic.page}
+              i18n={activeDynamic.i18n}
+            />
           ) : canView && (
             <>
               {page === 'overview' && (
@@ -591,12 +693,28 @@ function AppShell() {
               )}
               {page === 'clients' && (
                 <>
-                  <ClientsSection clients={stats?.active_clients ?? []} onChanged={refreshStats} onTunnels={(client) => { goto('tunnels'); setTunnelFocus({ client }) }} />
-                  <UptimeSection />
+                  <ClientsSection
+                    clients={stats?.active_clients ?? []}
+                    onChanged={refreshStats}
+                    onTunnels={
+                      isActive('tunnels')
+                        ? (client) => {
+                            goto('tunnels')
+                            setTunnelFocus({ client })
+                          }
+                        : undefined
+                    }
+                  />
+                  {isActive('uptime') && <UptimeSection />}
                 </>
               )}
               {page === 'tunnels' && <TunnelsSection focus={tunnelFocus} clearFocus={() => setTunnelFocus(null)} />}
-              {page === 'traffic' && <TrafficSection logs={logs} onInspect={setInspect} />}
+              {page === 'traffic' && (
+                <TrafficSection
+                  logs={logs}
+                  onInspect={isActive('inspector') ? setInspect : undefined}
+                />
+              )}
               {page === 'breakdown' && (
                 // Two questions, two tabs: how much traffic, and how each
                 // route is doing. Seven sections in one scroll answered both
@@ -620,12 +738,18 @@ function AppShell() {
               {page === 'server' && (
                 <div className="flex flex-col gap-6">
                   <SelfHealthSection />
-                  <CacheStatsSection />
+                  {isActive('cache') && <CacheStatsSection />}
                 </div>
               )}
               {page === 'topology' && (
                 <div className="flex flex-col gap-6">
-                  <TopologySection onExpose={(expose) => { goto('tunnels'); setTunnelFocus({ expose }) }} />
+                  <TopologySection
+                    onExpose={(expose) => {
+                      if (!isActive('tunnels')) return
+                      goto('tunnels')
+                      setTunnelFocus({ expose })
+                    }}
+                  />
                   <ExplainSection />
                 </div>
               )}
@@ -645,7 +769,7 @@ function AppShell() {
       </SidebarInset>
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
-      <InspectorDialog id={inspectId} onClose={() => setInspect(null)} />
+      {isActive('inspector') && <InspectorDialog id={inspectId} onClose={() => setInspect(null)} />}
     </SidebarProvider>
     </SessionProvider>
   )

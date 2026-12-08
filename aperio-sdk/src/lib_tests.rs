@@ -158,3 +158,23 @@ fn exported_descriptor_handles_requests_and_catches_panics() {
 
   (desc.destroy)(inst);
 }
+
+#[test]
+fn manifest_i18n_round_trips_and_omits_when_empty() {
+  let empty = Manifest {
+    id: "m".to_string(),
+    version: "1.0.0".to_string(),
+    ..Default::default()
+  };
+  let empty_json = serde_json::to_value(&empty).unwrap();
+  assert!(empty_json.get("i18n").is_none());
+
+  let mut with_i18n = empty;
+  with_i18n.i18n.insert(
+    "tr".to_string(),
+    std::collections::BTreeMap::from([("Hello".to_string(), "Merhaba".to_string())]),
+  );
+  let raw = serde_json::to_string(&with_i18n).unwrap();
+  let parsed: Manifest = serde_json::from_str(&raw).unwrap();
+  assert_eq!(parsed.i18n["tr"]["Hello"], "Merhaba");
+}

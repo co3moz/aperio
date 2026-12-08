@@ -38,6 +38,7 @@ impl AperioPlugin for GuardCanaryModule {
         min_role: "admin".to_string(),
         description: "Return total canary token trips recorded since startup".to_string(),
       }],
+      i18n: Default::default(),
     }
   }
 

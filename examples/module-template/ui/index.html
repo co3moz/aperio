@@ -10,16 +10,34 @@
   </style>
 </head>
 <body>
-  <h2>Hello Header Module (Sandboxed Iframe)</h2>
+  <h2 id="heading">Hello Module</h2>
   <p>This UI talks strictly to <code>/aperio/api/modules/hello-header/*</code> through the dashboard postMessage bridge.</p>
   <button id="refresh">Refresh Stats</button>
   <pre id="out">Loading...</pre>
   <script>
     let seq = 1;
     const pending = new Map();
+    let messages = {};
+
+    function t(key) {
+      return messages[key] || key;
+    }
+
+    function applyLocale(lang, nextMessages) {
+      document.documentElement.lang = lang || 'en';
+      messages = nextMessages || {};
+      document.getElementById('heading').textContent = t('Hello Module');
+      document.getElementById('refresh').textContent = t('Refresh Stats');
+    }
+
     window.addEventListener('message', (event) => {
       const msg = event.data;
-      if (!msg || msg.type !== 'aperio:api:result') return;
+      if (!msg) return;
+      if (msg.type === 'aperio:locale') {
+        applyLocale(msg.lang, msg.messages);
+        return;
+      }
+      if (msg.type !== 'aperio:api:result') return;
       const entry = pending.get(msg.id);
       if (!entry) return;
       pending.delete(msg.id);
@@ -46,6 +64,7 @@
     }
 
     document.getElementById('refresh').addEventListener('click', load);
+    window.parent.postMessage({ type: 'aperio:locale:get' }, '*');
     load();
   </script>
 </body>

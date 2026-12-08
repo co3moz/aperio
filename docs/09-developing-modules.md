@@ -63,9 +63,28 @@ Remove an installed library and its `.sha256` sidecar with:
 aperio-server module remove my-module
 ```
 
-## Dashboard UI Sandboxing
+## Dashboard UI, Navigation, and i18n
 
-Third-party module UIs declared as `iframe` render inside `<iframe sandbox="allow-scripts allow-forms">` and communicate with the dashboard shell over a `postMessage` bridge restricted strictly to `/aperio/api/modules/{id}/*`, preventing cross-module API access.
+Every module, including official shipped modules, applies its UI, settings schema, widgets, and translations only while loaded and active. While disabled or on-demand, it appears solely as a catalog reference on **Settings -> Modules**. Enabling or disabling a module loads or unloads the library and pushes a live `capabilities` SSE event so every open dashboard tab updates immediately.
+
+A module declares dashboard navigation and widgets inside `Manifest`:
+
+- **Menu entry (`Manifest.ui`):** Set `placement` to `NavPage` (adds a link under **Modules** in the sidebar with `?tab=mod:<id>` deep-linking), `SettingsPane` (mounts directly inside **Settings**), or `ToolsPane` (mounts directly inside **Tools**), with `min_role`, `icon`, and `kind: Declarative`, `Esm`, or `Iframe`. Active pages also register in the `⌘K` command palette.
+- **Settings schema (`Manifest.settings_schema`):** Exposed under `modules.config.<id>` in `/aperio/api/config/schema/server`, **Server Settings**, and **Config Builder** only while the module is active.
+- **Host slots (`Manifest.ui_slots`):** Attach widgets into existing screens (`overview.widgets`, `token.form`, `client.detail`, etc.).
+- **Translations (`Manifest.i18n`):** Supply an optional per-language dictionary keyed by ISO 639-1 code (`"tr"`, `"de"`, `"fr"`, etc.):
+  ```rust
+  i18n: BTreeMap::from([(
+    "tr".to_string(),
+    BTreeMap::from([
+      ("Hello Module".to_string(), "Merhaba Modülü".to_string()),
+      ("Refresh Stats".to_string(), "İstatistikleri Yenile".to_string()),
+    ]),
+  )]),
+  ```
+  - **Sidebar, Settings/Tools panes, Declarative views, and Slots:** Automatically resolve labels, column headers, row actions, and descriptions against `i18n[lang]`, falling back to `i18n["en"]`, then the dashboard's built-in dictionary (`Delete`, `Refresh`, etc.).
+  - **ESM bundles:** Receive `{ lang, messages, t }` on the `sdk` passed to `mount(root, sdk)` and an optional `onLocaleChange(lang, t, messages)` callback when the user switches languages.
+  - **Sandboxed Iframes:** Render inside `<iframe sandbox="allow-scripts allow-forms">` with `?lang=<lang>` in the URL and receive live `{ type: "aperio:locale", lang, messages }` messages (or request them anytime via `postMessage({ type: "aperio:locale:get" }, "*")`). API calls stay strictly scoped to `/aperio/api/modules/{id}/*`.
 
 ---
 

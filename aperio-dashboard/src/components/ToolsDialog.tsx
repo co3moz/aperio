@@ -1,10 +1,14 @@
+import { useMemo } from 'react'
 import { BracesIcon, FileCog2Icon, ScrollTextIcon } from 'lucide-react'
 import { ApiExplorerSection } from './ApiExplorerSection'
 import { AuditSection } from './AuditSection'
 import { ConfigBuilderSection } from './ConfigBuilderSection'
+import { DynamicModulePageView } from './DynamicModuleView'
 import { PaneDialog, type PaneSpec } from './PaneDialog'
 import { useI18n } from '@/i18n'
 import type { Role } from '@/lib/api'
+import { useCapabilities } from '@/lib/capabilities'
+import { moduleIcon } from '@/lib/moduleIcons'
 import type { PaneFocus } from '@/lib/paneFocus'
 import type { Page } from './AppSidebar'
 
@@ -40,18 +44,32 @@ export function ToolsDialog({
   onNavigate,
   onClose,
 }: {
-  page: ToolsPage
+  page: string
   role: Role
   serverAdmin: boolean
   focus?: PaneFocus | null
-  onNavigate: (page: ToolsPage) => void
+  onNavigate: (page: string) => void
   onClose: () => void
 }) {
   const { t } = useI18n()
+  const { dynamicToolsPanes } = useCapabilities()
+  const panes = useMemo<PaneSpec<string>[]>(
+    () => [
+      ...TOOLS_PANES,
+      ...dynamicToolsPanes.map((dp) => ({
+        id: dp.key,
+        label: dp.page.label,
+        icon: moduleIcon(dp.page.icon),
+        minRole: dp.minRole,
+        i18n: dp.i18n,
+      })),
+    ],
+    [dynamicToolsPanes],
+  )
   return (
     <PaneDialog
       page={page}
-      panes={TOOLS_PANES}
+      panes={panes}
       role={role}
       serverAdmin={serverAdmin}
       focus={focus}
@@ -64,13 +82,25 @@ export function ToolsDialog({
       onNavigate={onNavigate}
       onClose={onClose}
     >
-      {(current) => (
-        <>
-          {current === 'audit' && <AuditSection />}
-          {current === 'api' && <ApiExplorerSection />}
-          {current === 'config-builder' && <ConfigBuilderSection />}
-        </>
-      )}
+      {(current) => {
+        const dynamicPane = dynamicToolsPanes.find((dp) => dp.key === current)
+        if (dynamicPane) {
+          return (
+            <DynamicModulePageView
+              moduleId={dynamicPane.moduleId}
+              page={dynamicPane.page}
+              i18n={dynamicPane.i18n}
+            />
+          )
+        }
+        return (
+          <>
+            {current === 'audit' && <AuditSection />}
+            {current === 'api' && <ApiExplorerSection />}
+            {current === 'config-builder' && <ConfigBuilderSection />}
+          </>
+        )
+      }}
     </PaneDialog>
   )
 }
