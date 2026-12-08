@@ -79,6 +79,29 @@ impl AperioPlugin for HelloModule {
         min_role: "viewer".to_string(),
         description: "Return active header configuration and request counter".to_string(),
       }],
+      i18n: std::collections::BTreeMap::from([
+        (
+          "en".to_string(),
+          std::collections::BTreeMap::from([
+            ("Hello Module".to_string(), "Hello Module".to_string()),
+            ("Refresh Stats".to_string(), "Refresh Stats".to_string()),
+          ]),
+        ),
+        (
+          "tr".to_string(),
+          std::collections::BTreeMap::from([
+            ("Hello Module".to_string(), "Merhaba Modülü".to_string()),
+            (
+              "Example third-party module adding a configurable request header".to_string(),
+              "Yapılandırılabilir bir istek başlığı ekleyen örnek üçüncü parti modül".to_string(),
+            ),
+            (
+              "Refresh Stats".to_string(),
+              "İstatistikleri Yenile".to_string(),
+            ),
+          ]),
+        ),
+      ]),
     }
   }
 

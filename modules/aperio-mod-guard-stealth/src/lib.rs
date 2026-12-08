@@ -62,6 +62,7 @@ impl AperioPlugin for GuardStealthModule {
         min_role: "admin".to_string(),
         description: "Inspect active guard-stealth configuration".to_string(),
       }],
+      i18n: Default::default(),
     }
   }
 

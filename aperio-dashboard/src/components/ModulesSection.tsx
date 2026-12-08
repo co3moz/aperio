@@ -32,6 +32,7 @@ import {
   type ModuleView,
 } from '@/lib/api'
 import { useCapabilities } from '@/lib/capabilities'
+import { translateModuleText } from '@/lib/moduleI18n'
 import {
   computeAffectedTargets,
   computePackDiff,
@@ -90,7 +91,7 @@ async function inspectLiveImpact(disablingIds: string[]): Promise<{
 }
 
 export function ModulesSection() {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const { refresh: refreshCapabilities } = useCapabilities()
   const [inventory, setInventory] = useState<ModulesInventory | null>(null)
   const [loading, setLoading] = useState(true)
@@ -404,7 +405,9 @@ export function ModulesSection() {
                         v{mod.version}
                       </span>
                     </CardTitle>
-                    <CardDescription className="mt-1 text-xs">{mod.description}</CardDescription>
+                    <CardDescription className="mt-1 text-xs">
+                      {translateModuleText(mod.description, lang, mod.i18n, t)}
+                    </CardDescription>
                   </div>
                   <Badge variant="outline" className={cn('shrink-0 capitalize', STATE_STYLES[mod.state])}>
                     {mod.state}

@@ -37,7 +37,7 @@ export function TailConsole({
 }: {
   logs: RequestLog[]
   loading: boolean
-  onInspect: (id: string) => void
+  onInspect?: (id: string) => void
 }) {
   const { t } = useI18n()
   // Ids cleared from view (kept so "clear" doesn't refill from the shared feed).
@@ -90,9 +90,13 @@ export function TailConsole({
               <button
                 key={log.id}
                 type="button"
-                title={t('Click to inspect & replay')}
-                onClick={() => onInspect(log.id)}
-                className="block w-full cursor-pointer whitespace-pre-wrap break-all text-left hover:bg-zinc-900"
+                title={onInspect ? t('Click to inspect & replay') : undefined}
+                onClick={onInspect ? () => onInspect(log.id) : undefined}
+                disabled={!onInspect}
+                className={cn(
+                  'block w-full whitespace-pre-wrap break-all text-left',
+                  onInspect ? 'cursor-pointer hover:bg-zinc-900' : 'cursor-default',
+                )}
               >
                 <span className="text-zinc-500">{lineTime(log.timestamp)}</span>{' '}
                 <span className={cn('font-semibold', statusClass(log))}>

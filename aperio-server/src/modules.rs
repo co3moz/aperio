@@ -74,6 +74,8 @@ pub(crate) struct ModuleView {
   pub(crate) ui_slots: Vec<serde_json::Value>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub(crate) settings_schema: Option<serde_json::Value>,
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub(crate) i18n: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// Pending client request for a module that is not installed or active.
@@ -248,14 +250,34 @@ impl ModuleHost {
       }
     }
 
-    // Load dynamic `.dll/.so/.dylib` binaries for every Active module that has
-    // a library file in `modules_dir` and is not already loaded.
-    let active_ids: Vec<String> = inner
+    // Unload any dynamic `.dll/.so/.dylib` whose module is no longer Active so
+    // its destructor runs, library handle closes, and no hooks/UI/i18n remain
+    // resident after disable or switch to on-demand.
+    let active_set: BTreeSet<String> = inner
       .states
       .iter()
       .filter(|(_, s)| **s == ModuleLifecycle::Active)
       .map(|(id, _)| id.clone())
       .collect();
+    let unloaded: Vec<Arc<DynamicModule>> = {
+      let mut dropped = Vec::new();
+      let mut i = 0;
+      while i < inner.dynamic.len() {
+        if active_set.contains(&inner.dynamic[i].id) {
+          i += 1;
+        } else {
+          dropped.push(inner.dynamic.remove(i));
+        }
+      }
+      dropped
+    };
+    for m in &unloaded {
+      info!("Unloaded dynamic module `{}` v{}", m.id, m.version);
+    }
+
+    // Load dynamic `.dll/.so/.dylib` binaries for every Active module that has
+    // a library file in `modules_dir` and is not already loaded.
+    let active_ids: Vec<String> = active_set.iter().cloned().collect();
     let dir = inner.modules_dir.clone();
     let allow_unsigned = inner.allow_unsigned;
     let host_api_ptr: *const AperioHostApi = &*self.host_api;
@@ -298,6 +320,11 @@ impl ModuleHost {
         push_settings_to_module(m, cfg);
       }
     }
+    drop(inner);
+    // Drop unloaded module handles outside the lock so their destructors can
+    // never deadlock on `ModuleHost`.
+    drop(unloaded);
+    self.host_ctx.notify_capabilities_changed();
   }
 
   /// Directly loads a dynamic `.dll/.so/.dylib` module from `path` (used by
@@ -321,6 +348,8 @@ impl ModuleHost {
     inner.dynamic.sort_by_key(|m| m.priority);
     inner.states.insert(id.clone(), ModuleLifecycle::Active);
     inner.faults.remove(&id);
+    drop(inner);
+    self.host_ctx.notify_capabilities_changed();
     Ok(id)
   }
 
@@ -394,7 +423,9 @@ impl ModuleHost {
 
     inner.states.insert(id.to_string(), ModuleLifecycle::Active);
     inner.faults.remove(id);
+    drop(inner);
     info!("Activated on-demand module `{id}`");
+    self.host_ctx.notify_capabilities_changed();
     Ok(true)
   }
 
@@ -510,11 +541,13 @@ impl ModuleHost {
 
     for (id, state) in &inner.states {
       match state {
-        ModuleLifecycle::Active => active.push(id.clone()),
+        ModuleLifecycle::Active => {
+          active.push(id.clone());
+          modules.push(build_module_view(id, *state, &inner));
+        }
         ModuleLifecycle::OnDemand | ModuleLifecycle::Dormant => on_demand.push(id.clone()),
         ModuleLifecycle::Disabled | ModuleLifecycle::Faulted => disabled.push(id.clone()),
       }
-      modules.push(build_module_view(id, *state, &inner));
     }
 
     CapabilitiesPayload {
@@ -853,14 +886,32 @@ impl ModuleHost {
     None
   }
 
-  /// Returns dynamic module settings schemas keyed by module id so
-  /// `/aperio/api/config/schema/server` can expose them to the dashboard.
+  /// Returns dynamic module settings schemas keyed by module id for currently
+  /// active modules so `/aperio/api/config/schema/server` exposes them only
+  /// while the module is loaded.
   pub(crate) fn dynamic_settings_schemas(&self) -> BTreeMap<String, serde_json::Value> {
     let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
     let mut out = BTreeMap::new();
     for m in &inner.dynamic {
+      if inner.states.get(&m.id) != Some(&ModuleLifecycle::Active) {
+        continue;
+      }
       if let Some(schema) = &m.manifest.settings_schema {
         out.insert(m.id.clone(), schema.clone());
+      }
+    }
+    out
+  }
+
+  /// Returns `ServerSettings` section paths owned by official modules that are
+  /// not currently active, so `/aperio/api/config/schema/server` omits them
+  /// until those modules are loaded.
+  pub(crate) fn inactive_settings_sections(&self) -> Vec<&'static str> {
+    let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+    let mut out = Vec::new();
+    for entry in OFFICIAL_MODULES {
+      if inner.states.get(entry.id) != Some(&ModuleLifecycle::Active) {
+        out.extend_from_slice(entry.settings_sections);
       }
     }
     out
@@ -888,7 +939,10 @@ fn push_settings_to_module(module: &DynamicModule, cfg: &serde_json::Value) {
 }
 
 fn build_module_view(id: &str, state: ModuleLifecycle, inner: &HostInner) -> ModuleView {
-  let dyn_mod = inner.dynamic.iter().find(|m| m.id == id);
+  let is_active = state == ModuleLifecycle::Active;
+  let dyn_mod = is_active
+    .then(|| inner.dynamic.iter().find(|m| m.id == id))
+    .flatten();
   let cat = find_module(id);
   let manifest: Option<&Manifest> = dyn_mod.map(|m| &m.manifest);
 
@@ -943,6 +997,7 @@ fn build_module_view(id: &str, state: ModuleLifecycle, inner: &HostInner) -> Mod
       })
       .unwrap_or_default(),
     settings_schema: manifest.and_then(|m| m.settings_schema.clone()),
+    i18n: manifest.map(|m| m.i18n.clone()).unwrap_or_default(),
   }
 }
 

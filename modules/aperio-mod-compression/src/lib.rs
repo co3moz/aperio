@@ -61,6 +61,7 @@ impl AperioPlugin for CompressionModule {
       ui: None,
       ui_slots: Vec::new(),
       routes: Vec::new(),
+      i18n: Default::default(),
     }
   }
 

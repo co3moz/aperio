@@ -27,6 +27,7 @@ import type { Role } from '@/lib/api'
 import { UnsavedContext } from '@/lib/unsaved'
 import { PaneFocusContext, type PaneFocus } from '@/lib/paneFocus'
 import { useCapabilities } from '@/lib/capabilities'
+import { translateModuleText, type ModuleI18nMap } from '@/lib/moduleI18n'
 import { ROLE_ORDER } from './AppSidebar'
 import { cn } from '@/lib/utils'
 
@@ -40,6 +41,8 @@ export interface PaneSpec<Id extends string> {
   masterOnly?: boolean
   /** Optional server module ID that must be active for this pane to appear. */
   module?: string
+  /** Optional per-module translation map for dynamically contributed panes. */
+  i18n?: ModuleI18nMap
 }
 
 /**
@@ -84,13 +87,13 @@ export function PaneDialog<Id extends string>({
   onClose: () => void
   children: (page: Id) => ReactNode
 }) {
-  const { t } = useI18n()
-  const { isActive } = useCapabilities()
+  const { lang, t } = useI18n()
+  const { isActive, hasDynamicUi } = useCapabilities()
   const visible = panes.filter(
     (p) =>
       ROLE_ORDER[role] >= ROLE_ORDER[p.minRole] &&
       (!p.masterOnly || serverAdmin) &&
-      (!p.module || isActive(p.module)),
+      (!p.module || (isActive(p.module) && !hasDynamicUi(p.module))),
   )
   // The pane actually shown. A link (or a stale one) can name a pane this
   // role may not open, and falling back to the first *visible* one is the
@@ -171,7 +174,7 @@ export function PaneDialog<Id extends string>({
                           onClick={() => leave(pane.id)}
                         >
                           <pane.icon />
-                          <span>{t(pane.label)}</span>
+                          <span>{translateModuleText(pane.label, lang, pane.i18n, t)}</span>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     ))}
@@ -187,7 +190,7 @@ export function PaneDialog<Id extends string>({
               the two on top of each other. */}
           <main className="flex h-[70dvh] min-w-0 flex-1 flex-col overflow-y-auto p-6 pr-14">
             <h2 className="mb-4 font-heading text-base font-medium md:hidden">
-              {current && t(current.label)}
+              {current && translateModuleText(current.label, lang, current.i18n, t)}
             </h2>
             <PaneFocusContext.Provider value={focus ?? null}>
               <UnsavedContext.Provider value={setDirty}>

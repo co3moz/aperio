@@ -1,13 +1,19 @@
 import { RefreshCwIcon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useI18n } from '@/i18n'
+import { useI18n, type Lang, type TFn } from '@/i18n'
 import { api, type ModuleRowAction, type ModuleUiSlotSpec, type ModuleUiSpec } from '@/lib/api'
 import { useCapabilities } from '@/lib/capabilities'
+import {
+  createModuleTranslator,
+  localeMessagesFor,
+  translateModuleText,
+  type ModuleI18nMap,
+} from '@/lib/moduleI18n'
 
 type RowRecord = Record<string, unknown>
 
@@ -28,11 +34,18 @@ function formatCell(value: unknown, kind?: string): string {
 function DeclarativeTableView({
   moduleId,
   page,
+  i18n,
 }: {
   moduleId: string
   page: ModuleUiSpec
+  i18n?: ModuleI18nMap
 }) {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
+  const mt = useCallback(
+    (key: string, vars?: Record<string, string | number>) =>
+      translateModuleText(key, lang, i18n, t, vars),
+    [lang, i18n, t],
+  )
   const [rows, setRows] = useState<RowRecord[]>([])
   const [selected, setSelected] = useState<RowRecord | null>(null)
   const [loading, setLoading] = useState(true)
@@ -66,7 +79,7 @@ function DeclarativeTableView({
     const path = action.endpoint.replace('{id}', encodeURIComponent(rowId))
     try {
       await api.moduleRequest(moduleId, path, { method: action.method || 'POST' })
-      toast.success(action.label)
+      toast.success(mt(action.label))
       void load()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e))
@@ -81,7 +94,7 @@ function DeclarativeTableView({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-2">
           <div>
-            <CardTitle>{page.label}</CardTitle>
+            <CardTitle>{mt(page.label)}</CardTitle>
             <CardDescription>{moduleId}</CardDescription>
           </div>
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
@@ -100,7 +113,7 @@ function DeclarativeTableView({
               <TableHeader>
                 <TableRow>
                   {columns.map((col) => (
-                    <TableHead key={col}>{col}</TableHead>
+                    <TableHead key={col}>{mt(col)}</TableHead>
                   ))}
                   {actions.length > 0 && <TableHead className="text-right">{t('Actions')}</TableHead>}
                 </TableRow>
@@ -143,7 +156,7 @@ function DeclarativeTableView({
                                 size="xs"
                                 onClick={() => void runAction(act, row)}
                               >
-                                {act.label}
+                                {mt(act.label)}
                               </Button>
                             ))}
                           </div>
@@ -177,6 +190,21 @@ function DeclarativeTableView({
   )
 }
 
+interface EsmModuleExports {
+  mount?: (root: HTMLElement, sdk: EsmModuleSdk) => (() => void) | void
+  unmount?: () => void
+  onLocaleChange?: (lang: Lang, t: TFn, messages: Record<string, string>) => void
+}
+
+interface EsmModuleSdk {
+  moduleId: string
+  lang: Lang
+  messages: Record<string, string>
+  t: TFn
+  context: Record<string, unknown>
+  request: <T = unknown>(path: string, init?: RequestInit) => Promise<T>
+}
+
 /**
  * Layer 2 (Official ESM): dynamically imports a module's embedded JS bundle
  * from `/aperio/api/modules/{id}/ui/{entry}` and invokes `mount(el, sdk)`.
@@ -185,13 +213,22 @@ function EsmModuleView({
   moduleId,
   entry,
   context,
+  i18n,
 }: {
   moduleId: string
   entry: string
   context?: Record<string, unknown>
+  i18n?: ModuleI18nMap
 }) {
+  const { lang, t } = useI18n()
   const hostRef = useRef<HTMLDivElement | null>(null)
+  const modRef = useRef<EsmModuleExports | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const messages = useMemo(() => localeMessagesFor(lang, i18n), [lang, i18n])
+  const mt = useMemo(() => createModuleTranslator(lang, i18n, t), [lang, i18n, t])
+  const latestLocaleRef = useRef({ lang, messages, mt })
+  latestLocaleRef.current = { lang, messages, mt }
 
   useEffect(() => {
     const el = hostRef.current
@@ -203,13 +240,18 @@ function EsmModuleView({
     const url = `/aperio/api/modules/${encodeURIComponent(moduleId)}/ui/${cleanEntry}`
 
     import(/* @vite-ignore */ url)
-      .then((mod: { mount?: (root: HTMLElement, sdk: unknown) => (() => void) | void; unmount?: () => void }) => {
+      .then((mod: EsmModuleExports) => {
         if (cancelled || !hostRef.current) return
+        modRef.current = mod
         if (typeof mod.mount === 'function') {
-          const sdk = {
+          const cur = latestLocaleRef.current
+          const sdk: EsmModuleSdk = {
             moduleId,
+            lang: cur.lang,
+            messages: cur.messages,
+            t: cur.mt,
             context: context ?? {},
-            request: (path: string, init?: RequestInit) => api.moduleRequest(moduleId, path, init),
+            request: (path, init) => api.moduleRequest(moduleId, path, init),
           }
           const maybeDispose = mod.mount(hostRef.current, sdk)
           cleanup = typeof maybeDispose === 'function' ? maybeDispose : mod.unmount
@@ -221,6 +263,7 @@ function EsmModuleView({
 
     return () => {
       cancelled = true
+      modRef.current = null
       try {
         cleanup?.()
       } catch {
@@ -229,6 +272,14 @@ function EsmModuleView({
       if (el) el.innerHTML = ''
     }
   }, [moduleId, entry, context])
+
+  useEffect(() => {
+    try {
+      modRef.current?.onLocaleChange?.(lang, mt, messages)
+    } catch {
+      // Ignore locale callback errors in third-party modules.
+    }
+  }, [lang, mt, messages])
 
   if (error) {
     return (
@@ -244,20 +295,40 @@ function EsmModuleView({
 /**
  * Layer 3 (Sandboxed 3rd-party iframe): isolates untrusted UI bundles inside
  * `<iframe sandbox="allow-scripts allow-forms">` with a `postMessage` bridge
- * strictly scoped to `/aperio/api/modules/{id}/...`.
+ * strictly scoped to `/aperio/api/modules/{id}/...` plus live locale updates.
  */
 function IframeModuleView({
   moduleId,
   entry,
   title,
+  i18n,
 }: {
   moduleId: string
   entry: string
   title: string
+  i18n?: ModuleI18nMap
 }) {
+  const { lang } = useI18n()
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const messages = useMemo(() => localeMessagesFor(lang, i18n), [lang, i18n])
+  const latestLocaleRef = useRef({ lang, messages })
+  latestLocaleRef.current = { lang, messages }
+
   const cleanEntry = entry.replace(/^\/+/, '')
-  const src = `/aperio/api/modules/${encodeURIComponent(moduleId)}/ui/${cleanEntry}`
+  const sep = cleanEntry.includes('?') ? '&' : '?'
+  const src = `/aperio/api/modules/${encodeURIComponent(moduleId)}/ui/${cleanEntry}${sep}lang=${encodeURIComponent(lang)}`
+
+  const sendLocale = useCallback(() => {
+    const cur = latestLocaleRef.current
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'aperio:locale', lang: cur.lang, messages: cur.messages },
+      '*',
+    )
+  }, [])
+
+  useEffect(() => {
+    sendLocale()
+  }, [lang, messages, sendLocale])
 
   useEffect(() => {
     const onMessage = async (event: MessageEvent) => {
@@ -269,7 +340,12 @@ function IframeModuleView({
         method?: string
         body?: unknown
       }
-      if (!msg || msg.type !== 'aperio:api' || !msg.id || typeof msg.path !== 'string') return
+      if (!msg) return
+      if (msg.type === 'aperio:locale:get') {
+        sendLocale()
+        return
+      }
+      if (msg.type !== 'aperio:api' || !msg.id || typeof msg.path !== 'string') return
       try {
         const init: RequestInit = { method: msg.method || 'GET' }
         if (msg.body !== undefined) {
@@ -295,13 +371,14 @@ function IframeModuleView({
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [moduleId])
+  }, [moduleId, sendLocale])
 
   return (
     <iframe
       ref={iframeRef}
       title={title}
       src={src}
+      onLoad={sendLocale}
       sandbox="allow-scripts allow-forms"
       className="min-h-[480px] w-full rounded-xl border bg-background"
     />
@@ -311,28 +388,36 @@ function IframeModuleView({
 export function DynamicModulePageView({
   moduleId,
   page,
+  i18n,
 }: {
   moduleId: string
   page: ModuleUiSpec
+  i18n?: ModuleI18nMap
 }) {
+  const { lang, t } = useI18n()
+  const title = translateModuleText(page.label, lang, i18n, t)
   if (page.kind === 'esm' && page.entry) {
-    return <EsmModuleView moduleId={moduleId} entry={page.entry} />
+    return <EsmModuleView moduleId={moduleId} entry={page.entry} i18n={i18n} />
   }
   if (page.kind === 'iframe' && page.entry) {
-    return <IframeModuleView moduleId={moduleId} entry={page.entry} title={page.label} />
+    return <IframeModuleView moduleId={moduleId} entry={page.entry} title={title} i18n={i18n} />
   }
-  return <DeclarativeTableView moduleId={moduleId} page={page} />
+  return <DeclarativeTableView moduleId={moduleId} page={page} i18n={i18n} />
 }
 
 function SlotCard({
   moduleId,
   slot,
   context,
+  i18n,
 }: {
   moduleId: string
   slot: ModuleUiSlotSpec
   context?: Record<string, unknown>
+  i18n?: ModuleI18nMap
 }) {
+  const { lang, t } = useI18n()
+  const title = translateModuleText(slot.title ?? moduleId, lang, i18n, t)
   const [data, setData] = useState<unknown>(null)
   useEffect(() => {
     if ((slot.kind && slot.kind !== 'declarative') || !slot.endpoint) return
@@ -349,15 +434,15 @@ function SlotCard({
   }, [moduleId, slot.kind, slot.endpoint])
 
   if (slot.kind === 'esm' && slot.entry) {
-    return <EsmModuleView moduleId={moduleId} entry={slot.entry} context={context} />
+    return <EsmModuleView moduleId={moduleId} entry={slot.entry} context={context} i18n={i18n} />
   }
   if (slot.kind === 'iframe' && slot.entry) {
-    return <IframeModuleView moduleId={moduleId} entry={slot.entry} title={slot.title ?? moduleId} />
+    return <IframeModuleView moduleId={moduleId} entry={slot.entry} title={title} i18n={i18n} />
   }
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-sm">{slot.title ?? moduleId}</CardTitle>
+        <CardTitle className="text-sm">{title}</CardTitle>
       </CardHeader>
       <CardContent>
         <pre className="overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
@@ -390,6 +475,7 @@ export function ModuleSlotHost({
           moduleId={entry.moduleId}
           slot={entry.slot}
           context={context}
+          i18n={entry.i18n}
         />
       ))}
     </div>

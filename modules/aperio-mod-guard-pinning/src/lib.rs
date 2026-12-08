@@ -65,6 +65,7 @@ impl AperioPlugin for GuardPinningModule {
             .to_string(),
         },
       ],
+      i18n: Default::default(),
     }
   }
 

@@ -1,6 +1,5 @@
 import {
   ActivityIcon,
-  BlocksIcon,
   CableIcon,
   ChartPieIcon,
   ConstructionIcon,
@@ -51,6 +50,8 @@ import { useI18n } from '@/i18n'
 import type { Role } from '@/lib/api'
 import { useCapabilities } from '@/lib/capabilities'
 import { formatUptime } from '@/lib/format'
+import { translateModuleText } from '@/lib/moduleI18n'
+import { moduleIcon } from '@/lib/moduleIcons'
 
 export type Page =
   | 'overview'
@@ -153,6 +154,7 @@ export function AppSidebar({
   settingsPanes,
   toolsPanes,
   onNavigate,
+  onOpenPane,
   onSelectDynamicPage,
   username,
   sessionSeconds,
@@ -168,12 +170,13 @@ export function AppSidebar({
   page: Page
   activeDynamicPage?: string | null
   /** The dialog pane open over the page, if one is. */
-  overlay: Page | null
+  overlay: string | null
   /** The panes this session may open, listed under Settings and Tools so
    *  every one has a door of its own (planned_features #162). */
-  settingsPanes: PaneSpec<Page>[]
-  toolsPanes: PaneSpec<Page>[]
+  settingsPanes: PaneSpec<string>[]
+  toolsPanes: PaneSpec<string>[]
   onNavigate: (page: Page) => void
+  onOpenPane: (pane: string) => void
   onSelectDynamicPage?: (key: string) => void
   /** Signed-in identity, shown in the footer entry. */
   username: string
@@ -188,9 +191,10 @@ export function AppSidebar({
   onOpenTotp: () => void
   onOpenPasskeys: () => void
 }) {
-  const { t } = useI18n()
-  const { isActive, dynamicPages } = useCapabilities()
+  const { lang, t } = useI18n()
+  const { isActive, dynamicNavPages } = useCapabilities()
   const order = ROLE_ORDER[role]
+  const visibleDynamicNav = dynamicNavPages.filter((dp) => order >= ROLE_ORDER[dp.minRole])
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -247,18 +251,21 @@ export function AppSidebar({
                         </SidebarMenuButton>
                         {children.length > 0 && (
                           <SidebarMenuSub>
-                            {children.map((c) => (
-                              <SidebarMenuSubItem key={c.id}>
-                                <SidebarMenuSubButton
-                                  render={<button type="button" className="w-full" />}
-                                  isActive={overlay === c.id}
-                                  onClick={() => onNavigate(c.id)}
-                                >
-                                  <c.icon />
-                                  <span>{t(c.label)}</span>
-                                </SidebarMenuSubButton>
-                              </SidebarMenuSubItem>
-                            ))}
+                            {children.map((c) => {
+                              const childLabel = translateModuleText(c.label, lang, c.i18n, t)
+                              return (
+                                <SidebarMenuSubItem key={c.id}>
+                                  <SidebarMenuSubButton
+                                    render={<button type="button" className="w-full" />}
+                                    isActive={overlay === c.id}
+                                    onClick={() => onOpenPane(c.id)}
+                                  >
+                                    <c.icon />
+                                    <span>{childLabel}</span>
+                                  </SidebarMenuSubButton>
+                                </SidebarMenuSubItem>
+                              )
+                            })}
                           </SidebarMenuSub>
                         )}
                       </SidebarMenuItem>
@@ -269,23 +276,27 @@ export function AppSidebar({
             </SidebarGroup>
           )
         })}
-        {dynamicPages.length > 0 && onSelectDynamicPage && (
+        {visibleDynamicNav.length > 0 && onSelectDynamicPage && (
           <SidebarGroup>
             <SidebarGroupLabel>{t('Modules')}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                {dynamicPages.map((dp) => (
-                  <SidebarMenuItem key={dp.key}>
-                    <SidebarMenuButton
-                      tooltip={dp.page.label}
-                      isActive={!overlay && activeDynamicPage === dp.key}
-                      onClick={() => onSelectDynamicPage(dp.key)}
-                    >
-                      <BlocksIcon />
-                      <span>{dp.page.label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
+                {visibleDynamicNav.map((dp) => {
+                  const label = translateModuleText(dp.page.label, lang, dp.i18n, t)
+                  const Icon = moduleIcon(dp.page.icon)
+                  return (
+                    <SidebarMenuItem key={dp.key}>
+                      <SidebarMenuButton
+                        tooltip={label}
+                        isActive={!overlay && activeDynamicPage === dp.key}
+                        onClick={() => onSelectDynamicPage(dp.key)}
+                      >
+                        <Icon />
+                        <span>{label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  )
+                })}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

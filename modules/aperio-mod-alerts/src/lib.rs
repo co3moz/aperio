@@ -140,6 +140,13 @@ impl AperioPlugin for AlertsModule {
         min_role: "viewer".to_string(),
         description: "List configured alert rules and their current firing status".to_string(),
       }],
+      i18n: std::collections::BTreeMap::from([(
+        "tr".to_string(),
+        std::collections::BTreeMap::from([(
+          "Active Alerts".to_string(),
+          "Aktif Alarmlar".to_string(),
+        )]),
+      )]),
     }
   }
 

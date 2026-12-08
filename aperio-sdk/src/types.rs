@@ -29,6 +29,10 @@ pub struct Manifest {
   pub ui_slots: Vec<UiSlotSpec>,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub routes: Vec<RouteSpec>,
+  /// Optional per-language UI translations keyed by ISO 639-1 language code
+  /// (for example `"tr"`, `"de"`), mapping source labels/keys to localized strings.
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub i18n: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// Where a module's primary UI page appears in the dashboard.
