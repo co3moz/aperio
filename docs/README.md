@@ -6,6 +6,7 @@ Start with [Getting Started](getting-started.md). Every setting and endpoint is 
 | --- | --- |
 | [Getting Started](getting-started.md) | A server and a client, and checking they work |
 | [Configuration](configuration.md) | The client's file, layers and services; the server's boot environment, settings and sites |
+| [Modules](modules.md) | Dynamic module system, catalog, meta-packs, on-demand activation, and third-party SDK |
 | [Reference](reference.md) | Every client and server setting (generated from the schemas) and every HTTP endpoint |
 | [Access](access.md) | Who may visit a site: the `access` grammar, its methods, share links |
 | [Tokens and Organizations](tokens-and-organizations.md) | Tunnel tokens, dashboard sign-in, admin keys, tenancy |
