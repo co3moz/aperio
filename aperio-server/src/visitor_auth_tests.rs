@@ -179,8 +179,15 @@ fn a_gate_in_the_settings_is_the_gate_in_force() {
     crate::server::state_build::config::build_config(&settings, "tok", &dir)
   };
 
-  let none = build("{}").unwrap();
-  assert!(!none.visitor_auth.gates(), "no gate written, no gate");
+  let default_gate = build("{}").unwrap();
+  assert_eq!(
+    default_gate.visitor_auth.method_names(),
+    vec!["aperio"],
+    "default access gates via aperio session"
+  );
+
+  let open = build("access: public\n").unwrap();
+  assert!(!open.visitor_auth.gates(), "access: public leaves no gate");
 
   let gated = build("access:\n  method: basic\n  users: 'dan:hunter2'\n").unwrap();
   assert!(gated.visitor_auth.gates());

@@ -871,11 +871,11 @@ impl ConnCtx {
         .cloned(),
       public: handle.service_at(service_index).public,
       canary_token: false,
-      module_config: declaration
-        .modules
-        .as_ref()
-        .and_then(|m| serde_json::to_value(m).ok())
-        .unwrap_or(serde_json::Value::Null),
+      module_config: if declaration.modules.is_empty() {
+        serde_json::Value::Null
+      } else {
+        serde_json::to_value(&declaration.modules).unwrap_or(serde_json::Value::Null)
+      },
     };
     for (mod_id, decision) in state.modules.run_client_declare(&mod_decl) {
       match decision {

@@ -360,7 +360,7 @@ async fn a_gate_set_and_then_cleared_gates_and_then_does_not() {
     .await
     .unwrap();
   assert!(state.config().visitor_auth.gates());
-  apply_settings(&state, ServerSettings::default())
+  apply_settings(&state, doc("access: public\n"))
     .await
     .unwrap();
   assert!(!state.config().visitor_auth.gates());

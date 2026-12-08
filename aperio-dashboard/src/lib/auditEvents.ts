@@ -104,6 +104,7 @@ export const AUDIT_EVENT_GROUPS: AuditEventGroup[] = [
     events: [
       'settings_updated',
       'settings_security_changed',
+      'module_mode_changed',
       'maintenance_on',
       'maintenance_off',
       'cache_purged',

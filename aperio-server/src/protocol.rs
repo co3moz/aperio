@@ -466,8 +466,8 @@ pub struct ServiceDecl {
   pub metrics_labels: std::collections::BTreeMap<String, String>,
   /// Opaque per-module configuration forwarded verbatim to loaded server modules
   /// (including third-party `.dll`/`.so` modules), keyed by module id.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub modules: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+  #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+  pub modules: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
