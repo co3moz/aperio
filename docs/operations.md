@@ -1,128 +1,158 @@
 # Operations
 
-Running a server day to day: the modular dashboard, the admin API and its command line, maintenance, and the data the server keeps.
+Run Aperio day to day using the adaptive embedded dashboard, the `aperio-client api` CLI, maintenance switches, and data lifecycle controls.
 
-## The dashboard
+## At a Glance
 
-The dashboard is at `/aperio` on every hostname the server answers, compiled into the server binary. Sign in as `aperio` with the master token, or as a [named user](tokens-and-organizations.md#signing-in-to-the-dashboard). Each page header links to its documentation, and `Ctrl`/`⌘`+`K` searches pages and settings, with each setting's current value.
+| Aspect | Value |
+| --- | --- |
+| **Layer** | Base (dashboard shell, explain, export/import, Admin API) + Default-enabled (`inspector`, `stats`, `topology`, `tunnels`) + Optional (`maintenance`, `inbox`, `analytics`, `ops-data`) |
+| **Meta-pack** | `@starter`, `@saas` (`ops-data`), `@observability` (`analytics`) |
+| **Configured via** | Dashboard at `/aperio`, `aperio-client api`, `GET`/`POST /aperio/api/export\|import` |
+| **Primary commands** | `aperio-client login`, `aperio-client api <group> <action>`, `aperio-server backup decrypt` |
 
-At startup the dashboard fetches `GET /aperio/api/capabilities` and adapts its sidebar, settings panes, and slots to the active modules: default-enabled modules (`tunnels`, `inspector`, `stats`, `topology`) and optional modules (`share-links`, `maintenance`, `scaling`, plus any dynamic module declaring UI metadata) appear when active and stay hidden when disabled.
+## How It Works
 
-### Live overview
+- **Capability-driven UI:** On load, `/aperio` fetches `GET /aperio/api/capabilities` and adapts its sidebar, settings panes, and custom module views to active modules. Disabled modules stay completely hidden.
+- **API-first parity:** Every dashboard action maps directly to `/aperio/api/*` (documented live at `/aperio/api/openapi.json` and callable from `aperio-client api`).
+- **Command palette:** Press `Ctrl`/`⌘`+`K` anywhere in the dashboard to jump to pages or search server settings alongside their live values.
+
+## Quick Setup
+
+1. **Authenticate the CLI once (stores an admin key in `~/.aperio/profiles.yaml`):**
+   ```bash
+   printf '%s' "$APERIO_SERVER_TOKEN" | aperio-client login --server-url https://tunnel.example.com --password -
+   aperio-client api capabilities
+   aperio-client api explain app.example.com --path /api
+   ```
+2. **Switch profiles or revoke on logout:**
+   ```bash
+   aperio-client profile use staging
+   aperio-client logout
+   ```
+
+## The Dashboard
+
+Served at `/aperio` on every hostname the server answers (compiled directly into `aperio-server`). Sign in as `aperio` with `APERIO_SERVER_TOKEN` or as a [named user](tokens-and-organizations.md#signing-in-to-the-dashboard).
+
+### Live Overview
 
 ![Overview: stat tiles and the live request-rate chart](images/dashboard-overview.png)
 
-Connected clients, request rate, latency, and today's traffic, pushed over a server-sent event stream (`/aperio/api/stream`) and falling back to polling. The activity chart covers the last minute from the browser, or 15 minutes, 2 hours, or a day from the server's own history. The **bell** carries the server's events as they happen, the same ones webhooks receive, fenced to the caller's organization.
+Shows connected clients, live request rate, latency, and daily traffic over Server-Sent Events (`/aperio/api/stream`, with polling fallback). History spans 1 minute (browser), 15 minutes, 2 hours, or 24 hours. The **bell** streams organization-scoped server notifications in real time.
 
 ### Clients
 
 ![Clients table: binds, health, version, and the uptime panel](images/dashboard-clients.png)
 
-Every connection with its hostname, health, last heartbeat, version, and tier, and a `BACKEND DOWN` badge while its health probe fails. Clicking a row shows the connection's **effective configuration** as yaml: what the client announced and what the server applied, with every value that differs from what was written (a divided bandwidth, a clamped pool, a cache the server ignores) marked and explained. The **kill switch** takes a client out of routing without disconnecting it. The **Uptime** panel below gives each service's up, degraded, and down time for today, 7, and 30 days, kept for 60 days.
+Displays every connection with hostnames, health (`BACKEND DOWN` badge on probe failure), last heartbeat, version, and priority tier:
 
-### Live traffic
+- **Effective configuration:** Click a row to view the merged YAML showing what the client requested vs what the server applied (clamped pools, divided bandwidth, ignored cache).
+- **Kill switch:** Pulls a client out of routing immediately without dropping its WebSocket.
+- **Uptime panel:** Tracks up, degraded, and down percentages over today, 7 days, and 30 days (retained 60 days).
+
+### Live Traffic
 
 ![Live traffic table with latency percentiles and a status mix bar](images/dashboard-traffic.png)
 
-Every proxied request as it completes, with latency percentiles, a status mix, and filters. **Console** shows the same feed as one line per request, like `tail -f`.
+Live request feed with latency percentiles, status breakdown, filters, and a `tail -f`-style **Console** mode.
 
-**The inspector (`inspector` module, default-enabled).** Clicking a request shows its headers, body previews (64 KB each way), and a timeline of every stage, from the server to the client and back. It can be **replayed** through the tunnel, copied as `curl`, or saved as HAR. Credential headers and secret-looking fields are masked unless `inspector.redact` is off; a replay still sends the original. The last 50 captures are kept, shared fairly between organizations. Disable the `inspector` module in production to eliminate body-capture overhead.
-
-![Request inspector: headers, body, timeline waterfall, replay and cURL](images/dashboard-inspector.png)
-
-**Webhook inbox (`inbox` module).** A service with `webhook_inbox: true` has every `POST` it receives stored (the newest 500), so an event that arrived while its backend was down can be **re-fired** later.
+- **Request inspector (`inspector` module, default-enabled):** Click any request to inspect headers, body previews (up to 64 KB each way, secrets redacted unless `inspector.redact: false`), stage waterfall, one-click **Replay** (sends original unredacted payload), **Copy as cURL**, and **HAR export**. Keeps the newest 50 captures fairly shared across orgs. Disable `inspector` in production to eliminate body-capture overhead.
+  ![Request inspector: headers, body, timeline waterfall, replay and cURL](images/dashboard-inspector.png)
+- **Webhook inbox (`inbox` module, optional):** Persists the newest 500 `POST` requests on services with `webhook_inbox: true` so failed deliveries can be inspected and **re-fired** once the backend recovers.
 
 ### Topology
 
 ![Topology map: routes, tunnel clients, and backends](images/dashboard-topology.png)
 
-Provided by the default-enabled `topology` module. A live map from routes to clients to backends, coloured by health. It also shows what serves without a client (sites that answer by themselves, public listeners), hostnames a token grants that nobody serves, and which machines bind a client's tunnels.
+**Module:** `topology` (default-enabled).
 
-**Explain a request** walks the decisions the proxy would make for a hostname and path, without sending anything, and marks the one that decides: maintenance, a site's own answer, the firewall, a rate limit, the gate, client selection, the fallback. When nothing serves the route it names the clients that could have, and why they did not. `aperio-client api explain app.example.com --path /api` does the same.
+Interactive routing graph linking public routes, server-only sites, public listeners, offline token-granted binds, connected clients, bound peer tunnels, and backends.
+
+**Explain a request** simulates proxy evaluation for any hostname and path without sending traffic, highlighting the deciding stage (maintenance, site answer, WAF, rate limit, gate, routing, fallback) and explaining why excluded clients did not match (`aperio-client api explain app.example.com --path /api`).
 
 ![Explain: the decision chain for a request nobody sent, with the deciding stage marked](images/dashboard-explain.png)
 
 ### Breakdown
 
-Provided by the default-enabled `stats` module (extended by `analytics`). Traffic history, top tokens and hostnames, bandwidth per day or month, per-route status trends for the last 30 minutes, the slowest endpoints by p95, and per-stage latencies with an anomaly badge when a stage jumps. The server admin's **Server Health** page adds the process's own memory, store size, and two-tier cache statistics (RAM and persistent disk).
+**Module:** `stats` (default-enabled), extended by `analytics` (optional).
+
+Traffic history, top tokens and hostnames, daily/monthly bandwidth, 30-minute route trends, slowest endpoints by p95, and per-stage latency anomalies. The server admin's **Server Health** page adds process memory, SQLite size, and two-tier cache statistics (RAM + persistent disk).
 
 ### Maintenance
 
 ![Maintenance: the per-hostname 503 switch, with each flag's reason and when it lifts](images/dashboard-maintenance.png)
 
-Provided by the optional `maintenance` module. A maintenance flag makes a hostname answer `503` while its clients stay connected. It takes an exact hostname, a `*.example.com` subtree, a `*-pi.example.com` label, or `*` for every hostname (master only). A flag carries a **reason**, shown on the page, and optionally a duration after which it lifts by itself, which also makes `Retry-After` truthful. Flags live in memory and a restart clears them; a recurring window belongs on a [site](configuration.md#sites) instead. An organization may flag only hostnames inside its fence that no other organization is serving.
+**Module:** `maintenance` (optional).
+
+Return `503` for an exact hostname, `*.example.com`, `*-pi.example.com`, or `*` (master only) while clients stay connected, with a custom reason and optional TTL (`Retry-After`):
 
 ```bash
 aperio-client api maintenance on '*.example.com' --reason "database migration" --ttl 1800
 ```
 
+Manual flags live in memory and clear on restart; for recurring schedules, configure `maintenance` windows on a [site](configuration.md#sites).
+
 ### Settings
 
 ![The settings dialog, open over the page underneath rather than replacing it](images/dashboard-settings.png)
 
-Settings open as a dialog over the current page, with panes for **Server Settings**, **Modules** (enable, disable, or pre-approve `on-demand` modules, apply `@meta-packs`, and review pending client module requests), **Organizations**, **Users** (with admin keys and live sessions), **Webhooks**, **Webhook Inbox**, **Messages**, and **Export & Import**.
-
-The server settings pane is built from the settings schema, so every setting is there, grouped by what it governs, with the rarely used ones last. A security setting is marked and asks for a recent sign-in; a restart-only one shows **restart pending** after it is saved; a secret shows as stored and is kept unless replaced. See [Changing a setting](configuration.md#changing-a-setting).
+Modal dialog with panes for **Server Settings** (schema-driven form), **Modules** (enable/disable/on-demand toggles, `@meta-packs`, and pending client approval queue), **Organizations**, **Users** (admin keys and live sessions), **Webhooks**, **Webhook Inbox**, **Messages**, and **Export & Import**. Security paths require a recent sign-in; startup-only settings flag **restart pending** after save.
 
 ### Tools
 
-The **Audit Log**, the **API Explorer** (the server's OpenAPI document with a try-it form that uses your session), and the **Config Builder**, which writes an `aperio.yaml` or a first-start document from the schema the server serves, and can open an existing one without losing anything it does not understand.
+- **Audit Log:** Organization-scoped live audit viewer and CSV export.
+- **API Explorer:** Embedded OpenAPI try-it console backed by your current session.
+- **Config Builder:** Schema-driven visual editor for `aperio.yaml` and `server-init.yaml` that preserves unknown YAML comments/keys on round-trip.
 
-## The admin API from the command line
+## The Admin API from the Command Line
 
-Everything the dashboard does is an API call under `/aperio/api/`, described by `GET /aperio/api/openapi.json` and listed in the [Reference](reference.md#http-endpoints). `aperio-client api` (also `admin`) makes one call and prints the JSON answer; a failure exits non-zero, so scripts stop on it.
-
-```bash
-# Sign in once; a key for this machine is kept in ~/.aperio/profiles.yaml.
-printf '%s' "$APERIO_SERVER_TOKEN" | aperio-client login --server-url https://tunnel.example.com --password -
-aperio-client api token list
-aperio-client api capabilities
-aperio-client profile use staging
-aperio-client logout          # forgets the profile and revokes its key
-```
-
-`login` mints a server-admin key by default; `--role` and `--org` narrow it and `--expire` limits it. A named user signs in with `--user alice --password -`, adding `--totp` for a second factor. Only the server admin mints keys, so anyone else is refused and keeps a key the server admin gave them with `--key -`. Someone handed a key keeps it with `aperio-client login --server-url URL --key -`. A key given as `--server-api-key`, `APERIO_SERVER_API_KEY`, or `server.api_key` wins over the profile, and a profile is sent only to its own server. The first key on a new server comes from its host: `aperio-server admin create-key --name ci`.
-
-A key acts in one organization with one role, like a user: reads need `viewer`, changes `operator`, users and public listeners `admin`, and the server-wide commands (settings, modules, organizations, keys, export, and import) a `*` admin key. Without a key, only `api tunnel create` and `delete` work, with the master token.
+`aperio-client api` (alias `admin`) wraps `/aperio/api/*`, prints JSON, and exits non-zero on failure. Credentials resolve in order: `--server-api-key` / `APERIO_SERVER_API_KEY` / `server.api_key` > active profile (`~/.aperio/profiles.yaml`). Non-server-admins store a key given to them via `aperio-client login --server-url URL --key -`.
 
 | Group | Commands |
 | --- | --- |
-| Links and tokens | `share`, `token list\|create\|update\|rotate\|revoke\|refresh`, `tunnel create\|delete` |
-| Live state | `client enable\|disable\|config`, `maintenance list\|on\|off`, `cache stats\|purge` |
-| Modules | `capabilities`, `modules list\|mode` |
-| People and tenants | `user ...`, `org ...`, `admin-key ...` |
-| Events | `webhook list\|create\|delete\|deliveries\|redeliver\|test`, `inbox ...`, `publish`, `subscribers` |
-| Reports | `stats`, `history`, `uptime`, `logs`, `topology`, `slow-endpoints`, `bandwidth`, `route-trends`, `stage-stats`, `self-health`, `activity`, `explain`, `audit list\|verify`, `audit-csv`, `traffic-csv`, `request show\|replay` |
-| Server | `settings get\|set`, `export`, `import`, `purge`, `scaling list\|disarm`, `expose ...`, `edge-traefik`, `edge-ask`, `schema`, `openapi`, `health` |
-
-`aperio-client api <group> --help` lists every flag. Durations take `45s`, `30m`, `2h`, `1d`, `2w`, or `never`. `--hostname` and `--path` mean what they mean for a service. A password given as `-` is read from stdin. `aperio-client completions zsh|bash|fish|elvish|powershell` prints shell completion.
+| **Modules** | `capabilities`, `modules list\|mode` |
+| **Links and tokens** | `share`, `token list\|create\|update\|rotate\|revoke\|refresh`, `tunnel create\|delete` |
+| **Live state** | `client enable\|disable\|config`, `maintenance list\|on\|off`, `cache stats\|purge` |
+| **People and tenants** | `user ...`, `org ...`, `admin-key ...` |
+| **Events** | `webhook list\|create\|delete\|deliveries\|redeliver\|test`, `inbox ...`, `publish`, `subscribers` |
+| **Reports** | `stats`, `history`, `uptime`, `logs`, `topology`, `slow-endpoints`, `bandwidth`, `route-trends`, `stage-stats`, `self-health`, `activity`, `explain`, `audit list\|verify`, `audit-csv`, `traffic-csv`, `request show\|replay` |
+| **Server** | `settings get\|set`, `export`, `import`, `purge`, `scaling list\|disarm`, `expose ...`, `edge-traefik`, `edge-ask`, `schema`, `openapi`, `health` |
 
 ```bash
-TUNNEL="$(aperio-client api tunnel create --name "pr-$PR" --expire 2h)"
-export APERIO_SERVER_TOKEN="$(printf '%s' "$TUNNEL" | jq -r .token)"
 aperio-client api cache purge --hostname app.example.com --path-prefix /assets/
 aperio-client api modules mode inbox enabled
 ```
 
-## The server's data
+Run `aperio-client api <group> --help` for flags, and `aperio-client completions bash|zsh|fish|elvish|powershell` for shell completion.
 
-Everything lives in `APERIO_DATA_DIR`:
+## The Server's Data
 
-- `aperio.db`: SQLite database (settings, tokens, users, statistics, sessions, webhook inbox, and `module_kv`).
-- `audit.jsonl`: hash-chained audit log.
-- `modules/`: installed dynamic module binaries (`.so`, `.dylib`, `.dll`).
-- `cache/`: persistent disk cache (`index.db` plus two-level hashed body shards) when `cache.persistent.enabled` is on.
-- `tls/`: ACME account and issued certificates when `tls.acme.enabled` is on.
-- Metrics token file (when `metrics.token` is not set explicitly).
+All persistent state lives under `APERIO_DATA_DIR`:
 
-**Export and import.** `GET /aperio/api/export` (`aperio-client api export`) writes a JSON dump: by default the sections that rebuild a deployment (settings, tokens, webhooks, users, organizations, scaling, public listeners), and on request `statistics`, `uptime`, `activity`, `inbox`, and `admin_keys`. Without `organizations`, only master's rows travel. `POST /aperio/api/import` replaces each section the document contains and leaves the rest. Both take the server admin. Sessions and the audit log never travel.
+| Path | Contents |
+| --- | --- |
+| `aperio.db` | SQLite WAL store: settings, tokens, users, sessions, orgs, webhooks, inbox, statistics, `module_kv` |
+| `audit.jsonl` | Tamper-evident hash-chained audit log |
+| `modules/` | Installed dynamic module binaries (`.so`, `.dylib`, `.dll`) and `.sha256` sidecars |
+| `cache/` | Persistent disk cache (`index.db` + two-level hashed body shards) when `cache.persistent.enabled` is on |
+| `tls/` | ACME account and issued certificates when `tls.acme.enabled` is on |
 
-**Backups (`ops-data` module).** `backup.interval` and `backup.dir` write snapshots of the database, `backup.keep` of them, encrypted when `APERIO_BACKUP_KEY` is set (`aperio-server backup decrypt` reads one back). A snapshot is the whole database; an export is a portable, reviewable document.
+- **Export and import (Base):** `GET /aperio/api/export` dumps configuration sections by default (`settings`, `tokens`, `webhooks`, `users`, `organizations`, `scaling`, `exposes`), plus optional `statistics`, `uptime`, `activity`, `inbox`, `admin_keys`. `POST /aperio/api/import` replaces only included sections. Both require `*: admin`; sessions and `audit.jsonl` never export.
+- **Backups (`ops-data` module):** `backup.interval`, `backup.dir`, and `backup.keep` write periodic SQLite snapshots (encrypted when `APERIO_BACKUP_KEY` is set; decrypt with `aperio-server backup decrypt`).
+- **Retention (`ops-data` module):** `retention.captures`, `retention.access_log`, `retention.audit`, and `retention.stats` prune old data at boot and hourly. `retention.db_max_size` warns at 90% (`disk_usage_warning`) and prunes + vacuums past 100%. Statistics natively keep 60 days, 26 weeks, 24 months, and 10 years.
+- **Right-to-erasure (`ops-data` module):** `POST /aperio/api/purge` (`aperio-client api purge --hostname|--token-name|--ip`) wipes matching logs, captures, stats aggregates, cache entries, and access-log lines, audited as `data_purged`.
 
-**Retention (`ops-data` module).** `retention.captures`, `retention.access_log`, `retention.audit`, and `retention.stats` bound how long each kind of record is kept; unset keeps it. A pruner runs at start and hourly and audits what it removed. `retention.db_max_size` caps the database: at 90% it warns (`disk_usage_warning`), past it the oldest low-priority data is pruned and the file vacuumed. Statistics keep 60 days, 26 weeks, 24 months, and 10 years of buckets by themselves.
+## Troubleshooting
 
-**Erasure (`ops-data` module).** `POST /aperio/api/purge` (`aperio-client api purge --hostname app.example.com`, or `--token-name`, `--ip`) deletes the traffic records matching a hostname, token, or visitor address: the live log, inspector captures, statistics aggregates, cache entries, and access-log lines. Visitor addresses are not stored in logs or statistics to begin with. Each purge is audited as `data_purged`.
+| Symptom | Likely Cause | Fix |
+| --- | --- | --- |
+| Expected sidebar page is missing | Backing module (`tunnels`, `topology`, `maintenance`, `scaling`, `share-links`) is disabled | Enable it in **Settings -> Modules** or via `aperio-server module enable` |
+| Saving a security setting asks to re-authenticate | Dashboard session sign-in is older than 10 minutes | Re-authenticate when prompted (requires `*: admin`) |
+| `aperio-client api` returns `401` or `403` | Expired/revoked admin key or insufficient org/role scope | Run `aperio-client login` or mint a key with the required `--org` and `--role` |
+| Setting saved but behavior unchanged | Startup-only setting flagged `restart_pending` | Restart `aperio-server` cleanly (`APERIO_REUSEPORT=1` for zero downtime) |
 
-## Examples
+## Examples and Next Steps
 
-[`modules`](examples/modules/), [`observability`](examples/observability/).
+- **Runnable examples:** [`modules`](examples/modules/) (module lifecycle management), [`observability`](examples/observability/) (metrics, traces, alerts, audit).
+- **Related guides:** [Observability](observability.md) for Prometheus, OTel, alerts, and webhooks; [Deployment](deployment.md#restoring-a-backup) for snapshot recovery.

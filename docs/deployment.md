@@ -1,14 +1,52 @@
 # Deployment
 
-Installing the server and its clients, choosing modules, putting them into production, and upgrading them.
+Install `aperio-server` and `aperio-client` in production, terminate HTTPS directly or behind a proxy, harden the deployment, restore backups, and upgrade safely across minor releases.
+
+## At a Glance
+
+| Aspect | Value |
+| --- | --- |
+| **Distribution** | Single server image line (`ghcr.io/co3moz/aperio-server:<version>`) + `.deb`/`.rpm` + Homebrew/Scoop + `aperio-modules-<target>` archives |
+| **Linux runtime** | Dynamic `glibc` (`linux-gnu`, `debian:bookworm-slim` container) to load `.so` modules via `dlopen` |
+| **HTTPS layer** | Built-in `tls` module (PEM hot-reload + ACME TLS-ALPN-01) or reverse proxy / CDN (`proxy.trusted`) |
+| **Health probes** | `/aperio/healthz` (liveness) and `/aperio/readyz` (`503` during drain) |
+
+## How It Works
+
+```mermaid
+flowchart LR
+  Internet["Visitors (HTTPS :443)"] --> Edge{"TLS Termination"}
+  Edge -- "Option A: Built-in tls module" --> Srv["aperio-server (Single Writer SQLite)"]
+  Edge -- "Option B: Nginx / Caddy / Traefik / CDN" --> Srv
+  Srv --- Vol["Persistent Volume (/app/data: aperio.db, modules/, cache/, tls/)"]
+  Sidecar["aperio-client (Sidecar / Host)"] -- "WSS :443" --> Edge
+```
+
+- **Single writer per data directory:** `aperio.db` uses SQLite WAL, so run `aperio-server` as one active replica (a single-replica `StatefulSet` in Kubernetes). Use `APERIO_REUSEPORT=1` on Unix for zero-downtime in-place restarts.
+- **Same-minor protocol pairing:** `aperio-server` and `aperio-client` must match on `major.minor` (for example `0.14.x` with `0.14.y`); mismatched peers receive `426` naming both versions and reconnect automatically once upgraded.
+
+## Quick Setup
+
+1. **Docker with persistent volume and hardened modules:**
+   ```bash
+   docker run -d --name aperio-server \
+     -p 80:8080 -p 443:443 \
+     -e APERIO_SERVER_TOKEN="$(openssl rand -hex 32)" \
+     -e APERIO_MODULES="@hardened,tls,cache" \
+     -v "$(pwd)/data:/app/data" \
+     ghcr.io/co3moz/aperio-server:<version>
+   ```
+2. **Verify health probes:**
+   ```bash
+   curl -fsS http://127.0.0.1:8080/aperio/readyz
+   # -> OK
+   ```
 
 ## Installing
 
-**Containers.** One server image line (`ghcr.io/co3moz/aperio-server:<version>`) and one client image (`ghcr.io/co3moz/aperio-client:<version>`), as in [Getting Started](getting-started.md). Mount a volume at `/app/data`, which stores `aperio.db`, `audit.jsonl`, installed dynamic modules (`modules/`), and persistent disk cache (`cache/`). Enable optional capabilities at boot with `APERIO_MODULES` (for example `-e APERIO_MODULES=@hardened,cache`) or configure them from the dashboard.
+### Packages and systemd (`.deb`, `.rpm`, Homebrew, Scoop)
 
-**Linux binary model (`glibc`).** Linux releases of `aperio-server` are dynamically linked against `glibc` (`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`, running on `debian:bookworm-slim` in the official container image) so the server can load `.so` dynamic modules via `dlopen` at runtime. Each release also attaches official module archives (`aperio-modules-<target>.tar.gz` / `.zip`); drop any `.so`/`.dylib`/`.dll` into `<data_dir>/modules/` or install it with `aperio-server module install`.
-
-**Packages.** Every release attaches `.deb` and `.rpm` packages for both binaries on `amd64` and `arm64`, a Homebrew formula, and a Scoop manifest:
+Every release ships `amd64`/`arm64` `.deb` and `.rpm` packages, Homebrew formulas, Scoop manifests, and `aperio-modules-<target>` archives:
 
 ```bash
 sudo dpkg -i aperio-server_<version>_amd64.deb      # or: sudo rpm -i aperio-server-<version>-1.x86_64.rpm
@@ -16,20 +54,15 @@ brew install --formula https://github.com/co3moz/aperio/releases/latest/download
 scoop install https://github.com/co3moz/aperio/releases/latest/download/aperio-client.json
 ```
 
-| Path | What it is |
+| Path | Purpose |
 | --- | --- |
-| `/usr/bin/aperio-server`, `/usr/bin/aperio-client` | the binaries |
-| `/usr/lib/systemd/system/aperio-server.service` | the server unit |
-| `/usr/lib/systemd/system/aperio-client@.service` | the client unit, one instance per config file |
-| `/etc/aperio/aperio-server.env` | the server's boot settings (`APERIO_SERVER_TOKEN`, `APERIO_MODULES`, etc.), `0640 root:aperio` |
-| `/etc/aperio/server-init.yaml` | the settings a new server starts with |
-| `/etc/aperio/aperio-client.yaml.example` | the template a client instance is made from |
-| `/var/lib/aperio`, `/var/lib/aperio-client/<instance>` | the server's state (database, `modules/`, `cache/`) and each client's state |
-
-Installing starts nothing, because the shipped environment file holds a placeholder token:
+| `/usr/bin/aperio-server`, `/usr/bin/aperio-client` | Installed binaries |
+| `/usr/lib/systemd/system/aperio-server.service`, `aperio-client@.service` | Hardened `systemd` units (`aperio` user, `ProtectSystem=strict`) |
+| `/etc/aperio/aperio-server.env`, `server-init.yaml`, `aperio-client.yaml.example` | Boot env (`0640 root:aperio`), init seed, and client template (never overwritten on upgrade) |
+| `/var/lib/aperio`, `/var/lib/aperio-client/<instance>` | Persistent state (`aperio.db`, `modules/`, `cache/`, client IDs) |
 
 ```bash
-sudoedit /etc/aperio/aperio-server.env          # set APERIO_SERVER_TOKEN (and optionally APERIO_MODULES)
+sudoedit /etc/aperio/aperio-server.env              # set APERIO_SERVER_TOKEN (and optional APERIO_MODULES)
 sudo systemctl enable --now aperio-server
 
 sudo install -o root -g aperio -m 0640 /etc/aperio/aperio-client.yaml.example /etc/aperio/myapp.yaml
@@ -37,7 +70,7 @@ sudoedit /etc/aperio/myapp.yaml
 sudo systemctl enable --now aperio-client@myapp
 ```
 
-Both units run as the `aperio` account under a strict sandbox (`ProtectSystem=strict`, `NoNewPrivileges`, a system-call filter, and the rest). Moving the data directory therefore takes an override:
+Moving `APERIO_DATA_DIR` under the systemd sandbox requires a drop-in override:
 
 ```ini
 # sudo systemctl edit aperio-server
@@ -46,9 +79,9 @@ Environment=APERIO_DATA_DIR=/srv/aperio
 ReadWritePaths=/srv/aperio
 ```
 
-An upgrade never overwrites the files under `/etc/aperio`, and restarts only what was running.
+### Kubernetes (Helm Chart and Client Sidecar)
 
-**Kubernetes.** The Helm chart in [`tools/charts/aperio-server`](../tools/charts/aperio-server/) runs the server as a single-replica StatefulSet, since the SQLite store takes one writer:
+Deploy the server via the chart in [`tools/charts/aperio-server`](../tools/charts/aperio-server/) (single-replica StatefulSet):
 
 ```bash
 kubectl create secret generic aperio-token --from-literal=token="$(openssl rand -hex 32)"
@@ -56,27 +89,27 @@ helm install aperio ./tools/charts/aperio-server --set existingSecret=aperio-tok
   --set image.tag=<version> --set ingress.enabled=true --set ingress.hosts[0].host=tunnel.example.com
 ```
 
-`initSettings:` in the values becomes the first-start document; changing it on an installed release changes nothing, so roll settings out with an import. Other boot settings (such as `APERIO_MODULES`) go through `extraEnv`. `/aperio/healthz` is the liveness probe and `/aperio/readyz` turns `503` the moment a shutdown starts, so traffic leaves the pod before it stops.
+- Pass `initSettings:` for first-start seed config and `extraEnv` for `APERIO_MODULES`. Roll later config changes via `/aperio/api/import`.
+- Run `aperio-client` as a **sidecar** in workload pods so `127.0.0.1` reaches the app with no Kubernetes Service or Ingress; scaling replicas scales tunnel capacity automatically:
+  ```yaml
+  - name: aperio-client
+    image: ghcr.io/co3moz/aperio-client:<version>
+    env:
+      - { name: APERIO_SERVER_URL, value: https://tunnel.example.com }
+      - { name: APERIO_TARGET, value: http://127.0.0.1:3000 }
+      - { name: APERIO_HOSTNAME, value: app.example.com }
+      - { name: APERIO_ACCESS, value: public }
+      - name: APERIO_SERVER_TOKEN
+        valueFrom: { secretKeyRef: { name: aperio-client-token, key: token } }
+  ```
 
-The client belongs in your workload's pod as a sidecar, where `localhost` is the app and nothing needs a Service or an Ingress. Scaling the workload adds clients behind the same hostname:
+## In Front of the Server
 
-```yaml
-- name: aperio-client
-  image: ghcr.io/co3moz/aperio-client:<version>
-  env:
-    - { name: APERIO_SERVER_URL, value: https://tunnel.example.com }
-    - { name: APERIO_TARGET, value: http://127.0.0.1:3000 }
-    - { name: APERIO_HOSTNAME, value: app.example.com }
-    - { name: APERIO_ACCESS, value: public }
-    - name: APERIO_SERVER_TOKEN
-      valueFrom: { secretKeyRef: { name: aperio-client-token, key: token } }
-```
+Never expose the plain HTTP `PORT` directly on the public internet. Choose either built-in HTTPS or a reverse proxy/CDN:
 
-## In front of the server
+### Option A: Built-In HTTPS (`tls` Module)
 
-The server speaks plain HTTP on `PORT`. Never put that port bare on the internet: either serve HTTPS from the server itself (`tls` module), or put a TLS-terminating proxy or a CDN in front of it.
-
-**HTTPS from the server.** `tls.enabled` opens a second listener on `tls.port` (443), with certificates from PEM files, from an ACME authority (Let's Encrypt unless `tls.acme.directory` names another), or both:
+**Module:** `tls` (optional, included in `@minimal-prod`).
 
 ```yaml
 settings:
@@ -89,64 +122,68 @@ settings:
       hostnames: [tunnel.example.com]
 ```
 
-- **Turning it on.** `tls` is read at start, so save it and restart. The listener uses the boot `HOST`: a server that listened on loopback behind a proxy needs `HOST=0.0.0.0` or its public address. A container publishes the port (`-p 443:443`, and `-p 80:8080` for the redirect). The packaged unit may bind ports below 1024; anything else running the server unprivileged needs `CAP_NET_BIND_SERVICE`, or a forward from 443 to a higher `tls.port`.
-- **The proof is TLS-ALPN-01, on 443 itself.** The authority connects to the hostname on port 443, so the listener has to be reachable there, directly or through a plain TCP forward; no port 80 and no DNS provider are involved. A wildcard needs a DNS-01 proof and comes from `tls.certificates` instead.
-- **Which names get one.** Those in `tls.acme.hostnames` and `dashboard.hostname` are obtained at start. A panel's hostname, and with `tls.acme.on_demand` (on) a hostname a connected client serves, gets one the first time it is reached over HTTPS: that handshake waits for the certificate, up to a minute. Random subdomains are left out, and at most 20 are obtained on demand an hour. A name whose order fails is tried again after an hour, and both outcomes are audited (`tls_certificate_issued`, `tls_certificate_failed`).
-- **Try the staging directory first** (`https://acme-staging-v02.api.letsencrypt.org/directory`): a mistake there costs nothing against the production rate limits. The account and the issued certificates are kept in `APERIO_DATA_DIR/tls/` and renewed 30 days before they end.
-- **Your own files** in `tls.certificates` serve the names written in them, wildcards included, and are read again when they change, so a renewal by another tool needs no restart.
-- **`tls.redirect_http`** answers plain HTTP with a redirect to HTTPS, except the health probes. Point clients at `https://`: a WebSocket upgrade does not follow a redirect, so a tunnel dialed over `ws://` is refused with `426` and a sentence naming `wss://`, which the client prints. With HTTPS on, `security.secure_cookies` defaults to on.
+- **Startup setting:** Save `tls` settings and restart (requires port 443 binding via `CAP_NET_BIND_SERVICE` or container `-p 443:443`).
+- **ACME TLS-ALPN-01:** Validates directly on port 443 (no port 80 or DNS API needed). Wildcard certs come from `tls.certificates` PEM files (auto-reloaded on change).
+- **On-demand issuance:** `tls.acme.on_demand` (on by default) issues certs on first HTTPS visit for connected client hostnames and org panels (max 20/hour; random subdomains excluded; stored in `<data_dir>/tls/` and renewed 30 days early; audited as `tls_certificate_issued`/`tls_certificate_failed`). Test against Let's Encrypt staging first.
+- **HTTPS clients:** With `tls.redirect_http`, point clients at `https://` (`ws://` upgrades return `426` naming `wss://`), and `security.secure_cookies` defaults to on.
 
-**Behind a proxy**, tell the server which proxies to believe: `proxy.trusted` lists their addresses and the visitor's is found by walking `X-Forwarded-For` back past them; `proxy.real_ip_header` reads a CDN's header (`CF-Connecting-IP`) instead. Trusting a header without a proxy lets anyone choose their address. For hostnames that appear at runtime, see [Behind a dynamic edge proxy](integrations.md#behind-a-dynamic-edge-proxy).
+### Option B: Reverse Proxy or CDN
 
-## Before going live
+Set `proxy.trusted` to your proxy/CDN CIDR ranges so visitor IPs resolve safely from `X-Forwarded-For`, or set `proxy.real_ip_header` (for example `CF-Connecting-IP`). For dynamic runtime hostnames with Caddy or Traefik, see [Behind a dynamic edge proxy](integrations.md#behind-a-dynamic-edge-proxy).
 
-- **Choose your module profile.** Enable `@hardened` for internet-facing deployments, `@observability` for traces/alerts/audit, or disable heavy developer modules (`modules.disabled: [inspector, topology]`) on lean edge nodes. See [Modules](modules.md).
-- **Credentials.** A master token of 32 random bytes (`openssl rand -hex 32`); scoped tokens for every client; a named user per operator with the least role, and a second factor (`auth-totp` or `auth-passkeys`) for admins. Set `oidc.redirect_url` if you use OIDC. Seed a few canary tokens (`guard-canary`) where a leak would expose them; using one raises `canary_tripped`.
-- **HTTPS.** The plain port is not on the internet: the server serves HTTPS itself, or a proxy in front of it does (above).
-- **The admin surface.** `security.admin_allowed_ips` fences the dashboard and the API to your operator network; `security.secure_cookies` is on behind a trusted proxy or with `tls.enabled`.
-- **Visitor default and limits.** Decide whether undeclared routes should stay on `access: aperio` (dashboard login) or switch to `access: deny` (stealth `504`). Size `limits.ip_rate`, `limits.concurrent_requests`, and `limits.request_body` to your traffic; keep `security.login_lockout` on.
-- **Outbound calls.** Where webhook or autoscaling owners are not fully trusted, set `outbound.allowlist`, or at least `outbound.block_private`, so the server cannot be pointed at your internal network.
-- **Data.** Set the `retention` periods and `retention.db_max_size`, schedule `backup` snapshots to somewhere off the box, and keep `inspector.redact` on.
-- **Watching.** A webhook on `canary_tripped`, `token_new_ip`, `alert_triggered`, and `disk_usage_warning`; `alerts.error_rate` and `alerts.client_down`; metrics scraped; the audit log shipped and verified (`aperio-server audit verify`).
-- **The last look.** `aperio-server settings show` lists everything that differs from the defaults, and the startup log is clean: the server warns when its connection limits exceed the process's file-descriptor ceiling (`ulimit -n`, `LimitNOFILE=`) or its cache exceeds the container's memory.
+> [!WARNING]
+> Never enable `proxy.trust` or trust forwarding headers when the server is directly reachable without a proxy; visitors could spoof their source IP and bypass rate limits or `allowed_ips`.
 
-The trust boundaries behind this list are in [Architecture](architecture.md#trust-boundaries).
+## Before Going Live
 
-## Restoring a backup
+- [ ] **Modules:** Enable `@hardened` (and `@observability` if needed); disable `inspector` and `topology` on lean edge nodes.
+- [ ] **Credentials:** 32-byte random `APERIO_SERVER_TOKEN`, scoped client tokens, named users with least privilege, TOTP/passkeys for admins, and seeded canary tokens (`guard-canary`).
+- [ ] **HTTPS & admin fence:** HTTPS terminated (built-in `tls` or proxy), `security.secure_cookies: true`, and `security.admin_allowed_ips` restricted to your operator network.
+- [ ] **Access & limits:** Decide between default `access: aperio` and strict `access: deny`; tune `limits.ip_rate`, `limits.concurrent_requests`, `limits.request_body`, and keep `security.login_lockout` on.
+- [ ] **Outbound SSRF fence:** Set `outbound.allowlist` or `outbound.block_private` (`guard-outbound`) on multi-tenant servers.
+- [ ] **Backups & monitoring:** Configure `retention`, off-box encrypted `backup`, webhooks on `canary_tripped`/`token_new_ip`/`alert_triggered`/`disk_usage_warning`, Prometheus scraping, and off-host `audit.jsonl` verification.
+- [ ] **Startup check:** Run `aperio-server settings show` and confirm the startup log has no `ulimit -n` / `LimitNOFILE` or container memory warnings.
 
-A logical dump (export and import) is for undoing a bad change on a running server. A snapshot is for getting a machine back:
+## Restoring a Backup
 
-1. Stop the server.
-2. Move the existing `aperio.db`, `aperio.db-wal`, and `aperio.db-shm` aside, keeping them.
-3. `aperio-server backup decrypt <snapshot> $APERIO_DATA_DIR/aperio.db`, and make sure **no `-wal` or `-shm` file remains beside it**: a stale write-ahead log describes a database that no longer exists.
-4. Give the file the ownership the server runs as.
-5. Start the server and check the clients and tokens. Tokens issued after the snapshot are gone.
-
-Rehearse the whole sequence in staging, not just the decrypt.
+1. Stop `aperio-server`.
+2. Move existing `aperio.db`, `aperio.db-wal`, and `aperio.db-shm` aside.
+3. Decrypt the snapshot directly to `$APERIO_DATA_DIR/aperio.db` and ensure **no `-wal` or `-shm` file remains beside it**:
+   ```bash
+   aperio-server backup decrypt <snapshot> "$APERIO_DATA_DIR/aperio.db"
+   ```
+4. Restore file ownership (`aperio:aperio` on systemd packages), start the server, and verify clients/tokens.
 
 ## Upgrading
 
-**A client and a server pair only on the same minor release.** Patch releases within a minor pair freely (`0.14.0` and `0.14.3` work together); different minors do not, in either direction. The check happens at the WebSocket upgrade: a peer on another minor answers `426` with a sentence naming both releases and the side to upgrade. A refused client keeps retrying, so it connects by itself once the other side is upgraded. `aperio-client check` shows both version pairing and required server modules.
+1. Read [CHANGELOG.md](../CHANGELOG.md) for entries marked **Breaking**.
+2. Export settings and validate them against the new binary with `aperio-server check`.
+3. Back up `aperio.db`.
+4. Upgrade `aperio-server` (with `APERIO_REUSEPORT=1` on Unix, start the new process before sending `SIGTERM` to the old one for zero-downtime drain).
+5. On a minor release, upgrade all `aperio-client` instances right after; refused clients retry automatically until paired.
+6. Run `aperio-server audit verify` and verify clients reconnected.
 
-1. Read the [CHANGELOG](../CHANGELOG.md); every change that needs action is marked **Breaking**.
-2. Export the settings and run `aperio-server check` on them with the new binary.
-3. Back up the store.
-4. Upgrade the server. With `APERIO_REUSEPORT=1` (Unix), start the new process on the same port and send the old one `SIGTERM`: it tells its clients to reconnect at once and drains before exiting.
-5. On a minor release, upgrade the clients right after; each reconnects by itself.
-6. Run `aperio-server audit verify` and check that every client is back.
+### Upgrading to the Modular Architecture (0.14+)
 
-The store only grows additively, so an older server can usually open a newer store. Across a minor release, downgrade the clients with it.
-
-### Upgrading to the modular architecture (0.14+)
-
-Key changes when upgrading from `0.13.x`:
-
-- **Default visitor gate is now `access: aperio`.** Live undeclared routes ask for an Aperio dashboard login instead of returning `504`. To restore strict closed-by-default behavior, set `access: deny` in server settings (and enable `guard-stealth` if desired).
-- **Generous default limits.** Base defaults increased to `limits.request_body: 100MB`, `limits.concurrent_requests: 1000`, `limits.tunnels: 256`, and `limits.ip_rate: { burst: 500, per_second: 50 }`. Set explicit values if you relied on the tighter 0.13 ceilings.
-- **Linux dynamic `glibc` binaries.** Official Linux release tarballs and containers use `linux-gnu` (`debian:bookworm-slim`) instead of static `musl` so dynamic `.so` modules can load at runtime. Alpine/musl-only hosts should run the official container image or build from source.
-- **Protocol v11.** Upgrade both `aperio-server` and `aperio-client` together (`ServiceDecl` now carries `cache_policy` and `modules`, and handshakes negotiate `x-aperio-require-modules`).
-- **Modules.** Configure `modules.enabled`, `modules.on_demand`, and `modules.disabled` via settings, `APERIO_MODULES`, `aperio-server module`, or the dashboard **Settings -> Modules** pane.
+- **Default visitor gate is `access: aperio`:** Live undeclared routes ask for Aperio dashboard login instead of `504`. Set `access: deny` (plus `guard-stealth`) to keep strict stealth behavior.
+- **Generous Base limits:** Defaults rose to `limits.request_body: 100MB`, `limits.concurrent_requests: 1000`, `limits.tunnels: 256`, `limits.ip_rate: { burst: 500, per_second: 50 }`. Set explicit values if you relied on tighter 0.13 ceilings.
+- **Linux dynamic `glibc`:** Official Linux binaries and Docker images moved from static `musl` to `linux-gnu` (`debian:bookworm-slim`) for `.so` module loading.
+- **Protocol v11:** Upgrade server and clients together (`ServiceDecl` carries `cache_policy` and `modules`; handshakes negotiate `x-aperio-require-modules`).
 
 ### Upgrading from 0.12
 
-If upgrading from `0.12.x`, note that server configuration moved from files and environment variables into `aperio.db` (`APERIO_INIT_FILE` for first start), client keys moved under `server:` / `defaults:` / `services:` / `limits:` / `health:` / `access:`, and `*: admin` became the server-wide admin grant. Run `aperio-server check` and `aperio-client check` against your old files: both binaries name every moved key and its replacement.
+Server configuration moved from files/env vars into `aperio.db` (`APERIO_INIT_FILE` for first start), client settings moved under `server:` / `defaults:` / `services:` / `limits:` / `health:` / `access:`, and `*: admin` became the server-wide admin grant. Run `aperio-server check` and `aperio-client check` on old configs: both name every moved key and its replacement.
+
+## Troubleshooting
+
+| Symptom | Likely Cause | Fix |
+| --- | --- | --- |
+| Clients fail with `426 Upgrade Required` after upgrade | Minor release mismatch or `ws://` dialed against `tls.redirect_http` | Upgrade server and client to the same `major.minor`, and use `https://` for TLS servers |
+| Restored SQLite DB looks corrupt or reverts | Stale `aperio.db-wal` or `aperio.db-shm` left next to decrypted DB | Stop server, delete stale `-wal`/`-shm`, and restart |
+| ACME certificate issuance fails on port 443 | Port 443 unreachable from internet or behind an HTTP-terminating proxy | Forward raw TCP 443 to Aperio for TLS-ALPN-01, or let your proxy handle TLS |
+| Linux binary fails with `not found` / `libc.so.6` error | Running `linux-gnu` release binary on an Alpine/musl image | Use `ghcr.io/co3moz/aperio-server:<version>` (`debian:bookworm-slim`) or a `glibc` host |
+
+## Examples and Next Steps
+
+- **Runnable examples:** [`behind_proxy`](examples/behind_proxy/) (proxy trust and real IP headers), [`modules`](examples/modules/) (module profile setup).
+- **Related guides:** [Architecture](architecture.md#trust-boundaries) for security boundaries; [Operations](operations.md) for daily administration and backups.

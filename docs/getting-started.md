@@ -1,11 +1,22 @@
 # Getting Started
 
-Aperio publishes a local service through one **outbound** connection: the client dials the server, and visitor requests travel back over that tunnel. Two binaries do the work:
+Publish a local service through one outbound WebSocket connection in under five minutes, with zero inbound ports on your backend network.
 
-- **`aperio-server`** on a machine with a public address, terminating HTTPS itself (`tls` module) or sitting behind a reverse proxy.
-- **`aperio-client`** next to the service you want to expose.
+```mermaid
+flowchart LR
+  V["Visitor (HTTP/HTTPS)"] --> S["aperio-server (Public Host)"]
+  C["aperio-client (Private Network)"] -- "Outbound WebSocket Tunnel" --> S
+  C --> B["Local Backend (:3000)"]
+```
 
-## 1. Start the server
+## Prerequisites
+
+- A host with a public IP or domain for **`aperio-server`** (Docker, `.deb`/`.rpm`, or binary).
+- A local service you want to expose (for example `http://localhost:3000`) and **`aperio-client`**.
+
+## Step 1: Start the Server
+
+Run `aperio-server` with a master token and a persistent `/app/data` volume:
 
 ```bash
 docker run -d --name aperio-server -p 8080:8080 \
@@ -14,13 +25,19 @@ docker run -d --name aperio-server -p 8080:8080 \
   ghcr.io/co3moz/aperio-server:latest
 ```
 
-The master token authenticates clients and is the dashboard password for the built-in `aperio` admin account. Mounting `/app/data` keeps settings, tokens, modules, and statistics across restarts.
+- `APERIO_SERVER_TOKEN` authenticates tunnel clients and serves as the password for the built-in `aperio` dashboard admin user.
+- `/app/data` stores `aperio.db`, `audit.jsonl`, installed dynamic modules (`modules/`), and persistent cache (`cache/`).
+- Everything else is configured at runtime from **Settings** in the dashboard at `http://your-server-ip:8080/aperio`, or seeded once via [`APERIO_INIT_FILE`](configuration.md#the-first-start).
 
-Everything else is changed from the dashboard at `http://your-server-ip:8080/aperio`, under **Settings**, without restarting the server. To boot a fresh server with settings already in place, see [The first start](configuration.md#the-first-start). To enable optional capabilities or `@meta-packs` at startup, pass `APERIO_MODULES` (see [Modules](modules.md)).
+> [!TIP]
+> To enable optional capabilities or curated `@meta-packs` at boot, pass `-e APERIO_MODULES=@hardened,cache`. See [Modules](modules.md).
 
-## 2. Connect a client
+## Step 2: Connect a Client
+
+Expose your local app on port `3000` using Docker or the standalone binary:
 
 ```bash
+# Option A: Docker (Linux host networking; on Docker Desktop use http://host.docker.internal:3000)
 docker run -d --name aperio-client --network host \
   -e APERIO_SERVER_URL="http://your-server-ip:8080" \
   -e APERIO_SERVER_TOKEN="change-me-to-a-long-random-string" \
@@ -28,35 +45,64 @@ docker run -d --name aperio-client --network host \
   -e APERIO_HOSTNAME='*' \
   -e APERIO_ACCESS=public \
   ghcr.io/co3moz/aperio-client:latest
+
+# Option B: Native binary (install via install.sh, Homebrew, Scoop, .deb, or .rpm)
+curl -sSf https://raw.githubusercontent.com/co3moz/aperio/master/install.sh | sh
+aperio-client 3000 \
+  --server-url http://your-server-ip:8080 \
+  --server-token change-me-to-a-long-random-string \
+  --hostname '*' --access public
 ```
 
-`--network host` lets a Linux container reach the host's `localhost`; on Docker Desktop, use `http://host.docker.internal:3000` instead.
+- `APERIO_HOSTNAME='*'` claims every hostname no other service owns, including the server's raw IP. Replace it with your domain once DNS points to the server.
+- `APERIO_ACCESS=public` opens the route to anonymous visitors.
 
-Two settings control how visitors reach the service:
+> [!NOTE]
+> By default (`access: aperio`), any live service that omits `access:` is protected behind your Aperio dashboard login: browsers redirect to `/aperio/auth` and non-browser callers receive `401`. See [Access](access.md) to configure `basic`, `bearer`, `jwt`, `sso`, or stealth `deny`.
 
-- `APERIO_HOSTNAME='*'` serves every hostname no other service claims, including the server's bare address. Once DNS points at the server, give the service its real hostname instead.
-- `APERIO_ACCESS=public` opens the route to anonymous visitors. If you omit `APERIO_ACCESS`, the server defaults to `access: aperio`, which keeps the route private behind your Aperio dashboard login (browsers are sent to `/aperio/auth`, scripts receive `401`). See [Access](access.md) for all visitor gate options, including `access: deny` for strict stealth mode.
+## Step 3: Verify End to End
 
-Or install the client (`curl -sSf https://raw.githubusercontent.com/co3moz/aperio/master/install.sh | sh`) and run a one-liner directly:
+1. **Test the proxied route:**
+   ```bash
+   curl -i http://your-server-ip:8080/
+   # -> HTTP/1.1 200 OK (response from localhost:3000)
+   ```
+2. **Open the dashboard:** visit `http://your-server-ip:8080/aperio` and sign in as `aperio` with your `APERIO_SERVER_TOKEN`.
+3. **Run the built-in preflight check** whenever something does not connect:
+   ```bash
+   aperio-client check
+   # -> Checks server health, release pairing, required modules, token handshake, and backend target
+   ```
 
-```bash
-aperio-client 3000 --server-url https://tunnel.example.com \
-  --server-token change-me-to-a-long-random-string --hostname '*' --access public
+## Step 4: Expose Multiple Services
+
+For more than one backend, write an `aperio.yaml` with a `services:` map. Multiple services share a single WebSocket tunnel connection automatically:
+
+```yaml
+server:
+  url: https://tunnel.example.com
+  token: ${APERIO_SERVER_TOKEN}
+
+defaults:
+  access: public
+
+services:
+  web:
+    target: http://localhost:3000
+    hostname: app.example.com
+  api:
+    target: http://localhost:4000
+    hostname: api.example.com
 ```
 
-## 3. Check it
+See [Configuration](configuration.md#a-file) for layering, includes, static directories, and hot-reload.
 
-Open `http://your-server-ip:8080` to reach the service on port 3000, and `/aperio` for the dashboard. If anything looks wrong, run `aperio-client check` to test every hop (server reachability, release pairing, required server modules, token handshake, and backend target).
+## Where to Go Next
 
-## More than one service
-
-Write an `aperio.yaml` with a `services:` map, one entry per backend, each with its own hostname or path. Services share a single WebSocket tunnel connection by default. See [Configuration](configuration.md#a-file).
-
-## Next
-
-- Enable optional modules or `@meta-packs` (WAF, TLS, cache, alerts, OIDC, webhook inbox): [Modules](modules.md).
-- Serve HTTPS directly with Let's Encrypt or behind a reverse proxy: [Deployment](deployment.md#in-front-of-the-server).
-- Issue scoped tokens per client instead of sharing the master token: [Tokens and Organizations](tokens-and-organizations.md).
-- Route by hostname, path, failover tier, or canary weight: [Traffic](traffic.md#routing).
-
-Runnable examples start with [`simple`](examples/simple/) and [`modules`](examples/modules/).
+| If You Want To | Read |
+| --- | --- |
+| Enable WAF, TLS, cache, alerts, or OIDC modules | [Modules](modules.md) |
+| Serve HTTPS with Let's Encrypt or behind a proxy | [Deployment](deployment.md#in-front-of-the-server) |
+| Replace the master token with scoped per-client tokens | [Tokens and Organizations](tokens-and-organizations.md) |
+| Put authentication or IP allowlists in front of a service | [Access](access.md) |
+| Copy a ready-made scenario folder | [`examples/simple`](examples/simple/) and [`examples/modules`](examples/modules/) |

@@ -1,10 +1,59 @@
 # Observability
 
-What the server tells you about itself: metrics, traces, alerts, logs, the audit trail, and webhooks. `/aperio/metrics` and structured stdout access logs are in Base; `stats`, `inspector`, and `topology` are default-enabled modules; `analytics`, `otel`, `alerts`, `logging-audit`, and `webhooks` are optional modules (bundled in `@observability`).
+Monitor Aperio's health, latency, and security events with Prometheus metrics, OpenTelemetry tracing, threshold alerts, structured access logs, a tamper-evident audit chain, and signed webhooks.
+
+## At a Glance
+
+| Aspect | Value |
+| --- | --- |
+| **Layer** | Base (`/aperio/metrics`, stdout access logs) + Default-enabled (`stats`, `inspector`, `topology`) + Optional (`analytics`, `otel`, `alerts`, `logging-audit`, `webhooks`) |
+| **Meta-pack** | `@observability` (`analytics`, `logging-audit`, `otel`, `alerts`, `webhooks`) |
+| **Configured via** | Server Settings (`metrics.*`, `otel.*`, `alerts.*`, `logging.*`, `audit.*`, `webhooks.*`), `aperio.yaml` (`metrics_labels:`, `otel_bridge:`) |
+| **Primary commands** | `aperio-server audit verify`, `aperio-client api webhook ...`, `aperio-client api audit list` |
+
+## How It Works
+
+```mermaid
+flowchart LR
+  S["aperio-server"] --> Prom["/aperio/metrics (Prometheus)"]
+  S --> OTel["OTLP Collector (Traces + Bridge)"]
+  S --> Log["stdout + access.jsonl"]
+  S --> Audit["audit.jsonl (Hash-Chained)"]
+  S --> Hook["Webhooks + $aperio/* Topics"]
+```
+
+- **Low-noise defaults:** Prometheus and structured stdout access logs live in Base; heavier pipelines (`otel`, `alerts`, `logging-audit`, `webhooks`, `analytics`) are optional modules bundled under `@observability`.
+- **Single-trace continuity:** Inbound W3C `traceparent` headers propagate through `aperio-server` and `aperio-client` to your backend so visitor, proxy, and app appear in one trace.
+
+## Quick Setup
+
+1. **Enable `@observability` and configure Prometheus + OTel + alerts (`server-init.yaml`):**
+   ```yaml
+   settings:
+     modules:
+       enabled: ["@observability"]
+     metrics:
+       enabled: true
+       token: ${METRICS_TOKEN}
+     otel:
+       enabled: true
+       endpoint: http://otel-collector:4318
+       sample_rate: 0.01
+     alerts:
+       error_rate: 0.05
+       window: 5m
+       min_requests: 20
+       client_down: 2m
+   ```
+2. **Verify metrics and audit chain integrity:**
+   ```bash
+   curl -fsS "https://tunnel.example.com/aperio/metrics?token=${METRICS_TOKEN}" | head -n 20
+   aperio-server audit verify
+   ```
 
 ## Metrics
 
-`metrics.enabled: true` serves Prometheus metrics at `/aperio/metrics`. It always needs a token: `metrics.token`, or one generated on the first start and kept in the data directory.
+Set `metrics.enabled: true` (restart required) to expose Prometheus metrics at `/aperio/metrics`, authenticated by `metrics.token` (or an auto-generated token stored in `APERIO_DATA_DIR`).
 
 ```yaml
 # prometheus.yml
@@ -15,86 +64,79 @@ scrape_configs:
     static_configs: [{ targets: ["tunnel.example.com"] }]
 ```
 
-| Family | Metrics |
+| Family | Key Metric Series |
 | --- | --- |
-| Requests | `aperio_requests_total`, `_success_total`, `_failed_total`, `aperio_request_duration_seconds` (histogram, 5 ms to 30 s), `aperio_bytes_transferred_total`, `aperio_pending_requests` |
-| Clients | `aperio_connected_clients`, `aperio_client_requests_total{client_id, service}` |
-| Tenants | `aperio_token_*_total{token}` and `aperio_hostname_*_total{hostname}`: requests, failures, bytes each way, at most 200 labels each |
-| Refusals | `aperio_rate_limited_total{limit}`, one series per [limit](traffic.md#limits-and-backpressure) |
-| Messages | `aperio_messages_published_total`, `_delivered_total`, `_dropped_total` (alert on it), `_resent_total`, `_abandoned_total` |
-| Public listeners | `aperio_expose_sessions`, `aperio_expose_bytes_total`, `aperio_expose_drops_total`, and the rest of `aperio_expose_*` |
+| **Requests** | `aperio_requests_total`, `_success_total`, `_failed_total`, `aperio_request_duration_seconds` (5 ms to 30 s), `aperio_bytes_transferred_total`, `aperio_pending_requests` |
+| **Clients** | `aperio_connected_clients`, `aperio_client_requests_total{client_id, service}` |
+| **Tenants** | `aperio_token_*_total{token}`, `aperio_hostname_*_total{hostname}` (capped at 200 labels each) |
+| **Refusals** | `aperio_rate_limited_total{limit}` ([Limits](traffic.md#limits-and-backpressure)) |
+| **Messages** | `aperio_messages_published_total`, `_delivered_total`, `_dropped_total`, `_resent_total`, `_abandoned_total` |
+| **Public listeners** | `aperio_expose_sessions`, `aperio_expose_bytes_total`, `aperio_expose_drops_total`, `aperio_expose_*` |
 
-`client_id` is the id the client configured, stable across reconnects; parallel connections of one service are summed into one series. `metrics_labels: {env: prod}` on a client service adds static labels to its series, at most 8, validated by the server.
+Add up to 8 static labels per client service with `metrics_labels: { env: prod }`. Parallel connections of one client process aggregate under one stable `client_id`.
 
 ![The Breakdown page: traffic by token and hostname, route trends and per-stage latencies](images/dashboard-breakdown.png)
 
 ## Traces
 
-Provided by the optional `otel` module. `otel.enabled: true` exports a span per proxied request over OTLP, with a child per stage:
+**Module:** `otel` (optional, included in `@observability`).
 
-```yaml
-otel:
-  enabled: true
-  endpoint: http://otel-collector:4318
-  protocol: http          # or grpc; unset, port 4317 means grpc
-  sample_rate: 0.01       # 1.0 traces every request
-```
+Set `otel.enabled: true` (restart required) to export one OTLP span per proxied request with child spans per stage (`protocol: http` or `grpc`; port `4317` implies `grpc`).
 
-An inbound W3C `traceparent` becomes the span's parent, and the trace context is forwarded to the backend, so visitor, Aperio and backend form one trace. `sample_rate` defaults to `1.0`, right for staging and expensive for a busy server.
+> [!TIP]
+> `otel.sample_rate` defaults to `1.0` (useful in staging, expensive under heavy production traffic). Lower it to `0.01` on busy servers.
 
-**The OTel bridge** carries a client's own telemetry over its tunnel, for an edge host whose only way out is the tunnel. Turn on `otel.bridge` on the server and give the token `allow_otel`; the client then runs an OTLP receiver on loopback:
+**Client OTel bridge:** For edge machines whose only outbound path is the tunnel, enable `otel.bridge` on the server, grant `allow_otel` on the token, and open a loopback OTLP receiver on the client:
 
 ```yaml
 otel_bridge:
-  listen: 127.0.0.1:4318   # OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+  listen: 127.0.0.1:4318   # Point apps at OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 ```
 
-The server stamps each export with the token and organization it came from and forwards it to its own collector. Protobuf only; a full queue drops exports rather than blocking the application.
+The server stamps each export with the client's token and organization before forwarding to its collector (protobuf only; full queues drop rather than blocking apps).
 
 ## Alerts
 
-Provided by the optional `alerts` module.
+**Module:** `alerts` (optional, included in `@observability`).
+
+Built-in thresholds (`alerts.error_rate`, `alerts.window`, `alerts.min_requests`, `alerts.client_down`) fire `alert_triggered` once per episode and `alert_resolved` when cleared (routed to webhooks, `$aperio/` topics, and audit log):
 
 ```yaml
 alerts:
-  error_rate: 0.05       # 5% of requests failing
+  error_rate: 0.05
   window: 5m
   min_requests: 20
-  client_down: 2m        # a known service down this long
+  client_down: 2m
 ```
 
-Each episode fires `alert_triggered` once and `alert_resolved` when it clears, through webhooks, the `$aperio/` topics and the audit log.
+### Your Own Rules
 
-### Your own rules
+Define custom metric threshold rules evaluated continuously on the server:
 
 ```yaml
 alerts:
   rules:
-    - name: disk_filling       # becomes the alert's kind
-      metric: store_bytes
+    - name: disk_filling
+      metric: store_bytes      # connected_clients | pending_requests | store_bytes | rss_bytes (Linux)
       above: 536870912
-      for: 300                 # seconds, both to fire and to resolve
+      for: 300
     - name: no_clients
       metric: connected_clients
       below: 1
       for: 120
 ```
 
-`metric` is `connected_clients`, `pending_requests`, `store_bytes` or `rss_bytes` (Linux only). A malformed rule is refused when saved. For anything richer, alert on the Prometheus metrics.
+## Logs and Client Telemetry
 
-## Logs
+- **Access logs:** Every proxied request emits a structured `aperio_access` event on stdout (`request_id`, `method`, `uri` without query string, `status`, `duration_ms`, `host`, `client_id`, `token`, `error`). `logging.access_log` (`logging-audit` module) also writes JSONL to disk; throttle with `logging.sample_rate` or disable with `logging.access_events: false`. TCP/UDP relays emit `relay_closed` with duration and bytes.
+- **Recent log API:** `GET /aperio/api/logs` returns the last 100 requests (filterable by `status`, `method`, `path`).
+- **Heartbeat telemetry:** Each client heartbeat reports tunnel RTT, jitter, reconnect count, and (on Linux) process CPU and memory, helping separate slow tunnels from slow backends.
 
-**Access log.** Every proxied request is a structured `aperio_access` event on stdout: `request_id`, `method`, `uri` (query stripped), `status`, `duration_ms`, `host`, `client_id`, `token`, or `error` for a failure. `logging.access_log` also appends it as JSON lines to a file, for Loki or ClickHouse; `logging.sample_rate` thins successful requests and `logging.access_events: false` drops them. A TCP or UDP relay logs one `relay_closed` line per connection with its duration and bytes.
+## Audit Log
 
-`GET /aperio/api/logs` returns the last 100 requests, filtered by `status` (`404` or `5xx`), `method` and `path`.
+**Module:** `logging-audit` (optional, included in `@observability`).
 
-**What clients report.** Each heartbeat carries the connection's round-trip time and jitter, its reconnect count, and on Linux the process's CPU and memory, shown on the clients table and in `/aperio/api/stats`. Round-trip time is what tells a slow tunnel from a slow backend.
-
-## Audit log
-
-Provided by the optional `logging-audit` module (included in `@observability`). Administrative and security events are appended to `audit.jsonl` in the data directory, each with the actor, their address, the organization and details, hash-chained so tampering shows: `aperio-server audit verify`. It rotates at `audit.max_size` (10 MB), keeping `audit.max_files` (3).
-
-The dashboard's **Audit Log** shows the latest 200 of the caller's organization. `GET /aperio/api/audit` searches the whole log with `event` (exact), `actor`, `q` (substring), `from`, `to` and `limit` (up to 5000); `/aperio/api/export/audit.csv` returns the same as CSV. The organization fence applies before any filter.
+Security and administrative events append to `audit.jsonl` in `APERIO_DATA_DIR`, hash-chained line by line (`aperio-server audit verify`) and rotated at `audit.max_size` (10 MB, keeping `audit.max_files`: 3). Search via the dashboard **Audit Log**, `GET /aperio/api/audit` (`event`, `actor`, `q`, `from`, `to`, `limit` up to 5000), or `/aperio/api/export/audit.csv`.
 
 | Group | Events |
 | --- | --- |
@@ -110,24 +152,34 @@ The dashboard's **Audit Log** shows the latest 200 of the caller's organization.
 
 ## Webhooks
 
-Provided by the optional `webhooks` module. A webhook (dashboard, or `aperio-client api webhook create`) receives the events it subscribes to (`*` for all) as JSON `POST`s, only for its own organization:
+**Module:** `webhooks` (optional, included in `@observability`).
+
+Receive organization-scoped JSON `POST` notifications (or formatted `slack`, `discord`, `teams` cards) for subscribed events (`*` for all):
 
 ```json
 { "event": "client_connected", "timestamp": "2026-07-06T15:16:37+03:00", "data": { "client_id": "...", "token": "tenant_a" } }
 ```
 
-The events are: `client_connected`, `client_disconnected`, `client_draining`, `token_created`, `token_revoked`, `token_rotated`, `token_expiring`, `token_new_ip`, `token_pin_mismatch`, `canary_tripped`, `tunnel_created`, `tunnel_deleted`, `share_created`, `maintenance_on`, `maintenance_off`, `settings_updated`, `import_applied`, `user_created`, `alert_triggered`, `alert_resolved`, `scaling_requested`, `org_usage`, `disk_usage_warning`, `db_backup` and `disk_pruned`. The same events are published on [`$aperio/` topics](integrations.md#messages-between-clients).
-
-- **Delivery.** A transport error, `5xx` or `429` is retried at 1, 5, 25 and 60 seconds (`webhooks.retry_schedule`); other `4xx` are final. The last 500 outcomes, with their payloads, are in the delivery log, and any can be redelivered.
-- **Testing.** *Test* sends one `webhook_test` event through the real path and shows what the receiver answered.
-- **Formats.** `slack`, `discord` or `teams` deliver a coloured card to that service's incoming-webhook URL instead of raw JSON.
-- **Signing.** With a secret (16 to 128 characters), each delivery carries `X-Aperio-Timestamp` and `X-Aperio-Signature: sha256=<HMAC of "<timestamp>.<body>">`. Verify it in constant time and reject old timestamps.
-- **Destinations** are checked against the server's [outbound policy](reference.md#outbound), when one is set, at creation and at every delivery.
+- **Supported events:** `client_connected`, `client_disconnected`, `client_draining`, `token_created`, `token_revoked`, `token_rotated`, `token_expiring`, `token_new_ip`, `token_pin_mismatch`, `canary_tripped`, `tunnel_created`, `tunnel_deleted`, `share_created`, `maintenance_on`, `maintenance_off`, `settings_updated`, `import_applied`, `user_created`, `alert_triggered`, `alert_resolved`, `scaling_requested`, `org_usage`, `disk_usage_warning`, `db_backup`, and `disk_pruned` (also published on [`$aperio/` topics](integrations.md#messages-between-clients)).
+- **Retries and redelivery:** Transport errors, `5xx`, and `429` retry at `1, 5, 25, 60` s (`webhooks.retry_schedule`); other `4xx` are final. The delivery log retains the last 500 outcomes with one-click redelivery and a live *Test* button (`webhook_test`).
+- **HMAC signing:** Set a 16 to 128 character secret to sign requests with `X-Aperio-Timestamp` and `X-Aperio-Signature: sha256=<HMAC of "<timestamp>.<body>">`. Destinations obey the server's [outbound policy](reference.md#outbound).
 
 ## Statistics
 
-Lifetime counters and daily, weekly, monthly and yearly buckets are kept in the database, per token and per hostname as well, and survive restarts. `GET /aperio/api/stats/history` and `/aperio/api/export/traffic.csv` return them; the dashboard's **Breakdown** draws them. How long they are kept is under [The server's data](operations.md#the-servers-data).
+**Module:** `stats` (default-enabled).
 
-## Examples
+Persistent lifetime counters plus daily, weekly, monthly, and yearly buckets (per token and per hostname) survive restarts. Query via `GET /aperio/api/stats/history`, `/aperio/api/export/traffic.csv`, or the dashboard **Breakdown** page.
 
-[`observability`](examples/observability/).
+## Troubleshooting
+
+| Symptom | Likely Cause | Fix |
+| --- | --- | --- |
+| `/aperio/metrics` returns `404` or `401` | `metrics.enabled` requires a restart, or `?token=` is missing/wrong | Enable `metrics.enabled`, restart server, and pass `metrics.token` (or generated token from `APERIO_DATA_DIR`) |
+| OTel bridge exports are silently dropped | Token lacks `allow_otel`, `otel.bridge` is off, or queue overflowed | Grant `allow_otel`, enable `otel.bridge`, and ensure protobuf OTLP export |
+| Webhook delivery blocked at creation/send | Destination violates `outbound.allowlist` or `outbound.block_private` | Allow the webhook host in `outbound` settings |
+| `aperio-server audit verify` reports broken chain | `audit.jsonl` was truncated or edited externally | Inspect reported line number and ship audit logs off-host continuously |
+
+## Examples and Next Steps
+
+- **Runnable examples:** [`observability`](examples/observability/) (Prometheus, JSONL access log, OTel collector, built-in alerts, audit rotation).
+- **Related guides:** [Operations](operations.md) for Breakdown, Live Traffic, and retention; [Integrations](integrations.md#messages-between-clients) for `$aperio/` real-time event streaming.

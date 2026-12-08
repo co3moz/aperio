@@ -1,31 +1,35 @@
-# The embedded profile
+# The Embedded Profile
 
-A written minimum of the tunnel protocol, for a device that cannot run
-`aperio-client`.
+The minimal subset of the Aperio tunnel protocol (`PROTOCOL_VERSION` 11) required to build a custom client on a memory-constrained device such as an ESP32.
 
-An ESP32 cannot usually run the full client: its TLS stack, HTTP client,
-configuration parser, admin CLI, and optional features exceed a small device's
-memory and flash budget. This page lists the protocol messages a minimal
-device client must handle, may ignore, and will not receive.
+## At a Glance
 
-The classification lives in `aperio-server/src/protocol_profile.rs`. Its exhaustive
-match requires every new message type to be classified, and a check keeps this
-page aligned with that list.
+| Aspect | Value |
+| --- | --- |
+| **Target use case** | Microcontrollers and custom clients that cannot embed `aperio-client`'s full stack |
+| **Source of truth** | Exhaustive classifier in `aperio-server/src/protocol_profile.rs` (CI-verified against this page) |
+| **Required messages** | 9 (`Ping`, `Pong`, `Request`, `Response`, `RequestStart`, `RequestChunk`, `RequestEnd`, `StreamPause`, `StreamResume`) |
+| **Transport** | Standard WebSocket upgrade to `GET /aperio/ws` |
 
 ## Connecting
 
-A device opens the same WebSocket the client does: `GET /aperio/ws` with an
-upgrade, `Authorization: Bearer <token>`, and `x-aperio-release: <version>`
-naming the release whose protocol it speaks. The server pairs only with its
-own minor release (`0.14.x` with `0.14.y`), and refuses anything else,
-a missing header included, with `426` and a sentence naming both releases.
-It announces its own release in the same header on the upgrade response,
-which a device should compare before it relies on anything. A device is
-therefore written against one minor and moves with the server, the same as
-`aperio-client` does. Once the socket is open, the device sends its `Ping`,
-which declares everything it serves; nothing routes to it before that.
+```mermaid
+sequenceDiagram
+  participant D as Embedded Device
+  participant S as aperio-server
+  D->>S: GET /aperio/ws (Authorization: Bearer <token>, x-aperio-release: 0.14.x)
+  S-->>D: 101 Switching Protocols (x-aperio-release: 0.14.y)
+  D->>S: Ping (ServiceDecl list)
+  S-->>D: Pong
+  S->>D: Request (buffered)
+  D-->>S: Response (buffered)
+```
 
-## What a device must handle
+Open `GET /aperio/ws` with `Authorization: Bearer <token>` and `x-aperio-release: <version>`. The server pairs strictly within its own minor release (`0.14.x` with `0.14.y`) and refuses mismatches (or a missing header) with `426` naming both releases. Check the server's `x-aperio-release` response header, then send `Ping` to announce what the device serves (nothing routes before the first `Ping`).
+
+## What a Device Must Handle
+
+Implement these 9 messages to serve HTTP through the tunnel:
 
 | Message | Direction | What it is |
 | --- | --- | --- |
@@ -39,24 +43,13 @@ which declares everything it serves; nothing routes to it before that.
 | `StreamPause` | server to client | flow control, and the one thing a device cannot ignore if it streams: ignoring a pause is how a 300 KB device meets a backlog it cannot hold |
 | `StreamResume` | server to client | the other half of it |
 
-That is the profile. A device that speaks these serves HTTP through the
-tunnel.
+> [!IMPORTANT]
+> - **Respect `StreamPause` / `StreamResume` if you stream:** a 300 KB RAM device cannot absorb an unbounded write backlog. A device that only ever sends buffered `Response` frames never has to originate a pause, but must still pause transmission if asked.
+> - **Prefer v2 binary frames:** JSON with base64 payloads carries a 1.33x memory penalty all at once; binary envelopes avoid that overhead on small MCUs.
 
-Two notes on the ones that are easy to underestimate:
+## What a Device May Ignore
 
-- **`StreamPause` and `StreamResume` are not optional if you stream.**
-  Ignoring a pause is how a device with 300 KB of RAM meets a backlog it
-  cannot hold. A device that only ever answers with a buffered `Response`
-  never has to send a pause, but it must still stop sending when it receives
-  one.
-- **The body encoding matters more here than anywhere else.** JSON with
-  base64 payloads costs 1.33x in a buffer that has to exist all at once,
-  which is the wrong shape for this much RAM. The v2 binary frames are worth
-  more to a device than to a laptop.
-
-## What a device may ignore
-
-Parse and discard, or do not parse at all.
+Parse and discard, or skip entirely. Compression is an *offer*: never sending `CompressionAck` guarantees the server never compresses frames to the device.
 
 | Message | Direction | What it is |
 | --- | --- | --- |
@@ -71,14 +64,9 @@ Parse and discard, or do not parse at all.
 | `CompressionStart` | server to client | an offer, and a device that never answers it is never compressed to |
 | `CompressionAck` | client to server | the acceptance a device simply never sends |
 
-Compression is the interesting one: it is an *offer*. A device that never
-sends `CompressionAck` is never compressed to, so declining costs nothing but
-the decision.
+## What a Device Is Not Sent
 
-## What a device is not sent
-
-Each of these exists for a capability a client declares. A device that serves
-one HTTP target declares none of them and therefore receives none.
+These messages belong to optional client-declared capabilities. A device serving a plain HTTP target never declares them and therefore never receives them:
 
 | Message | Direction | What it is |
 | --- | --- | --- |
@@ -103,35 +91,11 @@ one HTTP target declares none of them and therefore receives none.
 | `PublishAck` | server to client | messaging |
 | `PublishRefused` | server to client | messaging |
 
-## What this does not promise yet
+## Current Guarantees and Design Rationale
 
-The server does not currently gate itself on a declared profile. A device
-avoids the messages above by not declaring the features that produce them,
-which is different from the server refusing to send them, and the difference
-matters if you are deciding what to leave unimplemented.
+- **No negotiated profile gate yet:** Today, the server avoids the third table because the device never declares those features, rather than enforcing an explicit handshake profile. Adding a negotiated capability gate is small additive work if a reference C client and conformance suite are built.
+- **Why WebSocket instead of HTTP long-poll:** Both require one TCP socket and one TLS session, and WebSocket framing adds only a few KB (standard in ESP-IDF). Long-polling burns extra sockets per in-flight request, adds a round trip per request, and repeats expensive TLS handshakes unless kept open anyway. Devices that cannot maintain persistent connections due to deep sleep belong behind a local gateway that can.
 
-Turning this into a **negotiated capability**, where the device announces the
-profile in its handshake and the server undertakes to stay inside it for that
-connection (no compression offered, a declared chunk ceiling,
-`limits.concurrent_requests: 1`, no relay message types) is **not planned**: it
-would be enforcement with nothing on the other side of it, since no device
-client exists yet to announce anything. If one appears, the gate is small
-additive work, together with the reference C client and the conformance answer
-it would need: a device client that silently mishandles one message type is an
-outage nobody can debug from the device end.
+## Examples and Next Steps
 
-## Why the WebSocket stays
-
-An HTTP long-poll transport sounds smaller and is not. Both need one TCP
-socket and one TLS session, and WebSocket framing is a few kilobytes of code
-on top, available as a component in every ESP-IDF build. Polling then adds
-what a device can least afford: a request arrives on one connection and its
-response has to go back on another or on the next poll, so a device with four
-usable sockets spends two per in-flight request; every request costs a poll
-round trip; and the TLS handshake, the single most expensive thing an ESP32
-does here, repeats unless the connection is held open, at which point it is a
-persistent connection with worse framing.
-
-The saving is real only for a device that cannot hold a connection at all,
-which is a power problem rather than a transport one, and the answer to that
-is for the device to sit behind something that can.
+- **Related guides:** [Architecture](architecture.md#the-tunnel-protocol) for full tunnel wire details; [Reference](reference.md) for server settings.

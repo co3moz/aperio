@@ -1,69 +1,101 @@
 # Access
 
-Who may reach a proxied route. It is written as `access`, in one grammar wherever it appears: on a client's service, on a server [site](configuration.md#sites), and as the server's own default.
+Control who can visit a proxied HTTP route using a single `access` grammar across client services, server sites, and the server default.
 
-```yaml
-access: aperio                                     # Aperio dashboard login (server default)
-access: public                                     # anyone
-access: deny                                       # refuse undeclared routes (stealth 504)
-access: { method: basic, users: "admin:s3cret" }   # one method
-access:                                            # several: any one admits
-  - method: basic
-    users: [admin:s3cret, ops:hunter2]
-  - method: bearer
-    secret: ${API_SECRET}
+## At a Glance
+
+| Aspect | Value |
+| --- | --- |
+| **Layer** | Base (`aperio`, `public`/`none`, `deny`, `basic`, `bearer`) + Optional (`auth-jwt`, `auth-forward`, `auth-oidc`, `share-links`) |
+| **Meta-pack** | `@enterprise-auth` for `jwt`, `forward`, and `sso` |
+| **Configured via** | `aperio.yaml` (`services.<name>.access`), Server Settings (`access`, `sites[].access`) |
+| **Primary commands** | `aperio-client api explain <host> --path /`, `aperio-client api share` |
+
+## How It Works
+
+```mermaid
+flowchart LR
+  V["Visitor Request"] --> S{"Site access?"}
+  S -- "Yes" --> Eval["Evaluate Gate"]
+  S -- "No" --> C{"Client access?"}
+  C -- "Yes" --> Eval
+  C -- "No" --> D["Server Default (access: aperio)"] --> Eval
+  Eval -- "Allow" --> B["Forward to Backend"]
+  Eval -- "Deny (Browser)" --> L["Redirect /aperio/auth"]
+  Eval -- "Deny (API)" --> U["401 Unauthorized"]
 ```
 
-A list is **any-of**: the first method that admits the visitor wins, which is how one route lets a person sign in and a script present a key. `public` is a keyword, never a password.
+- **Unified grammar:** Write `access` as a keyword (`aperio`, `public`, `deny`), a single method object, or an **any-of** list where the first matching method admits the visitor.
+- **Fail closed on unknown methods:** A `method:` unknown to the build stops startup so a gate is never silently skipped.
+- **Credential stripping:** Aperio cookies and `Authorization` headers that satisfied the gate are always stripped before forwarding to your backend.
 
-| `method:` | What it checks | Layer | Written by |
+> [!NOTE]
+> By default, `aperio-server` sets `access: aperio`: live undeclared routes require a valid Aperio dashboard session reaching that organization. Unclaimed or offline routes still answer `504` so unused hostnames do not leak.
+
+## Quick Setup
+
+1. **Gate a service with Basic + Bearer auth (`aperio.yaml`):**
+   ```yaml
+   services:
+     app:
+       target: http://localhost:3000
+       hostname: app.example.com
+       access:
+         - method: basic
+           users: [admin:${APP_PASSWORD}]
+         - method: bearer
+           secret: ${API_BEARER_KEY}
+   ```
+2. **Verify the effective gate before sending traffic:**
+   ```bash
+   aperio-client api explain app.example.com --path /
+   # -> Deciding stage: access (basic, bearer)
+   ```
+
+## Who Has the Last Word
+
+1. **A site's `access`** on the server wins over everything clients declare for that hostname (overruled clients log a notice).
+2. **A client's `access:`** decides for its service. Under hardened mode (`guard-strict`), declaring any gate (`public` included) requires the token's *may publish public services* permission.
+3. **The server's `access`** covers any route neither layer above declares.
+
+- **One route, one policy:** Multiple clients serving the same hostname and path must declare identical `access`, `allowed_ips`, and `denied`. A disagreeing client is kept out of routing with both sides logging which field differs.
+- **Stealth closed mode (`access: deny`):** Set server `access: deny` (and enable `guard-stealth` if desired) to refuse undeclared routes with `504 Nothing is published at this address`. Even under `deny`, signed-in Aperio dashboard users reach their organization's routes, and services with `cache.offline` continue serving cached pages.
+- **IP filtering:** `allowed_ips:` on a service restricts visitors to matching IPs/CIDRs before dispatch (`waf` module).
+
+## Authentication Methods
+
+| `method:` | Layer | Best For | Written By |
 | --- | --- | --- | --- |
-| `aperio` | This server's own dashboard sign-in, reaching the hostname's organization. | Base | client or server |
-| `none` | Nothing: deliberately open. The long form of `public`. | Base | client or server |
-| `basic` | A `user:password` login. `users:` takes one or a list. | Base | client or server |
-| `bearer` | A secret in `Authorization: Bearer`. `secret:` takes one or a list, so a key rotates by adding the new one first. | Base | client or server |
-| `jwt` | A token the visitor already holds, verified against `jwks_url:` or `hmac_secret:`. | `auth-jwt` module | client or server |
-| `forward` | An endpoint you run: `2xx` admits, anything else is the answer the visitor gets. | `auth-forward` module | client (`via: client`) or server |
-| `sso` | A sign-in at an identity provider, for this hostname only. | `auth-oidc` module | server |
-
-A `method:` this build does not know stops the start, so a gate is never silently absent. Anything outside this set (LDAP, SAML) goes behind `forward`.
-
-## Who has the last word
-
-1. **A site's `access`** on the server decides for its hostname, whatever the clients serving it declare. A client overruled this way is told so in its own log.
-2. **A client's `access:`** decides for its own service. Under hardened mode (`guard-strict`), declaring any gate (`public` included) requires the token's *may publish public services* permission; without it the declaration is ignored and the client is told.
-3. **The server's `access`** decides for a route nothing above speaks for.
-
-**One route, one policy.** Clients serving the same hostname and path must declare the same `access`, `allowed_ips`, and `denied`. A client that disagrees with one already serving the route is kept out of it, and both logs say which setting differs; it joins as soon as they agree.
-
-**Protected by Aperio login by default (`access: aperio`).** Unless you change the server's `access` setting, any live route whose client did not declare `access:` requires a valid Aperio dashboard session reaching that organization. Browser visitors are sent to `/aperio/auth`; non-browser callers receive `401 Unauthorized`. Unclaimed, offline, or cold-starting hostnames still answer `504` so non-existent routes do not leak.
-
-- Set `access: public` on a service (or on the server) to open routes to anonymous visitors.
-- Set `access: deny` on the server (and enable the `guard-stealth` module if you want full stealth masking) to refuse undeclared routes with `504 Nothing is published at this address` instead of prompting for login. Even under `access: deny`, signed-in Aperio dashboard users reach their organization's routes, and a service with `cache.offline` answers from its cache.
-
-`allowed_ips:` on a service limits its visitors to IPs or CIDRs, checked by the server before dispatch (enforced with the `waf` module when enabled).
-
-## The methods
+| `aperio` | Base (default) | Internal tools for existing Aperio dashboard users | client or server |
+| `none` (`public`) | Base | Public websites, docs, and open webhooks | client or server |
+| `deny` | Base | Strict closed-by-default server posture | server |
+| `basic` | Base | Quick login form with `user:password` pairs | client or server |
+| `bearer` | Base | Scripts, webhooks, and machine-to-machine APIs | client or server |
+| `jwt` | `auth-jwt` | Cloudflare Access, AWS ALB OIDC, or JWKS/HS256 tokens | client or server |
+| `forward` | `auth-forward` | External auth endpoints (`auth_request`), server or `via: client` | client or server |
+| `sso` | `auth-oidc` | Per-hostname visitor OIDC login (Google, Okta, Keycloak) | server |
 
 ### `aperio`
 
-The server default. Admits any signed-in Aperio dashboard session (master token, named user, passkey, or dashboard OIDC) whose grants reach the hostname's organization. Alone it answers `401` without a `WWW-Authenticate` challenge for non-browser clients; paired with `bearer` in a list, people sign in via the browser while scripts present a bearer key.
+Admits any signed-in Aperio dashboard session (master token, named user, passkey, or dashboard OIDC) whose grants reach the hostname's organization. Non-browser callers receive `401` without a `WWW-Authenticate` header; pair it with `bearer` in a list so humans sign in while scripts present a key.
 
 ### `basic`
 
-A login form. A session from the server's own `basic` gate covers every hostname that gate covers; one from a client's gate covers that hostname only. Neither opens anything of Aperio's admin dashboard.
+Renders a login form backed by `users:` (one `user:password` string or a list). A session from the server's `basic` gate covers every hostname using that gate; a client-defined `basic` gate scopes its session to that single hostname. Neither opens `/aperio`.
 
 ### `bearer`
 
 ```yaml
-access: { method: bearer, secret: [new-key-xxxxxxxxxxxx, old-key-xxxxxxxxxxxx] }
+access:
+  method: bearer
+  secret: [new-key-xxxxxxxxxxxx, old-key-xxxxxxxxxxxx]
 ```
 
-The secret is compared verbatim and must be at least 16 characters. `query: true` also accepts it as `?aperio_token=<secret>`, for callers that cannot set a header; it is off by default because query strings reach logs and `Referer`. The parameter is stripped before forwarding, and a browser page load carrying one is redirected to the clean URL with a short-lived cookie.
+Secrets are compared verbatim (minimum 16 characters); pass a list to rotate keys without downtime. Setting `query: true` also accepts `?aperio_token=<secret>` (off by default because query strings leak to logs and `Referer`); the parameter is stripped and browser navigations redirect to the clean URL with a short-lived cookie.
 
 ### `jwt`
 
-Provided by the `auth-jwt` module (included in `@enterprise-auth`).
+**Module:** `auth-jwt` (optional, included in `@enterprise-auth`).
 
 ```yaml
 access:
@@ -72,38 +104,36 @@ access:
     issuer: https://accounts.example.com
     audience: aperio
     claims: { groups: engineering }
-    cookie: CF_Authorization     # where the token is, if not Authorization: Bearer
+    cookie: CF_Authorization
 ```
 
-One method covers Cloudflare Access, an ALB doing OIDC, and your own issuer. Keys are fetched and cached for an hour and refetched when a token names an unknown key id (at most every 30 seconds). `hmac_secret:` verifies `HS256` instead. `exp` is always required; `iss` and `aud` are checked when written, and then a token without them is refused.
+JWKS keys cache for 1 hour and refresh on unknown `kid` (throttled to 30 s). Use `hmac_secret:` for `HS256`. `exp` is always enforced; `iss` and `aud` are strictly required whenever configured.
 
 ### `forward`
 
-Provided by the `auth-forward` module (included in `@enterprise-auth`).
+**Module:** `auth-forward` (optional, included in `@enterprise-auth`).
 
 ```yaml
 access:
   - method: forward
     url: http://127.0.0.1:7070/_authcheck
-    request_headers: [cookie, authorization]   # the default
-    response_headers: [x-auth-user]            # empty by default
+    request_headers: [cookie, authorization]
+    response_headers: [x-auth-user]
     timeout: 5
     cache: 30
     via: client
 ```
 
-What nginx calls `auth_request`. The endpoint gets a `GET` describing the request (`X-Forwarded-Method`, `-Proto`, `-Host`, `-Uri`, `-For`) plus the request headers you name. `2xx` admits and copies the named response headers onto the request; a visitor's own copy of those names is always dropped. Anything else is relayed to the visitor as the answer, so the endpoint can redirect to a login of its own. A timeout refuses. `cache:` remembers an admission, never a refusal, keyed on everything the check carried.
+Sends a `GET` with `X-Forwarded-Method`, `-Proto`, `-Host`, `-Uri`, `-For`, and the selected `request_headers`. Any `2xx` admits the visitor and copies `response_headers` onto the proxied request (stripping any visitor-supplied copy first); non-`2xx` answers are relayed directly to the visitor, and timeouts refuse. `cache:` caches admissions only.
 
-**`via: client`** asks over the tunnel, so the endpoint lives on the client's network (`localhost` is the client's). A client's `forward` must say so, because the server never dials a URL a client chose. A client answers only the checks its own `access:` declares, unless `allow_server_forward: true` lets the server write one. A connection holds at most 32 open checks, each spending from the visitor's rate limit.
-
-Without `via: client`, the URL is called by the server and goes through its [outbound policy](reference.md#outbound).
+- **`via: client`** runs the check over the tunnel on the client's network (required for client-declared `forward` gates; max 32 concurrent checks per connection). Clients only answer checks their own `access:` declares unless `allow_server_forward: true` is set.
+- Without `via: client`, the server calls the URL directly subject to its [outbound policy](reference.md#outbound).
 
 ### `sso`
 
-Provided by the `auth-oidc` module (included in `@enterprise-auth`).
+**Module:** `auth-oidc` (optional, included in `@enterprise-auth`).
 
 ```yaml
-# a site, or the server's access
 access:
   method: sso
   issuer: https://accounts.google.com
@@ -112,39 +142,46 @@ access:
   allowed_emails: [me@corp.com, "*@team.example.com"]
 ```
 
-A visitor signs in at your provider and gets a session for that hostname alone. The email is checked against `allowed_emails` on every request, so narrowing the list applies at once. Register `https://<hostname>/aperio/sso/callback` at the provider for each hostname. Sign-ins are audited as `sso_login_success` and `sso_login_denied`. This is not the dashboard's OIDC sign-in, which is for operators (see [Tokens and organizations](tokens-and-organizations.md#signing-in-to-the-dashboard)).
+Issues a session scoped to that hostname only and re-checks `allowed_emails` on every request so removals take effect immediately. Register `https://<hostname>/aperio/sso/callback` at your provider. Audited as `sso_login_success` and `sso_login_denied`. Separate from operator dashboard OIDC ([Tokens and Organizations](tokens-and-organizations.md#signing-in-to-the-dashboard)).
 
-## How a refusal looks
+## Sessions, Refusals, and Identity Headers
 
-A browser navigation is sent to the login page (`/aperio/auth`). A request with no browser is answered `401` with `WWW-Authenticate: Bearer` when the gate has `bearer` or `jwt`, and `401` without a challenge for `aperio`. A `forward` refusal is whatever the endpoint answered.
-
-## Two kinds of session
-
-A session either administers Aperio or views a site, and the credential that created it decides which:
-
-| Created by | Opens |
+| Session Created By | Opens |
 | --- | --- |
-| Master token, named user, passkey, OIDC | the dashboard and its API, and, fenced by organization, the sites |
-| The server's or a site's `basic` | the hostnames that gate covers |
-| A client's `access:` | that hostname |
-| `sso` | that hostname, for that gate |
+| Master token, named user, passkey, dashboard OIDC | Dashboard + API + fenced organization sites |
+| Server or site `basic` | Hostnames covered by that gate |
+| Client `access:` | That hostname only |
+| `sso` | That hostname only, for that gate |
 
-Credentials addressed to the gate never reach the backend: Aperio's cookies and an `Authorization` header that opened the gate are stripped.
+- **Refusal behavior:** Browsers redirect to `/aperio/auth`; non-browser callers get `401` (with `WWW-Authenticate: Bearer` when `bearer` or `jwt` is present); `forward` relays the auth endpoint's own response.
+- **Telling the backend who came in:** Enable `identity_headers.visitor: true` on the server to attach `x-aperio-visitor-how` (`session`, `bearer`, `jwt`, `forward`, `share`) and `x-aperio-visitor-id` (email, username, or `x-auth-user`). Inbound `x-aperio-*` headers from visitors are always stripped.
 
-## Telling the backend who came in
+## Share Links
 
-`identity_headers.visitor: true` adds two headers to a gated request: `x-aperio-visitor-how` (`session`, `bearer`, `jwt`, `forward`, or `share`) and `x-aperio-visitor-id` (the email or username, or the `x-auth-user` a `forward` endpoint answered). Inbound `x-aperio-*` headers are always stripped, so a visitor cannot forge them.
+**Module:** `share-links` (optional).
 
-## Share links
+Mint stateless, expiring URLs that grant temporary gate-free access without creating an account:
 
-Provided by the optional `share-links` module. A share link gives temporary access to a gated site without an account:
-
+```bash
+aperio-client api share --hostname app.example.com --path /docs --expire 1d
+# -> https://app.example.com/docs?aperio_share=eyJob3N0IjoiYXBw...9f2c
 ```
-https://app.example.com/docs?aperio_share=eyJob3N0IjoiYXBw...9f2c
-```
 
-Mint one from the dashboard's *Share Links* page or with `aperio-client api share --hostname app.example.com --path /docs --expire 1d`. It is signed with a key derived from the master token and carries the hostname, an optional path prefix, and an expiry (3 days by default). The first visit sets a cookie and redirects to the clean URL. Nothing is stored, so a link cannot be revoked by itself; it expires, or every link dies when the master token changes. Each link is audited as `share_created`. Scope links to a path and keep them short.
+The first visit validates the signature (derived from `APERIO_SERVER_TOKEN`), sets a scoped cookie, and redirects to the clean URL. Audited as `share_created`.
 
-## Examples
+> [!WARNING]
+> Share links are stateless and cannot be individually revoked. Keep expiries short (default 3 days) and narrow `--path`; rotating `APERIO_SERVER_TOKEN` invalidates all outstanding links at once.
 
-[`visitor_auth`](examples/visitor_auth/), [`oidc`](examples/oidc/), [`share_links`](examples/share_links/).
+## Troubleshooting
+
+| Symptom | Likely Cause | Fix |
+| --- | --- | --- |
+| Browser redirected to `/aperio/auth` unexpectedly | Service omitted `access:` and server default is `access: aperio` | Set `access: public` on the service or update server `access` |
+| Visitor gets `504` on a connected service | Server `access` is `deny`, or token lacks `allow_public` under `guard-strict` | Check client logs (`The server says...`) and `aperio-client api explain` |
+| Second client stays out of routing | Clients disagree on `access`, `allowed_ips`, or `denied` | Match policy fields across all clients serving that route |
+| `jwt`, `forward`, `sso`, or `share` unavailable | Corresponding optional module is disabled | Enable `@enterprise-auth` or `share-links` ([Modules](modules.md)) |
+
+## Examples and Next Steps
+
+- **Runnable examples:** [`visitor_auth`](examples/visitor_auth/) (mixed `basic`, `public`, and `allowed_ips`), [`oidc`](examples/oidc/) (per-hostname visitor `sso`), [`share_links`](examples/share_links/) (temporary guest URLs).
+- **Related guides:** [Tokens and Organizations](tokens-and-organizations.md) for tunnel credentials and multi-tenant isolation; [Modules](modules.md) for `@enterprise-auth`.
