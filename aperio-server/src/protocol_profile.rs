@@ -12,7 +12,7 @@
 //! the point: [`reach`] is an exhaustive `match` over every variant of
 //! [`TunnelMessage`], so **a new message type cannot be added without
 //! classifying it.** A document would have been true on the day it was
-//! written. `docs/embedded-profile.md` is checked against this table by a
+//! written. `docs/10-embedded-profile.md` is checked against this table by a
 //! test, so the two cannot drift either.
 //!
 //! What this is not, yet: the server does not gate itself on a declared

@@ -8,6 +8,8 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [preview]
   routing:
     # Every connecting client gets `<random>-preview.example.com` in addition
     # to its other binds. Front the server with wildcard DNS and one wildcard

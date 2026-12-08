@@ -31,7 +31,7 @@ Debug builds read `aperio-dashboard/dist/` from disk at runtime, so a
 | `src/proxy.rs`, `src/proxy/` | Visitor request to tunnel dispatch (HTTP and WebSocket), the visitor gate, the cache path |
 | `src/visitor_auth.rs`, `src/jwt.rs`, `src/forward_auth.rs` | The `access` methods a gate is compiled into |
 | `src/tunnel.rs`, `src/tunnel/` | The tunnel endpoints: the upgrade and its release check, heartbeats and declarations, the TCP and UDP relays |
-| `src/protocol.rs`, `src/protocol_profile.rs` | `TunnelMessage`, the wire protocol (server copy; keep in sync with the client; see [Architecture](../docs/architecture.md#the-tunnel-protocol)), and the [embedded profile](../docs/embedded-profile.md)'s classification of it |
+| `src/protocol.rs`, `src/protocol_profile.rs` | `TunnelMessage`, the wire protocol (server copy; keep in sync with the client; see [08. Architecture](../docs/08-architecture.md#the-tunnel-protocol)), and the [embedded profile](../docs/10-embedded-profile.md)'s classification of it |
 | `src/auth.rs`, `src/auth/` | Dashboard sign-in: sessions, roles and grants, login lockout, OIDC, and the visitor `sso` flow |
 | `src/tls.rs`, `src/tls/` | The built-in HTTPS listener: certificate files, and ACME over TLS-ALPN-01 |
 | `src/share.rs` | Signed share links |
@@ -50,8 +50,7 @@ The admin UI is a separate Vite + React app in
 [`aperio-dashboard/`](../aperio-dashboard/), built by `build.rs` and embedded
 into the binary with `rust-embed`.
 
-Related docs: [Traffic](../docs/traffic.md),
-[Access](../docs/access.md),
-[Tokens and organizations](../docs/tokens-and-organizations.md),
-[Observability](../docs/observability.md),
-[Operations](../docs/operations.md).
+Related docs: [03. Modules](../docs/03-modules.md),
+[04. Access and Tenants](../docs/04-access-and-tenants.md),
+[05. Traffic and Tunnels](../docs/05-traffic-and-tunnels.md),
+[06. Operations and Observability](../docs/06-operations-and-observability.md).

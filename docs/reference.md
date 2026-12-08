@@ -1,10 +1,10 @@
 # Reference
 
-Every setting of both sides, and every HTTP endpoint. The two settings sections are generated from the doc comments in `aperio-config`, the same text an editor shows from the JSON Schema and the dashboard shows beside a field; change the comment, then run `APERIO_BLESS=1 cargo test -p aperio-config reference`. How the settings are written and changed is in [Configuration](configuration.md).
+Every setting of both sides, and every HTTP endpoint. The two settings sections are generated from the doc comments in `aperio-config`, the same text an editor shows from the JSON Schema and the dashboard shows beside a field; change the comment, then run `APERIO_BLESS=1 cargo test -p aperio-config reference`. How the settings are written and changed is in [02. Configuration](02-configuration.md).
 
 ## Client settings
 
-A client setting is a key of `aperio.yaml`, and its variable is derived from the key (see [One name, three spellings](configuration.md#one-name-three-spellings)).
+A client setting is a key of `aperio.yaml`, and its variable is derived from the key (see [One name, three spellings](02-configuration.md#one-name-three-spellings)).
 
 <!-- BEGIN GENERATED client-settings -->
 
@@ -160,7 +160,7 @@ Maps of entries and the keys inside them, which have no flat spelling.
 
 ## Server settings
 
-A server setting is a path of the settings document, changed from the dashboard, `PUT /aperio/api/settings` or an import (see [Changing a setting](configuration.md#changing-a-setting)). The environment holds only the [boot settings](configuration.md#boot-environment). `sites` is written up in [Sites](configuration.md#sites), and `alerts.rules` in [Observability](observability.md#your-own-rules).
+A server setting is a path of the settings document, changed from the dashboard, `PUT /aperio/api/settings` or an import (see [Changing a setting](02-configuration.md#changing-a-setting)). The environment holds only the [boot settings](02-configuration.md#boot-environment). `sites` is written up in [Sites](02-configuration.md#sites), and `alerts.rules` in [06. Operations and Observability](06-operations-and-observability.md#your-own-rules).
 
 <!-- BEGIN GENERATED server-settings -->
 
@@ -518,7 +518,7 @@ Webhook delivery.
 
 ## HTTP endpoints
 
-Every endpoint the server answers, grouped by what it is for. The OpenAPI document at `GET /aperio/api/openapi.json` has the same list with request and response schemas; the dashboard's *API Explorer* renders it, and `aperio-client api` wraps most of these as commands (see [Operations](operations.md#the-admin-api-from-the-command-line)). A test in `aperio-server` fails when an endpoint is missing here.
+Every endpoint the server answers, grouped by what it is for. The OpenAPI document at `GET /aperio/api/openapi.json` has the same list with request and response schemas; the dashboard's *API Explorer* renders it, and `aperio-client api` wraps most of these as commands (see [06. Operations and Observability](06-operations-and-observability.md#part-2-admin-cli-and-server-data)). A test in `aperio-server` fails when an endpoint is missing here.
 
 On the whole `/aperio/api/` surface the credential is a dashboard session or an admin key (`Authorization: Bearer`). Reads need `viewer`, changes `operator`, and users, sessions, settings, organizations and admin keys `admin`; a few server-global endpoints need **the server admin** (`*: admin`). The caller's organization fence applies first, so a child organization sees only its own rows. `security.admin_allowed_ips` fences the dashboard and the API, while the login, the probes, OIDC and the visitor sign-in stay reachable from anywhere.
 
@@ -602,7 +602,7 @@ On the whole `/aperio/api/` surface the credential is a dashboard session or an 
 
 ### Managed public TCP/UDP listeners
 
-See [Public listeners](tunnels.md#public-listeners). What a caller may do with a listener comes with its role in the listener's organization, and the organization's port allocation bounds everyone but the server admin.
+See [Public listeners](05-traffic-and-tunnels.md#public-listeners). What a caller may do with a listener comes with its role in the listener's organization, and the organization's port allocation bounds everyone but the server admin.
 
 | Endpoint | What it does | Credential |
 | --- | --- | --- |

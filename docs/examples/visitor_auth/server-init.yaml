@@ -8,6 +8,8 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [waf]
   # A visitor login in front of every route that does not say otherwise.
   # Clients may write their own `access:` per service, as their token allows.
   access:

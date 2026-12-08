@@ -95,26 +95,26 @@ export const PAGE_GROUPS: { label: string; pages: PageSpec[] }[] = [
   {
     label: 'Overview',
     pages: [
-      { id: 'overview', label: 'Overview', icon: LayoutDashboardIcon, hint: 'Stats & live activity', docs: 'operations.md#live-overview' },
-      { id: 'clients', label: 'Clients', icon: ServerIcon, hint: 'Active tunnel connections', docs: 'operations.md#clients' },
-      { id: 'tunnels', label: 'Tunnels', icon: CableIcon, hint: 'Private services reachable with aperio-client bind', docs: 'tunnels.md', module: 'tunnels' },
+      { id: 'overview', label: 'Overview', icon: LayoutDashboardIcon, hint: 'Stats & live activity', docs: '06-operations-and-observability.md#live-overview' },
+      { id: 'clients', label: 'Clients', icon: ServerIcon, hint: 'Active tunnel connections', docs: '06-operations-and-observability.md#clients' },
+      { id: 'tunnels', label: 'Tunnels', icon: CableIcon, hint: 'Private services reachable with aperio-client bind', docs: '05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels', module: 'tunnels' },
     ],
   },
   {
     label: 'Traffic',
     pages: [
-      { id: 'traffic', label: 'Live Traffic', icon: ActivityIcon, hint: 'Requests in real time, table or console', docs: 'operations.md#live-traffic' },
-      { id: 'breakdown', label: 'Breakdown', icon: ChartPieIcon, hint: 'Traffic by token & hostname', docs: 'operations.md#breakdown', module: 'stats' },
-      { id: 'topology', label: 'Topology', icon: WaypointsIcon, hint: 'Routes, clients & backends as a live map', docs: 'operations.md#topology', module: 'topology' },
+      { id: 'traffic', label: 'Live Traffic', icon: ActivityIcon, hint: 'Requests in real time, table or console', docs: '06-operations-and-observability.md#live-traffic' },
+      { id: 'breakdown', label: 'Breakdown', icon: ChartPieIcon, hint: 'Traffic by token & hostname', docs: '06-operations-and-observability.md#breakdown', module: 'stats' },
+      { id: 'topology', label: 'Topology', icon: WaypointsIcon, hint: 'Routes, clients & backends as a live map', docs: '06-operations-and-observability.md#topology', module: 'topology' },
     ],
   },
   {
     label: 'Access',
     pages: [
-      { id: 'tokens', label: 'API Tokens', icon: KeyRoundIcon, hint: 'Scoped tunnel credentials', docs: 'tokens-and-organizations.md#tunnel-tokens' },
-      { id: 'share', label: 'Share Links', icon: Link2Icon, hint: 'Temporary visitor access', docs: 'access.md#share-links', module: 'share-links' },
-      { id: 'maintenance', label: 'Maintenance', icon: ConstructionIcon, hint: 'Per-hostname 503 switch', docs: 'operations.md#maintenance', module: 'maintenance' },
-      { id: 'scaling', label: 'Autoscaling', icon: GaugeIcon, hint: 'Cold start & scale-out records', docs: 'integrations.md#autoscaling', module: 'scaling' },
+      { id: 'tokens', label: 'API Tokens', icon: KeyRoundIcon, hint: 'Scoped tunnel credentials', docs: '04-access-and-tenants.md#part-2-tunnel-tokens' },
+      { id: 'share', label: 'Share Links', icon: Link2Icon, hint: 'Temporary visitor access', docs: '04-access-and-tenants.md#share-links', module: 'share-links' },
+      { id: 'maintenance', label: 'Maintenance', icon: ConstructionIcon, hint: 'Per-hostname 503 switch', docs: '06-operations-and-observability.md#maintenance', module: 'maintenance' },
+      { id: 'scaling', label: 'Autoscaling', icon: GaugeIcon, hint: 'Cold start & scale-out records', docs: 'modules/observability-and-automation.md#scaling', module: 'scaling' },
     ],
   },
   {
@@ -124,12 +124,12 @@ export const PAGE_GROUPS: { label: string; pages: PageSpec[] }[] = [
       // than as a full-screen page, so the sidebar should not read as if they
       // were eight destinations. The pages themselves still exist, which is
       // what keeps their links working.
-      { id: 'settings', label: 'Settings', icon: Settings2Icon, hint: 'Server, organizations and users', docs: 'operations.md#settings', minRole: 'admin' },
-      { id: 'audit', label: 'Tools', icon: WrenchIcon, hint: 'Audit log, API explorer and config builder', docs: 'operations.md#tools' },
+      { id: 'settings', label: 'Settings', icon: Settings2Icon, hint: 'Server, organizations and users', docs: '06-operations-and-observability.md#settings', minRole: 'admin' },
+      { id: 'audit', label: 'Tools', icon: WrenchIcon, hint: 'Audit log, API explorer and config builder', docs: '06-operations-and-observability.md#tools' },
       // The server itself, as distinct from the traffic through it: the
       // process, its store and its cache, which used to sit at the bottom
       // of the Breakdown page where nobody looking for the server looked.
-      { id: 'server', label: 'Server Health', icon: HeartPulseIcon, hint: 'Process, store and cache health', docs: 'operations.md#breakdown', minRole: 'admin', masterOnly: true },
+      { id: 'server', label: 'Server Health', icon: HeartPulseIcon, hint: 'Process, store and cache health', docs: '06-operations-and-observability.md#breakdown', minRole: 'admin', masterOnly: true },
     ],
   },
 ]

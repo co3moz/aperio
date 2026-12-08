@@ -1,3 +1,13 @@
-# gRPC
+# gRPC (`h2c://`)
 
-A gRPC backend on an `h2c://` target beside an ordinary web app. The proxy in front of the server must forward gRPC as HTTP/2 (nginx `grpc_pass`) for trailers to survive. See [Kinds of service](../../configuration.md#kinds-of-service).
+Forward HTTP/2 gRPC traffic (including trailers) with native `grpc.health.v1.Health/Check` backend probes.
+
+- **Modules:** Base (no extra modules required)
+- **Guide:** [02. Configuration](../../02-configuration.md#service-types)
+
+## Run
+
+```bash
+APERIO_SERVER_TOKEN=apr_grpc_change_me aperio-server
+aperio-client
+```

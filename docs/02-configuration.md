@@ -1,0 +1,195 @@
+# 02. Configuration
+
+Clients are configured with a YAML file (`aperio.yaml`) plus environment variables and CLI flags. The server reads only a tiny boot environment and keeps every other setting in its database, edited live from the dashboard or API.
+
+## Client Configuration
+
+### Writing `aperio.yaml`
+
+Put `aperio.yaml` next to your project (or generate one with `aperio-client init 3000 --hostname app.example.com --access public`):
+
+```yaml
+server:
+  url: https://tunnel.example.com
+  token: ${APERIO_SERVER_TOKEN}
+
+defaults:
+  access: public
+  timeout: 60s
+
+services:
+  web:
+    target: http://localhost:3000
+    hostname: app.example.com
+    health:
+      endpoint: /health
+  api:
+    target: http://localhost:4000
+    hostname: api.example.com
+    limits:
+      concurrent_requests: 8
+```
+
+- Every service sits under `services:` keyed by its [handle](#names) (use `custom_name:` for display labels).
+- Nested blocks (`health:`, `limits:`) merge field by field with `defaults:`.
+- Saving `aperio.yaml` **hot-reloads** within ~5 seconds with zero downtime (startup-only keys log a notice if changed).
+- Durations accept `250ms`, `30s`, `5m`, `2h`, `1d`; sizes accept `512KB`, `10MB`, `1GB`.
+
+### Layers and Includes
+
+The client merges four layers from lowest to highest priority:
+
+**`~/.aperio.yaml` < `./aperio.yaml` < environment < CLI flags**
+
+- Keep shared `server.url` and `server.token` in `~/.aperio.yaml` and per-project `services:` in `./aperio.yaml`.
+- Split large files with `include: [shared/defaults.yaml, services/prod.yaml]` (max depth 5; hot-reload watches included files).
+- Expand secrets from the environment with `${VAR}` or `${VAR:-default}` (bare `$VAR` is untouched). `aperio-client check` warns if secrets are hardcoded.
+
+### One Name, Three Spellings
+
+Every scalar client key derives its environment variable and CLI flag automatically:
+
+| YAML Key | Environment Variable | CLI Flag |
+| --- | --- | --- |
+| `server.token` | `APERIO_SERVER_TOKEN` | `--server-token` |
+| `defaults.timeout` | `APERIO_TIMEOUT` (`defaults.` prefix dropped) | `--timeout` |
+| `health.interval` | `APERIO_HEALTH_INTERVAL` | `--health-interval` |
+| `log_level` | `LOG_LEVEL` | `--log-level` |
+
+Lists use commas (`APERIO_ALLOWED_IPS=10.0.0.0/8,203.0.113.7`), string maps use `k=v`, and blocks accept inline YAML. Only entry maps (`services:`, `tunnels:`, `binds:`) and `include:` require a file.
+
+### Service Types
+
+| Key | Exposes | Notes |
+| --- | --- | --- |
+| `target:` | `http://`, `https://`, `h2c://`, `h2://` (gRPC), or `unix://` | Standard backend proxy |
+| `serve:` | Local static directory | Built-in loopback file server (`Range`, `ETag`, `index.html`) |
+| `tcp_target:` | Raw TCP backend | Dedicated tunnel stream |
+
+#### Static Files (`serve:`)
+
+`aperio-client --serve ./dist` serves a folder directly with no external web server. Set `serve_spa: true` for client-side routers (`index.html` fallback on HTML navigations, `404` for missing assets) and `serve_404: ./dist/404.html` for custom error pages.
+
+> [!WARNING]
+> Everything inside the `serve:` folder is public, including `.env` or `.git/`. Serve a clean build folder like `./dist`. Path traversal (`..`, escaping symlinks) is always blocked.
+
+#### Reaching the Target from the Server (`server_side:`)
+
+Set `server_side: true` on a service when `aperio-server` can dial the target directly instead of routing through the client. Requires enabling the [`server-side`](modules/transport-and-routing.md#server-side) module, listing the target in `security.server_side_targets`, and granting `allow_server_side` on the token.
+
+#### Start Order
+
+`depends_on: [db]` waits up to 60 s for named services to come up before starting; `startup_delay: 2s` adds a fixed delay.
+
+#### Editing Headers
+
+```yaml
+defaults:
+  headers:
+    request:
+      add: { X-Forwarded-Env: staging }
+    response:
+      remove: [Server, X-Powered-By]
+  security_headers: true   # HSTS, X-Frame-Options, nosniff, Referrer-Policy (or map + csp)
+```
+
+Explicit `headers:` rules win over `security_headers`.
+
+### Useful Client Commands
+
+```bash
+aperio-client check                    # Validate config layers, server version, modules, token, targets
+aperio-client init 3000 --hostname app.example.com --access public
+aperio-client completions bash|zsh|fish|elvish|powershell
+```
+
+Whenever the server ignores or overrides a client request (unclaimed hostname, missing token permission, policy mismatch), the client logs `The server says, about <service>: ...` once per connection.
+
+Attach editor autocomplete in `.vscode/settings.json`:
+
+```jsonc
+{
+  "yaml.schemas": {
+    "https://github.com/co3moz/aperio/releases/latest/download/aperio-client.schema.json": ["aperio.yaml"],
+    "https://github.com/co3moz/aperio/releases/latest/download/aperio-server.schema.json": ["server-init.yaml"]
+  }
+}
+```
+
+## Server Configuration
+
+### Boot Environment
+
+The server reads only these variables before opening `aperio.db` (older removed variables fail fast naming their replacement):
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `APERIO_SERVER_TOKEN` | **Required.** Master token for clients and `aperio` admin login. | |
+| `HOST` / `PORT` | Bind address and port. | `0.0.0.0` / `8080` |
+| `APERIO_DATA_DIR` | Data directory (`aperio.db`, `audit.jsonl`, `cache/`, `tls/`). | `./data` |
+| `LOG_LEVEL` | `error`, `warn`, `info`, `debug`, or `trace`. | `info` |
+| `APERIO_REUSEPORT` | `1` enables `SO_REUSEPORT` for zero-downtime restarts. | `0` |
+| `APERIO_BACKUP_KEY` / `_FILE` | 32-byte key (64 hex or base64) encrypting database backups. | |
+| `APERIO_INIT_FILE` | First-start settings file applied once to an empty database. | |
+| `APERIO_MODULES` | Comma-separated modules or `@meta-packs` enabled at startup. | |
+
+### Changing a Setting
+
+Runtime settings live in `aperio.db` and use dotted paths (`proxy.trusted`, `cache.enabled`, `limits.request_body`). Edit them in **Settings** in the dashboard, via `GET`/`PUT /aperio/api/settings`, or via `POST /aperio/api/import`:
+
+- Most changes apply on the next request. Startup-only sections (`tls`, `oidc`, `metrics.enabled`, `otel`, `backup`, `edge.token`, `dashboard.enabled`, `dashboard.webauthn`, `logging.access_log`, `outbound.proxy`) save and report `restart_pending`.
+- Security-sensitive paths require `*: admin` and a sign-in within the last 10 minutes.
+- Secrets read back as `********`; writing `********` keeps the stored secret.
+
+### The First Start
+
+When `APERIO_DATA_DIR` is empty, `APERIO_INIT_FILE` seeds `settings:` (plus optional `tokens`, `users`, `organizations`, `webhooks`, `scaling`, `exposes`). It supports `include:` and `${VAR}` and is read **only once**, so the database remains the single source of truth afterward.
+
+```bash
+aperio-server check server-init.yaml
+APERIO_SERVER_TOKEN=apr_change_me APERIO_INIT_FILE=server-init.yaml aperio-server
+```
+
+### Server CLI
+
+```bash
+aperio-server settings show [--full] [--json]
+aperio-server settings reset [path]         # Escape hatch if locked out (stopped server)
+aperio-server apply FILE                    # Apply settings offline
+aperio-server check FILE                    # Validate a settings document
+aperio-server schema                        # Print server JSON Schema
+aperio-server module list|packs|enable|disable|on-demand
+aperio-server admin create-key|list-keys|revoke-key
+```
+
+### Sites
+
+Define hostname- or path-specific rules on the server (exact host, `*.example.com`, `*-pi.example.com`, or `*`):
+
+```yaml
+settings:
+  sites:
+    - hostname: old.example.com
+      redirect: { url: https://new.example.com, permanent: true, preserve_path: true }
+    - hostname: app.example.com
+      path: /login
+      rate_limit: { rps: 5, burst: 10 }
+```
+
+The most specific matching site wins for `access`, `redirect`, `respond`, `timeout`, `rate_limit`, `canary`, `fallback`, and `pages`; `headers`, `waf`, and `maintenance` accumulate across all matching sites. See the [`sites`](modules/transport-and-routing.md#sites) module guide for full examples.
+
+### Names
+
+Organizations, services, and tunnels use immutable **handles**: lowercase `a-z`, `0-9`, and `_` (max 64 chars). Display labels go in `custom_name:`.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| Editing `server-init.yaml` has no effect on restart | `APERIO_INIT_FILE` runs only on an empty DB; use Dashboard, `/aperio/api/import`, or `aperio-server apply` |
+| Client ignores a key in `aperio.yaml` | Run `aperio-client check` to see if an env var or CLI flag overrode it |
+| Locked out by `security.admin_allowed_ips` | Stop server and run `aperio-server settings reset security.admin_allowed_ips` |
+
+---
+
+**Previous:** [01. Getting Started](01-getting-started.md) | **Next:** [03. Modules](03-modules.md) (turning optional features on and off)

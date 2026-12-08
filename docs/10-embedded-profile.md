@@ -1,29 +1,10 @@
-# The Embedded Profile
+# 10. The Embedded Profile
 
 The minimal subset of the Aperio tunnel protocol (`PROTOCOL_VERSION` 11) required to build a custom client on a memory-constrained device such as an ESP32.
 
-## At a Glance
-
-| Aspect | Value |
-| --- | --- |
-| **Target use case** | Microcontrollers and custom clients that cannot embed `aperio-client`'s full stack |
-| **Source of truth** | Exhaustive classifier in `aperio-server/src/protocol_profile.rs` (CI-verified against this page) |
-| **Required messages** | 9 (`Ping`, `Pong`, `Request`, `Response`, `RequestStart`, `RequestChunk`, `RequestEnd`, `StreamPause`, `StreamResume`) |
-| **Transport** | Standard WebSocket upgrade to `GET /aperio/ws` |
+The classification lives in `aperio-server/src/protocol_profile.rs`, and CI verifies that this page matches every variant of `TunnelMessage`.
 
 ## Connecting
-
-```mermaid
-sequenceDiagram
-  participant D as Embedded Device
-  participant S as aperio-server
-  D->>S: GET /aperio/ws (Authorization: Bearer <token>, x-aperio-release: 0.14.x)
-  S-->>D: 101 Switching Protocols (x-aperio-release: 0.14.y)
-  D->>S: Ping (ServiceDecl list)
-  S-->>D: Pong
-  S->>D: Request (buffered)
-  D-->>S: Response (buffered)
-```
 
 Open `GET /aperio/ws` with `Authorization: Bearer <token>` and `x-aperio-release: <version>`. The server pairs strictly within its own minor release (`0.14.x` with `0.14.y`) and refuses mismatches (or a missing header) with `426` naming both releases. Check the server's `x-aperio-release` response header, then send `Ping` to announce what the device serves (nothing routes before the first `Ping`).
 
@@ -44,12 +25,11 @@ Implement these 9 messages to serve HTTP through the tunnel:
 | `StreamResume` | server to client | the other half of it |
 
 > [!IMPORTANT]
-> - **Respect `StreamPause` / `StreamResume` if you stream:** a 300 KB RAM device cannot absorb an unbounded write backlog. A device that only ever sends buffered `Response` frames never has to originate a pause, but must still pause transmission if asked.
-> - **Prefer v2 binary frames:** JSON with base64 payloads carries a 1.33x memory penalty all at once; binary envelopes avoid that overhead on small MCUs.
+> Respect `StreamPause` / `StreamResume` whenever you stream, and prefer v2 binary frames over base64 JSON (which costs 1.33x RAM all at once).
 
 ## What a Device May Ignore
 
-Parse and discard, or skip entirely. Compression is an *offer*: never sending `CompressionAck` guarantees the server never compresses frames to the device.
+Parse and discard, or skip entirely. Compression is an offer: never sending `CompressionAck` means the server never compresses frames to the device.
 
 | Message | Direction | What it is |
 | --- | --- | --- |
@@ -66,7 +46,7 @@ Parse and discard, or skip entirely. Compression is an *offer*: never sending `C
 
 ## What a Device Is Not Sent
 
-These messages belong to optional client-declared capabilities. A device serving a plain HTTP target never declares them and therefore never receives them:
+These belong to optional client-declared features. A device serving a plain HTTP target never declares them and never receives them:
 
 | Message | Direction | What it is |
 | --- | --- | --- |
@@ -91,11 +71,11 @@ These messages belong to optional client-declared capabilities. A device serving
 | `PublishAck` | server to client | messaging |
 | `PublishRefused` | server to client | messaging |
 
-## Current Guarantees and Design Rationale
+## Design Notes
 
-- **No negotiated profile gate yet:** Today, the server avoids the third table because the device never declares those features, rather than enforcing an explicit handshake profile. Adding a negotiated capability gate is small additive work if a reference C client and conformance suite are built.
-- **Why WebSocket instead of HTTP long-poll:** Both require one TCP socket and one TLS session, and WebSocket framing adds only a few KB (standard in ESP-IDF). Long-polling burns extra sockets per in-flight request, adds a round trip per request, and repeats expensive TLS handshakes unless kept open anyway. Devices that cannot maintain persistent connections due to deep sleep belong behind a local gateway that can.
+- **No negotiated profile gate yet:** Today, the device avoids the third table by not declaring those features.
+- **Why WebSocket over HTTP long-poll:** Both need one TCP socket and one TLS session, and WebSocket framing adds only a few KB (built into ESP-IDF) while avoiding extra sockets, poll round trips, and repeated TLS handshakes. Deep-sleeping devices belong behind a local gateway that holds the tunnel open.
 
-## Examples and Next Steps
+---
 
-- **Related guides:** [Architecture](architecture.md#the-tunnel-protocol) for full tunnel wire details; [Reference](reference.md) for server settings.
+**Previous:** [09. Developing Modules](09-developing-modules.md) | **Reference:** [Settings & API Reference](reference.md)

@@ -8,6 +8,8 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [scaling]
   # Honor client `scaling:` declarations. Off by default, because the client
   # is a lower-trust credential than an operator and this makes it cause
   # outbound calls from the server.

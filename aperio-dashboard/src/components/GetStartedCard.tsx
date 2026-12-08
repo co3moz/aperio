@@ -73,7 +73,7 @@ export function GetStartedCard({ onNavigate }: { onNavigate: (page: Page) => voi
         </pre>
         <a
           className="col-span-full flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-          href={`${DOCS_BASE}getting-started.md`}
+          href={`${DOCS_BASE}01-getting-started.md`}
           target="_blank"
           rel="noreferrer"
         >

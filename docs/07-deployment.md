@@ -1,0 +1,106 @@
+# 07. Deployment
+
+Put Aperio into production with containers, Linux packages, or Kubernetes, terminate HTTPS safely, run backups, and upgrade without downtime.
+
+## Production Installations
+
+### Docker
+
+Run one `aperio-server:<version>` container with a persistent `/app/data` volume:
+
+```bash
+docker run -d --name aperio-server \
+  -p 80:8080 -p 443:443 \
+  -e APERIO_SERVER_TOKEN="$(openssl rand -hex 32)" \
+  -e APERIO_MODULES="@hardened,tls,cache" \
+  -v "$(pwd)/data:/app/data" \
+  ghcr.io/co3moz/aperio-server:<version>
+```
+
+> [!NOTE]
+> Linux server releases use `glibc` (`debian:bookworm-slim` container base) so optional modules can load cleanly at runtime.
+
+### Linux Packages & `systemd` (`.deb` / `.rpm`)
+
+```bash
+sudo dpkg -i aperio-server_<version>_amd64.deb      # or: sudo rpm -i aperio-server-<version>-1.x86_64.rpm
+sudoedit /etc/aperio/aperio-server.env              # set APERIO_SERVER_TOKEN and optional APERIO_MODULES
+sudo systemctl enable --now aperio-server
+
+sudo install -o root -g aperio -m 0640 /etc/aperio/aperio-client.yaml.example /etc/aperio/myapp.yaml
+sudoedit /etc/aperio/myapp.yaml
+sudo systemctl enable --now aperio-client@myapp
+```
+
+- Binaries: `/usr/bin/aperio-server`, `/usr/bin/aperio-client`
+- State: `/var/lib/aperio`, `/var/lib/aperio-client/<instance>`
+- Upgrades never overwrite `/etc/aperio/*`. Moving `APERIO_DATA_DIR` under the hardened systemd unit needs `sudo systemctl edit aperio-server` with `Environment=APERIO_DATA_DIR=...` and `ReadWritePaths=...`.
+
+### Kubernetes (Helm Chart & Sidecars)
+
+Deploy `aperio-server` as a single-replica StatefulSet (SQLite takes one writer) using [`tools/charts/aperio-server`](../tools/charts/aperio-server/):
+
+```bash
+kubectl create secret generic aperio-token --from-literal=token="$(openssl rand -hex 32)"
+helm install aperio ./tools/charts/aperio-server --set existingSecret=aperio-token \
+  --set image.tag=<version> --set ingress.enabled=true --set ingress.hosts[0].host=tunnel.example.com
+```
+
+- Liveness probe: `/aperio/healthz`; readiness probe: `/aperio/readyz` (`503` immediately on shutdown).
+- Run `aperio-client` as a sidecar inside workload pods pointing at `http://127.0.0.1:<port>` so scaling replicas scales tunnel capacity automatically.
+
+## In Front of the Server (HTTPS)
+
+Never expose the plain HTTP `PORT` directly to the internet. Pick one of two options:
+
+1. **Built-in HTTPS ([`tls`](modules/transport-and-routing.md#tls) module):** Aperio terminates TLS on port 443 with PEM hot-reload and automatic Let's Encrypt ACME TLS-ALPN-01 certificates (including on-demand certificates for connected client hostnames). Point clients at `https://`.
+2. **Reverse proxy or CDN (Nginx, Caddy, Traefik, Cloudflare):** Configure `proxy.trusted` (proxy/CDN CIDRs) or `proxy.real_ip_header` (e.g. `CF-Connecting-IP`) so visitor IPs resolve safely. For dynamic hostnames with Caddy/Traefik, enable [`edge`](modules/observability-and-automation.md#edge).
+
+> [!WARNING]
+> Never trust `X-Forwarded-For` unless `aperio-server` is reachable **only** through your trusted proxy; otherwise visitors can spoof their IP.
+
+## Before Going Live
+
+- [ ] Choose your module profile (`@hardened`, `@observability`, and consider disabling `inspector` on busy edge nodes).
+- [ ] Use a 32-byte random `APERIO_SERVER_TOKEN`, scoped client tokens, named users with MFA, and seeded canary tokens ([`guard-canary`](modules/security.md#guard-canary)).
+- [ ] Terminate HTTPS and restrict `security.admin_allowed_ips` to your operator network.
+- [ ] Decide between default `access: aperio` and strict `access: deny`; review `limits.*`.
+- [ ] On multi-tenant servers, set `outbound.allowlist` or `outbound.block_private` ([`guard-outbound`](modules/security.md#guard-outbound)).
+- [ ] Schedule encrypted backups ([`ops-data`](modules/observability-and-automation.md#ops-data)), scrape `/aperio/metrics`, and ship `audit.jsonl` off-host.
+- [ ] Check `aperio-server settings show` and ensure startup logs report no `ulimit -n` or memory warnings.
+
+## Restoring a Backup
+
+1. Stop `aperio-server`.
+2. Move existing `aperio.db`, `aperio.db-wal`, and `aperio.db-shm` aside.
+3. Decrypt directly to `$APERIO_DATA_DIR/aperio.db` and make sure **no `-wal` or `-shm` file remains beside it**:
+   ```bash
+   aperio-server backup decrypt <snapshot> "$APERIO_DATA_DIR/aperio.db"
+   ```
+4. Restore file ownership (`aperio:aperio` on systemd) and start the server.
+
+## Upgrading
+
+**Same-minor pairing:** `aperio-server` and `aperio-client` pair strictly within the same `major.minor` release (`0.14.x` with `0.14.y`). Mismatched peers get `426` naming both versions and reconnect automatically once updated.
+
+1. Read [CHANGELOG.md](../CHANGELOG.md) for **Breaking** entries.
+2. Export settings and validate them with the new binary (`aperio-server check`).
+3. Back up `aperio.db`.
+4. Upgrade `aperio-server` (with `APERIO_REUSEPORT=1` on Unix, start the new process before sending `SIGTERM` to the old one for zero-downtime drain).
+5. On a minor jump, upgrade all `aperio-client` instances right after.
+6. Run `aperio-server audit verify`.
+
+### Upgrading to 0.14+ (Modular)
+
+- **Default visitor gate is now `access: aperio`** (live undeclared routes ask for Aperio login instead of `504`; set `access: deny` to keep the old default).
+- **Generous Base limits:** `request_body: 100MB`, `concurrent_requests: 1000`, `tunnels: 256`, `ip_rate: 500/50`.
+- **Linux `glibc` binaries:** Official Linux builds switched from static `musl` to `linux-gnu` (`debian:bookworm-slim`).
+- **Protocol v11:** Upgrade server and clients together.
+
+### Upgrading from 0.12
+
+Run `aperio-server check` and `aperio-client check` on your 0.12 configs; both binaries name every moved key and replacement.
+
+---
+
+**Previous:** [06. Operations and Observability](06-operations-and-observability.md) | **Next:** [08. Architecture](08-architecture.md) (wire protocol, request pipeline, and trust boundaries)

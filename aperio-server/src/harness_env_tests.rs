@@ -146,7 +146,7 @@ fn every_harness_env_var_is_one_a_binary_reads() {
   ] {
     collect_literals(&root.join(crate_dir), &mut known);
   }
-  let documented = ["docs/configuration.md", "docs/reference.md"]
+  let documented = ["docs/02-configuration.md", "docs/reference.md"]
     .iter()
     .map(|p| std::fs::read_to_string(root.join(p)).unwrap_or_default())
     .collect::<Vec<_>>()

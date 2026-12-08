@@ -1,87 +1,95 @@
 # <img src="docs/assets/aperio-mark.svg" alt="" height="30"> Aperio
 
-Expose a local service through one outbound connection. The client needs no inbound port. Aperio is self-hosted and written in Rust.
-
-```
-        Public request                        Outbound WebSocket tunnel
-[ Visitor ] ────────────▶ [ aperio-server ] ◀═══════════════════════ [ aperio-client ]
-                                 │                                          │
-                                 ▼                                          ▼
-                        Admin dashboard /aperio                     [ Local backend ]
-```
+Expose a local service through one outbound connection. The client needs no inbound port. Aperio is self-hosted, modular, and written in Rust.
 
 - **It is yours.** Two binaries you run: no account, no third-party relay, nothing priced per tunnel.
-- **Nothing else to run.** The server keeps its state in a SQLite file beside it and carries its dashboard inside the binary.
-- **Modular by design.** A lean core (`aperio-server:<version>`) with optional capabilities packaged as dynamic modules (`.so`/`.dylib`/`.dll`, C-ABI v1) and curated `@meta-packs` (`@hardened`, `@enterprise-auth`, `@saas`, `@observability`).
-- **One connection out.** The client dials the server, so the machine serving your app can sit behind NAT or a firewall that allows nothing inbound.
-- **Small.** Measured on an Apple M-series machine, the server binary is about 14 MB and the client's 6 MB, each using about as much memory at idle.
+- **Nothing else to run.** State lives in a single SQLite file and the admin dashboard is built in.
+- **Modular.** Start with a small core and turn extra features on or off whenever you need them.
+- **One connection out.** The client dials the server, so your app can sit behind NAT or a strict firewall.
+- **Small.** Measured on Apple Silicon, `aperio-server` is ~14 MB and `aperio-client` is ~6 MB.
 
-[![The Aperio admin dashboard](docs/images/dashboard-overview.png)](docs/operations.md)
+[![The Aperio admin dashboard](docs/images/dashboard-overview.png)](docs/06-operations-and-observability.md)
 
-## Quick start
+## Install
 
-```bash
-# Server, on a public machine
-docker run -d -p 8080:8080 -v "$(pwd)/data:/app/data" \
-  -e APERIO_SERVER_TOKEN="a-long-random-string" \
-  ghcr.io/co3moz/aperio-server:latest
-
-# Client, next to a service on port 3000 (Linux host networking)
-docker run -d --network host \
-  -e APERIO_SERVER_URL="http://your-server-ip:8080" \
-  -e APERIO_SERVER_TOKEN="a-long-random-string" \
-  -e APERIO_TARGET="http://localhost:3000" \
-  -e APERIO_HOSTNAME='*' \
-  -e APERIO_ACCESS=public \
-  ghcr.io/co3moz/aperio-client:latest
-```
-
-Open `http://your-server-ip:8080`. The dashboard is at `/aperio` (user `aperio`, password: the token). By default, live routes require your Aperio dashboard login (`access: aperio`), so passing `APERIO_ACCESS=public` opens the route to anonymous visitors and `APERIO_HOSTNAME='*'` serves every hostname nothing else claims.
-
-Without Docker, `curl -sSf https://raw.githubusercontent.com/co3moz/aperio/master/install.sh | sh`, `brew install --formula https://github.com/co3moz/aperio/releases/latest/download/aperio-client.rb`, or the `.deb`/`.rpm` on every release:
+### Linux / macOS (install script)
 
 ```bash
-aperio-client 3000 --server-url https://tunnel.example.com --server-token a-long-random-string --hostname '*' --access public
+curl -sSf https://raw.githubusercontent.com/co3moz/aperio/master/install.sh | sh
 ```
 
-[Getting Started](docs/getting-started.md) walks through it.
+### Homebrew (macOS / Linux)
 
-## What it does
+```bash
+brew install --formula https://github.com/co3moz/aperio/releases/latest/download/aperio-client.rb
+```
 
-| | |
-| --- | --- |
-| **Carries** | HTTP/1.1 and HTTP/2, WebSockets, gRPC, static files with no backend, raw TCP and UDP, messages between clients |
-| **Routes** | hostname and path binds, round-robin, primary and standby tiers, sticky sessions, canary splits, random subdomains, in-flight failover |
-| **Protects** | a visitor gate (passwords, bearer keys, JWT, SSO, your own endpoint), share links, scoped tokens, organizations, passkeys and TOTP for operators |
-| **Operates** | adaptive modular dashboard, request inspector with replay, maintenance mode, two-tier memory/disk response cache, autoscaling hooks, Prometheus, OpenTelemetry, tamper-evident audit log, webhooks, dynamic C-ABI modules |
+### Scoop (Windows)
 
-Use it to show work in progress on a real URL, give every pull request a preview, publish from behind NAT, reach a private database in an incident, or run a tunnel service for other teams.
+```powershell
+scoop install https://github.com/co3moz/aperio/releases/latest/download/aperio-client.json
+```
+
+### Linux packages (`.deb` / `.rpm`)
+
+Download from the [latest release](https://github.com/co3moz/aperio/releases/latest):
+
+```bash
+sudo dpkg -i aperio-server_<version>_amd64.deb
+# or: sudo rpm -i aperio-server-<version>-1.x86_64.rpm
+```
+
+### Docker
+
+```bash
+docker pull ghcr.io/co3moz/aperio-server:latest
+docker pull ghcr.io/co3moz/aperio-client:latest
+```
+
+## Quick Start
+
+Start `aperio-server` on a public host:
+
+```bash
+APERIO_SERVER_TOKEN="a-long-random-string" aperio-server
+```
+
+Connect `aperio-client` next to a local app on port `3000`:
+
+```bash
+aperio-client 3000 \
+  --server-url http://your-server-ip:8080 \
+  --server-token a-long-random-string \
+  --hostname '*' \
+  --access public
+```
+
+Open `http://your-server-ip:8080` to view your app, and `/aperio` for the dashboard (user `aperio`, password: your token). Live routes require your Aperio dashboard login by default (`access: aperio`), so `--access public` opens the route to everyone.
+
+See [01 Getting Started](docs/01-getting-started.md) for Docker commands and multi-service setup.
 
 ## Documentation
 
-- [Getting Started](docs/getting-started.md): a server and a client in five minutes.
-- [Configuration](docs/configuration.md): how the client's file and the server's settings work.
-- [Modules](docs/modules.md): dynamic module system, catalog, `@meta-packs`, on-demand activation, and third-party SDK.
-- [Reference](docs/reference.md): every setting and every endpoint.
-- [Access](docs/access.md): who may visit a site.
-- [Tokens and Organizations](docs/tokens-and-organizations.md): who may connect and administer, and tenancy.
-- [Traffic](docs/traffic.md): routing, connections, failover, caching and limits.
-- [Tunnels](docs/tunnels.md): TCP and UDP tunnels, public listeners, preview environments.
-- [Integrations](docs/integrations.md): messages between clients, autoscaling, edge proxies.
-- [Operations](docs/operations.md): the dashboard, the admin API and CLI, the server's data.
-- [Observability](docs/observability.md): metrics, traces, alerts, logs, audit, webhooks.
-- [Deployment](docs/deployment.md): packages, Kubernetes, going live, upgrading.
-- [Architecture](docs/architecture.md): the protocol, a request's path, and the trust boundaries.
-- [Examples](docs/examples/README.md): runnable configurations, one folder per scenario.
+Read in order from `01` to `09`, or jump straight to a module or setting:
+
+1. [01 Getting Started](docs/01-getting-started.md): install, run your first tunnel, and verify it.
+2. [02 Configuration](docs/02-configuration.md): client `aperio.yaml`, server settings, and `sites`.
+3. [03 Modules](docs/03-modules.md): how to turn features on and off, meta-packs, and client `requires:`.
+4. [04 Access and Tenants](docs/04-access-and-tenants.md): visitor login gates, tunnel tokens, users, and organizations.
+5. [05 Traffic and Tunnels](docs/05-traffic-and-tunnels.md): routing, caching, failover, limits, and private/public TCP/UDP tunnels.
+6. [06 Operations and Observability](docs/06-operations-and-observability.md): dashboard, CLI, metrics, traces, alerts, audit log, webhooks, and integrations.
+7. [07 Deployment](docs/07-deployment.md): containers, packages, Kubernetes, HTTPS, backups, and upgrades.
+8. [08 Architecture](docs/08-architecture.md): tunnel protocol, request pipeline, storage, and trust boundaries.
+9. [09 Developing Modules](docs/09-developing-modules.md): building custom server plugins.
+
+- [Module Catalog](docs/modules/README.md): individual guide and example for every module.
+- [Reference](docs/reference.md): every setting and every HTTP endpoint.
+- [Examples](docs/examples/README.md): runnable configs, one folder per scenario.
 
 ## Security
 
-Serve the server over HTTPS, from its own listener with a Let's Encrypt certificate or from a proxy in front, give clients scoped tokens, and treat the master token like a root password. Releases are signed with [Sigstore](https://www.sigstore.dev/) and carry build provenance and an SBOM; see [SECURITY.md](SECURITY.md#verifying-a-release). Report a vulnerability [privately](https://github.com/co3moz/aperio/security/advisories/new), never as a public issue.
+Serve `aperio-server` over HTTPS (built-in Let's Encrypt or a reverse proxy), give clients scoped tokens instead of the master token, and verify signed releases using [SECURITY.md](SECURITY.md#verifying-a-release). Report vulnerabilities [privately](https://github.com/co3moz/aperio/security/advisories/new).
 
-## Contributing
+## Contributing & License
 
-Bug reports, reproductions and documentation fixes are as welcome as code. See [CONTRIBUTING.md](CONTRIBUTING.md); ideas live in [GitHub Issues](https://github.com/co3moz/aperio/issues).
-
-## License
-
-Open-source and free to use.
+Open-source and free to use. See [CONTRIBUTING.md](CONTRIBUTING.md) and [GitHub Issues](https://github.com/co3moz/aperio/issues).

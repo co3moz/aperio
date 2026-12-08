@@ -8,6 +8,8 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
+  modules:
+    enabled: [auth-oidc]
   # Visitors sign in at your identity provider before anything proxied
   # reaches them. It is their sign-in alone: a session for the hostname they
   # signed in on, which opens the site and nothing of Aperio. Register

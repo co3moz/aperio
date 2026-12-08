@@ -11,14 +11,14 @@ use super::*;
 /// than none, because a device implementer reads it as complete.
 #[test]
 fn the_document_lists_every_message_the_protocol_has() {
-  let doc = include_str!("../../docs/embedded-profile.md");
+  let doc = include_str!("../../docs/10-embedded-profile.md");
   let missing: Vec<String> = variant_names()
     .into_iter()
     .filter(|name| !doc.contains(&format!("`{name}`")))
     .collect();
   assert!(
     missing.is_empty(),
-    "docs/embedded-profile.md does not mention: {missing:?}. \
+    "docs/10-embedded-profile.md does not mention: {missing:?}. \
      A new message type has to be classified for a device, not only added."
   );
 }
@@ -28,7 +28,7 @@ fn the_document_lists_every_message_the_protocol_has() {
 /// writing handlers for something nobody sends.
 #[test]
 fn the_document_invents_no_messages() {
-  let doc = include_str!("../../docs/embedded-profile.md");
+  let doc = include_str!("../../docs/10-embedded-profile.md");
   let known = variant_names();
   // Backticked CamelCase words in the table rows are message names.
   let mut invented = Vec::new();

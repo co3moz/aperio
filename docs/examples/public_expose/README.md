@@ -1,3 +1,16 @@
-# Public listener
+# Public TCP Listener (`exposes`)
 
-The server opens port 2222 and relays it into the `ssh` tunnel the client declares, so `ssh -p 2222 user@tunnel.example.com` reaches the client's sshd. Create the listener from the dashboard's **Tunnels** page or with `aperio-client api expose create --file expose.json`, and allow the port through the server's firewall. See [Public listeners](../../tunnels.md#public-listeners).
+Open port `2222` on `aperio-server` and relay connections straight into a client's declared `ssh` tunnel (`ssh -p 2222 user@tunnel.example.com`).
+
+- **Modules:** [`exposes`](../../modules/transport-and-routing.md#exposes) (plus default [`tunnels`](../../modules/starter.md#tunnels))
+- **Guide:** [05. Traffic and Tunnels](../../05-traffic-and-tunnels.md#public-listeners)
+
+## Run
+
+Allow port `2222` through the server firewall or Docker, then:
+
+```bash
+APERIO_MODULES=exposes APERIO_SERVER_TOKEN=apr_expose_change_me aperio-server
+aperio-client
+aperio-client api expose create --file expose.json
+```

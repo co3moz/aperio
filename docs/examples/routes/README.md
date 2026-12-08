@@ -1,3 +1,13 @@
-# Sites that answer by themselves
+# Static Server-Only Sites
 
-Redirects and fixed responses served by the server with no client: a site with `redirect` or `respond` in `server-init.yaml`. See [Sites](../../configuration.md#sites).
+Serve redirects (`redirect`) and fixed responses (`respond`) directly from `aperio-server` with no connected client.
+
+- **Modules:** [`sites`](../../modules/transport-and-routing.md#sites)
+- **Guide:** [02. Configuration](../../02-configuration.md#sites)
+
+## Run
+
+```bash
+APERIO_SERVER_TOKEN=apr_routes_change_me APERIO_INIT_FILE=server-init.yaml aperio-server
+aperio-client
+```

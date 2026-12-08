@@ -1,9 +1,14 @@
-# Messages between clients
+# Messages Between Clients (`pubsub`)
 
-`aperio.yaml` reacts: it subscribes to `deploy/#`, runs `./deploy.sh` for `deploy/web`, and opens both local faces. `aperio-publisher.yaml` only publishes, with a token scoped to `deploy/#`. Run the reacting side from this folder, then:
+Organization-scoped topic messaging over existing tunnels with `run:` command triggers and local HTTP/MQTT listeners.
+
+- **Modules:** [`pubsub`](../../modules/observability-and-automation.md#pubsub)
+- **Guide:** [06. Operations and Observability](../../06-operations-and-observability.md#part-4-integrations)
+
+## Run
 
 ```bash
-curl -X POST 'http://127.0.0.1:1888/publish?topic=deploy%2Fweb' --data 'v1.9.2'
+APERIO_MODULES=pubsub APERIO_SERVER_TOKEN=apr_messaging_change_me aperio-server
+aperio-client
+aperio-client --config aperio-publisher.yaml
 ```
-
-See [Messages between clients](../../integrations.md#messages-between-clients).

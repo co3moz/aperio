@@ -13,23 +13,23 @@ import { useI18n } from '@/i18n'
 export const GLOSSARY = {
   bind: {
     definition: 'A bind is the hostname or path prefix a client claims; a request matching it is routed to that client.',
-    docs: 'traffic.md#routing',
+    docs: '05-traffic-and-tunnels.md#routing',
   },
   draining: {
     definition: 'A draining client has announced it is shutting down: it gets no new requests and finishes the ones in flight.',
-    docs: 'traffic.md#the-client-keeps-itself-up',
+    docs: '05-traffic-and-tunnels.md#failover-health-probes-and-resilience',
   },
   ejected: {
     definition: 'An ejected service failed too often under real traffic and is out of rotation for a while, even if its health probe is green.',
-    docs: 'traffic.md#a-client-keeps-failing',
+    docs: '05-traffic-and-tunnels.md#failover-health-probes-and-resilience',
   },
   canary: {
     definition: 'A canary token is a decoy: it serves nothing, and any attempt to use it raises an alert, so a leaked copy surfaces itself.',
-    docs: 'deployment.md#before-going-live',
+    docs: '07-deployment.md#before-going-live',
   },
   expose: {
     definition: 'An expose entry opens a raw public port on the server that relays into a tunnel a client declared, with no second client needed.',
-    docs: 'tunnels.md#public-listeners',
+    docs: '05-traffic-and-tunnels.md#public-listeners',
   },
 } as const
 
