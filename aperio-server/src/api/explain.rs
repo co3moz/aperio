@@ -530,9 +530,13 @@ pub(crate) async fn explain_handler(
       "waf.none_configured",
       "no site has waf rules",
     ));
-  } else if !state.modules.has_dynamic_module("waf") {
-    let detail =
-      "503: a site's waf rules cover this path and the waf module is not running".to_string();
+  } else if let Some(module) = state
+    .modules
+    .unenforced(aperio_config::modules::guard::SITES_WAF)
+  {
+    let detail = format!(
+      "503: a site's waf rules cover this path and the module enforcing them (`{module}`) is not running"
+    );
     decided(
       &mut outcome,
       "waf",
@@ -555,11 +559,15 @@ pub(crate) async fn explain_handler(
 
   // 5. Per-route rate limit. Reported as the rule, never consumed: asking
   // why a request is refused must not spend the budget it is asking about.
+  let rate_limit_unenforced = state
+    .modules
+    .unenforced(aperio_config::modules::guard::SITES_RATE_LIMIT);
   match cfg.sites.rate_limit_for(Some(&hostname), &path, None) {
-    Some(_) if !state.modules.has_dynamic_module("rate-limit") => {
-      let detail =
-        "503: a site's rate_limit covers this path and the rate-limit module is not running"
-          .to_string();
+    Some(_) if rate_limit_unenforced.is_some() => {
+      let module = rate_limit_unenforced.unwrap_or_default();
+      let detail = format!(
+        "503: a site's rate_limit covers this path and the module enforcing it (`{module}`) is not running"
+      );
       decided(
         &mut outcome,
         "route_rate_limit",

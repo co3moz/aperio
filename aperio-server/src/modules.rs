@@ -891,6 +891,18 @@ impl ModuleHost {
   }
 
   /// Asks module `id` a named question (`CAP_QUERY`). `None` while the
+  /// The module that enforces setting `key` when it is not running, so the
+  /// caller refuses what the setting covers rather than letting it through
+  /// unenforced; `None` while the module runs. A setting no catalog module
+  /// enforces is reported as unenforced too.
+  pub(crate) fn unenforced(&self, key: &str) -> Option<&'static str> {
+    match aperio_config::modules::guard_owner(key) {
+      Some(id) if self.has_dynamic_module(id) => None,
+      Some(id) => Some(id),
+      None => Some("(no module)"),
+    }
+  }
+
   /// module is not active, does not answer queries, or does not know `name`.
   pub(crate) fn query(
     &self,

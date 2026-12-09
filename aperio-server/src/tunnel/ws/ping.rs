@@ -374,18 +374,20 @@ impl ConnCtx {
       return false;
     }
 
-    // `security.token_pinning` is the `guard-pinning` module's to enforce, and
-    // the server has no pinning of its own. With the setting on and the module
+    // `security.token_pinning` is enforced by the module the catalog names
+    // for it, and the server has no pinning of its own. With the setting on and the module
     // not running, a dynamic-token client is refused rather than admitted
     // unpinned: an operator who switched pinning on is told it is not held,
     // instead of believing it is.
     if state.config().token_pinning
       && perms.token_id.is_some()
-      && !state.modules.has_dynamic_module("guard-pinning")
+      && let Some(module) = state
+        .modules
+        .unenforced(aperio_config::modules::guard::TOKEN_PINNING)
     {
       warn!(
-        "Token pinning is on but the guard-pinning module is not loaded; refusing client {} (enable the module, or turn security.token_pinning off)",
-        client_id
+        "Token pinning is on but the module enforcing it (`{}`) is not loaded; refusing client {} (enable the module, or turn security.token_pinning off)",
+        module, client_id
       );
       return false;
     }

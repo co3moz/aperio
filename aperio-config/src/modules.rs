@@ -41,6 +41,11 @@ pub struct ModuleCatalogEntry {
   /// sections, never pruned from the schema when it is inactive, because the
   /// feature that owns them still needs them.
   pub reads: &'static [&'static str],
+  /// Settings this module enforces. While one of them is in use and the
+  /// module is not running, the server refuses what the setting covers
+  /// instead of letting it through unenforced. The server asks by setting,
+  /// through [`guard_owner`], and names no module itself.
+  pub guards: &'static [&'static str],
 }
 
 /// The official modules: each one a library of its own under `modules/`,
@@ -56,6 +61,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Per-message zlib compression for tunnel frames",
     settings_sections: &["advanced.compression"],
     reads: &[],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "maintenance",
@@ -65,6 +71,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Manual maintenance mode switch and recurring timezone maintenance schedules",
     settings_sections: &[],
     reads: &["sites"],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "waf",
@@ -74,6 +81,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Request firewall: every site's `waf` rules and its own global rules",
     settings_sections: &[],
     reads: &["sites"],
+    guards: &[guard::SITES_WAF],
   },
   ModuleCatalogEntry {
     id: "guard-pinning",
@@ -83,6 +91,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Trust-on-first-use device key token pinning",
     settings_sections: &["security.token_pinning"],
     reads: &[],
+    guards: &[guard::TOKEN_PINNING],
   },
   ModuleCatalogEntry {
     id: "guard-canary",
@@ -92,6 +101,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Canary decoy tokens, token expiry early warnings, and new-IP detection",
     settings_sections: &["security.token_expiry_warning"],
     reads: &[],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "guard-stealth",
@@ -101,6 +111,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Stealth 504 response masking for closed and IP-fenced routes",
     settings_sections: &[],
     reads: &[],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "rate-limit",
@@ -110,6 +121,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Per-site route rate limits (`sites[].rate_limit`) and an optional extra per-visitor bucket",
     settings_sections: &[],
     reads: &["sites"],
+    guards: &[guard::SITES_RATE_LIMIT],
   },
   ModuleCatalogEntry {
     id: "quotas",
@@ -119,6 +131,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Per-token RPS/daily quotas, per-organization monthly quotas, and client bandwidth pacing",
     settings_sections: &[],
     reads: &[],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "analytics",
@@ -128,6 +141,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Stage latency stats, slow endpoints, route trends, and uptime SLA",
     settings_sections: &["uptime"],
     reads: &[],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "alerts",
@@ -137,6 +151,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Built-in threshold alerts and operator-defined alert rules DSL",
     settings_sections: &["alerts"],
     reads: &[],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "webhooks",
@@ -146,6 +161,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Outbound signed webhook delivery with retries and delivery log",
     settings_sections: &["webhooks"],
     reads: &[],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "inbox",
@@ -155,6 +171,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Inbound webhook persistence, inspection, and refire",
     settings_sections: &[],
     reads: &["inspector.redact", "retention.captures"],
+    guards: &[],
   },
   ModuleCatalogEntry {
     id: "edge",
@@ -164,8 +181,28 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     description: "Traefik dynamic configuration and edge ask endpoints",
     settings_sections: &["edge"],
     reads: &[],
+    guards: &[],
   },
 ];
+
+/// Settings a module enforces, as [`ModuleCatalogEntry::guards`] names them
+/// and the server asks [`guard_owner`] about them.
+pub mod guard {
+  /// A site's `waf` rules.
+  pub const SITES_WAF: &str = "sites.waf";
+  /// A site's `rate_limit` buckets.
+  pub const SITES_RATE_LIMIT: &str = "sites.rate_limit";
+  /// `security.token_pinning`.
+  pub const TOKEN_PINNING: &str = "security.token_pinning";
+}
+
+/// The module that enforces setting `key` (see [`ModuleCatalogEntry::guards`]).
+pub fn guard_owner(key: &str) -> Option<&'static str> {
+  OFFICIAL_MODULES
+    .iter()
+    .find(|m| m.guards.contains(&key))
+    .map(|m| m.id)
+}
 
 /// Ids that name a built-in feature of the server rather than a module. Each
 /// was a catalog entry once; a settings document or a client that still names

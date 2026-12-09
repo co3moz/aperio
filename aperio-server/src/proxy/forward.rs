@@ -1082,16 +1082,22 @@ fn module_refusal(status: u16, body: String, headers: Vec<(String, String)>) -> 
 }
 
 /// The module a site rule on this route needs and that is not running, if
-/// any: `waf` for a site's `waf` rules, `rate-limit` for its `rate_limit`.
+/// any, found through the catalog by the setting it enforces.
 fn missing_site_module(state: &AppState, host: Option<&str>, path: &str) -> Option<&'static str> {
   let cfg = state.config();
-  if cfg.sites.waf_on_route(host, path) && !state.modules.has_dynamic_module("waf") {
-    return Some("waf");
+  if cfg.sites.waf_on_route(host, path)
+    && let Some(id) = state
+      .modules
+      .unenforced(aperio_config::modules::guard::SITES_WAF)
+  {
+    return Some(id);
   }
   if cfg.sites.rate_limit_for(host, path, None).is_some()
-    && !state.modules.has_dynamic_module("rate-limit")
+    && let Some(id) = state
+      .modules
+      .unenforced(aperio_config::modules::guard::SITES_RATE_LIMIT)
   {
-    return Some("rate-limit");
+    return Some(id);
   }
   None
 }

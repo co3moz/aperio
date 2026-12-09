@@ -35,6 +35,7 @@ fn entry(id: &'static str, requires: &'static [&'static str]) -> ModuleCatalogEn
     description: "",
     settings_sections: &[],
     reads: &[],
+    guards: &[],
   }
 }
 
@@ -110,4 +111,20 @@ fn every_catalog_module_is_a_crate_of_its_own_and_every_crate_is_listed() {
     );
   }
   assert_eq!(crates.len(), OFFICIAL_MODULES.len());
+}
+
+#[test]
+fn every_enforced_setting_has_one_module() {
+  assert_eq!(guard_owner("sites.waf"), Some("waf"));
+  assert_eq!(guard_owner("sites.rate_limit"), Some("rate-limit"));
+  assert_eq!(guard_owner("security.token_pinning"), Some("guard-pinning"));
+  assert_eq!(guard_owner("sites.cache"), None);
+  let mut keys: Vec<&str> = OFFICIAL_MODULES
+    .iter()
+    .flat_map(|m| m.guards.iter().copied())
+    .collect();
+  let n = keys.len();
+  keys.sort();
+  keys.dedup();
+  assert_eq!(keys.len(), n, "a setting enforced by two modules");
 }
