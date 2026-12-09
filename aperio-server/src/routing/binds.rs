@@ -50,11 +50,9 @@ pub(crate) fn normalize_path_bind(bind: &str) -> Option<String> {
   Some(with_slash)
 }
 
-/// Checks whether `uri_path` matches a path `bind` on a segment boundary,
-/// preventing `/apixyz` from matching a bind of `/api`.
-pub(crate) fn path_matches_bind(uri_path: &str, bind: &str) -> bool {
-  uri_path == bind || uri_path.starts_with(&format!("{}/", bind))
-}
+/// Checks whether a path falls under a bind on a segment boundary; shared
+/// with the modules that act on sites.
+pub(crate) use aperio_config::site_rules::path_matches_bind;
 
 /// Decodes single-level percent-encoding in a path (`%2e` → `.`, `%2f` → `/`),
 /// mirroring the one decode a backend performs before resolving the path.

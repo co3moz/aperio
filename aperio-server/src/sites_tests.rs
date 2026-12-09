@@ -143,49 +143,6 @@ fn request_headers_layer_the_same_way() {
 }
 
 #[test]
-fn a_hostname_with_a_rule_of_its_own_still_gets_the_rules_everybody_gets() {
-  // "Most specific wins" would let this hostname's one rule switch off the
-  // scanner block, which is a firewall that fails open.
-  let s = sites(
-    "- hostname: \"*\"\n  waf:\n    - path: \"^/\\\\.git\"\n\
-     - hostname: app.example.com\n  waf:\n    - path: \"^/admin\"\n",
-  );
-  let none = HeaderMap::new();
-  assert!(
-    s.waf_deny(Some("app.example.com"), "GET", "/admin", &none)
-      .is_some()
-  );
-  assert!(
-    s.waf_deny(Some("app.example.com"), "GET", "/.git/config", &none)
-      .is_some()
-  );
-  assert!(
-    s.waf_deny(Some("other.test"), "GET", "/admin", &none)
-      .is_none()
-  );
-  assert!(s.has_waf());
-}
-
-#[test]
-fn a_firewall_rule_says_which_site_it_came_from() {
-  let s = sites("- hostname: app.example.com\n  waf:\n    - path: \"^/admin\"\n");
-  let reason = s
-    .waf_deny(Some("app.example.com"), "GET", "/admin", &HeaderMap::new())
-    .unwrap();
-  assert!(reason.starts_with("app.example.com waf[0]"), "{reason}");
-}
-
-#[test]
-fn a_size_rule_is_only_checked_against_a_body() {
-  let s = sites("- hostname: \"*\"\n  path: /upload\n  waf:\n    - max_body: 100\n");
-  let none = HeaderMap::new();
-  assert!(s.waf_deny(None, "POST", "/upload", &none).is_none());
-  assert!(s.waf_body(None, "POST", "/upload", &none, 50).is_none());
-  assert!(s.waf_body(None, "POST", "/upload", &none, 500).is_some());
-  assert!(s.waf_body(None, "POST", "/elsewhere", &none, 500).is_none());
-}
-
-#[test]
 fn every_matching_sites_maintenance_window_applies() {
   let utc = |d: u32, hh: u32, mm: u32| {
     chrono::NaiveDate::from_ymd_opt(2026, 8, d)
@@ -314,38 +271,6 @@ fn pages_come_from_the_hostnames_site_and_then_from_star() {
 }
 
 // --- rate limits -------------------------------------------------------------------
-
-#[test]
-fn a_rate_limit_counts_its_methods_and_gets_a_bucket_of_its_own() {
-  let s = sites(
-    "- hostname: \"*\"\n  path: /a\n  rate_limit: {rps: 5, methods: [post, PUT]}\n\
-     - hostname: \"*\"\n  path: /b\n  rate_limit: {rps: 0.5}\n",
-  );
-  let a = s.rate_limit_for(None, "/a", Some("POST")).unwrap();
-  assert_eq!(
-    a.methods.as_deref(),
-    Some(&["POST".to_string(), "PUT".to_string()][..])
-  );
-  assert!(
-    s.rate_limit_for(None, "/a", Some("put")).is_some(),
-    "case does not matter"
-  );
-  assert!(
-    s.rate_limit_for(None, "/a", Some("GET")).is_none(),
-    "an unlisted verb is not counted"
-  );
-  assert!(
-    s.rate_limit_for(None, "/a", None).is_some(),
-    "asking about the route ignores the filter"
-  );
-  let b = s.rate_limit_for(None, "/b", None).unwrap();
-  assert_eq!(
-    b.burst, 1.0,
-    "a burst below one token could never pay for a request"
-  );
-  assert_ne!(a.key, b.key, "two sites never share a bucket");
-  assert_eq!(a.burst, 5.0, "one second's worth by default");
-}
 
 // --- refusals ----------------------------------------------------------------------
 

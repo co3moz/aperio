@@ -30,7 +30,7 @@
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::Response;
 
 use crate::headers::HeaderTransforms;
@@ -38,11 +38,9 @@ use crate::routing::{normalize_path_bind, path_matches_bind};
 
 mod canary;
 mod maintenance;
-mod waf;
 
 pub(crate) use canary::{CanaryRule, Side};
 pub(crate) use maintenance::Window;
-use waf::WafRule;
 
 /// The largest page a site may carry, in bytes.
 const MAX_PAGE_BYTES: usize = 512 * 1024;
@@ -155,10 +153,6 @@ pub(crate) struct RateLimit {
   pub(crate) burst: f64,
   /// Uppercased methods the limit counts; None = every method.
   pub(crate) methods: Option<Vec<String>>,
-  /// The bucket's name in the rate map: the site's position and match, so two
-  /// sites never share one and an unchanged site keeps its bucket on a change
-  /// elsewhere.
-  pub(crate) key: String,
 }
 
 impl RateLimit {
@@ -187,7 +181,8 @@ pub(crate) struct Site {
   headers: Option<HeaderTransforms>,
   pub(crate) rate_limit: Option<RateLimit>,
   pub(crate) canary: Option<CanaryRule>,
-  waf: Vec<WafRule>,
+  /// True when the site has `waf` rules, which the `waf` module enforces.
+  pub(crate) waf: bool,
   pub(crate) fallback: Option<Redirect>,
   page_504: Option<String>,
   page_503: Option<String>,
@@ -393,42 +388,10 @@ impl Sites {
     headers
   }
 
-  /// True when some site has a firewall rule (the fast path).
-  pub(crate) fn has_waf(&self) -> bool {
-    self.sites.iter().any(|s| !s.waf.is_empty())
-  }
-
-  /// The first deny rule of any matching site this request trips, by
-  /// description. Answered `403`.
-  pub(crate) fn waf_deny(
-    &self,
-    host: Option<&str>,
-    method: &str,
-    path: &str,
-    headers: &HeaderMap,
-  ) -> Option<&str> {
-    self
-      .matching(host, path)
-      .flat_map(|s| s.waf.iter())
-      .find(|r| r.denies(method, path, headers))
-      .map(|r| r.desc.as_str())
-  }
-
-  /// The first size rule of any matching site a body of `body_len` exceeds,
-  /// by description. Answered `413`.
-  pub(crate) fn waf_body(
-    &self,
-    host: Option<&str>,
-    method: &str,
-    path: &str,
-    headers: &HeaderMap,
-    body_len: usize,
-  ) -> Option<&str> {
-    self
-      .matching(host, path)
-      .flat_map(|s| s.waf.iter())
-      .find(|r| r.refuses_body(method, path, headers, body_len))
-      .map(|r| r.desc.as_str())
+  /// True when a site this request falls under has `waf` rules: the `waf`
+  /// module decides on it, and without that module it is refused.
+  pub(crate) fn waf_on_route(&self, host: Option<&str>, path: &str) -> bool {
+    self.matching(host, path).any(|s| s.waf)
   }
 
   /// Where visitors of this hostname go when nothing serves it.
@@ -632,14 +595,6 @@ fn compile_site(i: usize, raw: &aperio_config::Site) -> Result<Site, String> {
         // Floored at one token: a burst below one can never pay for a
         // request, and the site would answer 429 to everything.
         burst: rl.burst.unwrap_or(rl.rps).max(1.0),
-        key: format!(
-          "site#{i}:{hostname}:{}:{}",
-          path.as_deref().unwrap_or("*"),
-          methods
-            .as_ref()
-            .map(|m| m.join(","))
-            .unwrap_or_else(|| "*".to_string())
-        ),
         methods,
       })
     }
@@ -671,18 +626,12 @@ fn compile_site(i: usize, raw: &aperio_config::Site) -> Result<Site, String> {
     }
   };
 
-  let waf = raw
-    .waf
-    .iter()
-    .enumerate()
-    .map(|(j, rule)| {
-      let mut compiled = WafRule::compile(rule, &format!("waf[{j}]")).map_err(err)?;
-      // The reason a refused visitor's request is logged under, so it says
-      // which site's rule fired.
-      compiled.desc = format!("{shown} {}", compiled.desc);
-      Ok(compiled)
-    })
-    .collect::<Result<Vec<_>, String>>()?;
+  // Compiled to refuse a rule that cannot work when the document is written;
+  // enforcing them is the `waf` module's.
+  for (j, rule) in raw.waf.iter().enumerate() {
+    aperio_config::site_rules::WafRule::compile(rule, &format!("waf[{j}]")).map_err(err)?;
+  }
+  let waf = !raw.waf.is_empty();
 
   let fallback = raw
     .fallback
@@ -734,7 +683,7 @@ fn compile_site(i: usize, raw: &aperio_config::Site) -> Result<Site, String> {
     || site.headers.is_some()
     || site.rate_limit.is_some()
     || site.canary.is_some()
-    || !site.waf.is_empty()
+    || site.waf
     || site.fallback.is_some()
     || site.page_504.is_some()
     || site.page_503.is_some()

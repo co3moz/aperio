@@ -460,7 +460,6 @@ pub(crate) struct AppState {
   pub(crate) token_seen_ips: Mutex<HashMap<String, HashSet<IpAddr>>>,
   /// Per-site request-rate buckets (key = the matched site's `rate_limit`),
   /// enforcing the section's aggregate rps/burst per host+path. GC'd on size.
-  pub(crate) route_rate: Mutex<HashMap<String, RateLimitState>>,
   pub(crate) active_tunnel_count: AtomicUsize,
   /// Active WebSocket proxy streams: stream_id → sender to relay tunnel WsData to public WS.
   pub(crate) ws_streams: Mutex<HashMap<String, WsStreamHandle>>,

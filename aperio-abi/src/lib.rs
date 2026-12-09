@@ -51,6 +51,11 @@ pub const CAP_CERT_RESOLVER: u64 = 1 << 11;
 /// Reserved for a streaming response-body hook. Same standing as
 /// [`CAP_CERT_RESOLVER`]: declared for the bit's sake, called by nothing.
 pub const CAP_RESPONSE_STREAM: u64 = 1 << 12;
+/// Decides on a request after the visitor gate and the server's own
+/// admission let it through, before it is dispatched (`on_request_admitted`).
+pub const CAP_REQUEST_ADMITTED: u64 = 1 << 13;
+/// Decides on a request once its body length is known (`on_request_body`).
+pub const CAP_REQUEST_BODY: u64 = 1 << 14;
 
 /// Borrowed read-only byte slice valid only for the duration of the FFI call.
 #[repr(C)]
@@ -341,6 +346,16 @@ pub struct AperioModuleDescriptor {
   /// Pre-dispatch HTTP request decision hook (`CAP_REQUEST_PRE`).
   pub on_request_pre:
     Option<extern "C" fn(instance: *mut c_void, req_json: AperioSlice) -> AperioResult>,
+  /// Decision on a request that passed the visitor gate and admission, just
+  /// before dispatch (`CAP_REQUEST_ADMITTED`). Same input and answer as
+  /// `on_request_pre`; header changes are not applied at this stage.
+  pub on_request_admitted:
+    Option<extern "C" fn(instance: *mut c_void, req_json: AperioSlice) -> AperioResult>,
+  /// Decision on a buffered request once its body length is known
+  /// (`CAP_REQUEST_BODY`). Streamed bodies never reach it.
+  pub on_request_body: Option<
+    extern "C" fn(instance: *mut c_void, req_json: AperioSlice, body_len: u64) -> AperioResult,
+  >,
   /// Post-response HTTP transaction hook (`CAP_REQUEST_POST`).
   pub on_request_post: Option<extern "C" fn(instance: *mut c_void, tx_json: AperioSlice)>,
 

@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use aperio_abi::{
   APERIO_ABI_VERSION, APERIO_ERR_PANIC, AperioResult, AperioSlice, CAP_CLIENT_DECLARE, CAP_EVENTS,
-  CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_SETTINGS,
-  CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
+  CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_REQUEST_ADMITTED, CAP_REQUEST_BODY,
+  CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_SETTINGS, CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
 };
 use aperio_config::modules::{
   ModuleTier, OFFICIAL_MODULES, default_enabled_modules, find_module, resolve_with_dependencies,
@@ -500,26 +500,6 @@ impl ModuleHost {
       .is_some_and(|s| *s == ModuleLifecycle::Active)
   }
 
-  /// True when the operator has `id` switched on: it is active, or it was and
-  /// its library faulted (failed to load, or panicked and was isolated).
-  ///
-  /// This is the question for a protection the server also implements itself:
-  /// a faulted library must fall back to that built-in, never to nothing, or
-  /// one request that panics the WAF module would switch the WAF off.
-  pub(crate) fn is_wanted(&self, id: &str) -> bool {
-    let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-    matches!(
-      inner.states.get(id),
-      Some(ModuleLifecycle::Active | ModuleLifecycle::Faulted)
-    )
-  }
-
-  /// True when the server's built-in implementation of `id` must run: the
-  /// module is wanted and no healthy dynamic library is handling it.
-  pub(crate) fn builtin_should_run(&self, id: &str) -> bool {
-    self.is_wanted(id) && !self.has_dynamic_module(id)
-  }
-
   /// True when a dynamic `.dll/.so` binary is currently handling `id`.
   pub(crate) fn has_dynamic_module(&self, id: &str) -> bool {
     let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
@@ -865,6 +845,68 @@ impl ModuleHost {
         remove: merged_remove,
       }
     }
+  }
+
+  /// Runs `on_request_admitted` across active modules carrying
+  /// `CAP_REQUEST_ADMITTED`: the first `Deny` wins, header changes are ignored.
+  pub(crate) fn run_request_admitted(&self, req: &RequestView) -> RequestDecision {
+    self.run_decision_stage(
+      CAP_REQUEST_ADMITTED,
+      "on_request_admitted",
+      req,
+      |m, json| {
+        m.desc()
+          .on_request_admitted
+          .map(|hook| hook(m.instance, AperioSlice::from_str(json)))
+      },
+    )
+  }
+
+  /// Runs `on_request_body` across active modules carrying
+  /// `CAP_REQUEST_BODY`: the first `Deny` wins, header changes are ignored.
+  pub(crate) fn run_request_body(&self, req: &RequestView, body_len: u64) -> RequestDecision {
+    self.run_decision_stage(CAP_REQUEST_BODY, "on_request_body", req, |m, json| {
+      m.desc()
+        .on_request_body
+        .map(|hook| hook(m.instance, AperioSlice::from_str(json), body_len))
+    })
+  }
+
+  fn run_decision_stage(
+    &self,
+    cap: u64,
+    hook_name: &str,
+    req: &RequestView,
+    call: impl Fn(&DynamicModule, &str) -> Option<AperioResult>,
+  ) -> RequestDecision {
+    let mods = self.active_dynamic_with_cap(cap);
+    if mods.is_empty() {
+      return RequestDecision::Allow;
+    }
+    let Ok(req_json) = serde_json::to_string(req) else {
+      return RequestDecision::Allow;
+    };
+    for m in mods {
+      let Some(res) = call(&m, &req_json) else {
+        continue;
+      };
+      if res.code == APERIO_ERR_PANIC {
+        self.mark_faulted(&m.id, format!("panic in {hook_name}"));
+        continue;
+      }
+      if !res.is_ok() {
+        continue;
+      }
+      let Ok(raw) = res.payload.into_local_string() else {
+        continue;
+      };
+      match serde_json::from_str::<RequestDecision>(&raw) {
+        Ok(deny @ RequestDecision::Deny { .. }) => return deny,
+        Ok(_) => {}
+        Err(e) => warn!("Module `{}` returned invalid RequestDecision: {e}", m.id),
+      }
+    }
+    RequestDecision::Allow
   }
 
   /// Dispatches `on_request_post` to active dynamic modules carrying `CAP_REQUEST_POST`.

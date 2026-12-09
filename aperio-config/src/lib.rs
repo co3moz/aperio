@@ -20,6 +20,7 @@ pub mod pairing;
 pub mod redact;
 pub mod removed;
 pub mod server_settings;
+pub mod site_rules;
 pub mod units;
 
 // The schema itself, split by what each part describes. Everything is

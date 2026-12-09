@@ -171,7 +171,9 @@ fn step<'a>(body: &'a serde_json::Value, stage: &str) -> &'a serde_json::Value {
 }
 
 #[tokio::test]
-async fn a_waf_rule_that_would_block_the_path_is_the_answer() {
+async fn a_waf_rule_without_its_module_is_the_answer() {
+  // The server enforces no waf rule itself; a route they cover while the
+  // `waf` module is not running is refused, and the explainer says so.
   let (state, body) = {
     let mut cfg = test_config();
     cfg.sites =
@@ -184,8 +186,9 @@ async fn a_waf_rule_that_would_block_the_path_is_the_answer() {
   };
   let _ = state;
   assert_eq!(body["outcome"], "waf");
-  assert!(body["summary"].as_str().unwrap().contains("403"));
+  assert!(body["summary"].as_str().unwrap().contains("503"));
   assert_eq!(step(&body, "waf")["verdict"], "decides");
+  assert_eq!(step(&body, "waf")["code"], "waf.module_missing");
 }
 
 #[tokio::test]
@@ -198,6 +201,10 @@ async fn a_route_rate_limit_is_reported_without_being_spent() {
       "- hostname: app.example.com\n  path: /api\n  rate_limit: {rps: 5, burst: 10}\n",
     );
     let state = Arc::new(test_state_with(cfg));
+    let Some(path) = crate::modules::tests::compiled_cdylib("aperio_mod_rate_limit") else {
+      return;
+    };
+    state.modules.load_dynamic_file(&path, true).unwrap();
     let headers = admin_headers(&state).await;
     json_body(explain(&state, headers, q("app.example.com/api/x", None)).await).await
   };
@@ -350,6 +357,10 @@ async fn a_waf_that_matches_nothing_passes_with_the_caveat() {
     cfg.sites =
       crate::test_support::sites("- hostname: \"*\"\n  waf:\n    - path: \"^/\\\\.git\"\n");
     let state = Arc::new(test_state_with(cfg));
+    let Some(path) = crate::modules::tests::compiled_cdylib("aperio_mod_waf") else {
+      return;
+    };
+    state.modules.load_dynamic_file(&path, true).unwrap();
     let headers = admin_headers(&state).await;
     json_body(explain(&state, headers, q("app.example.com/ok", None)).await).await
   };

@@ -89,25 +89,15 @@ pub(crate) async fn proxy_http_request(
       status,
       body: deny_body,
       headers: deny_headers,
-    } => {
-      let code = StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN);
-      let mut builder = Response::builder().status(code);
-      for (k, v) in deny_headers {
-        builder = builder.header(k, v);
-      }
-      return builder
-        .body(Body::from(deny_body))
-        .unwrap_or_else(|_| (code, "Denied by module").into_response());
-    }
+    } => return module_refusal(status, deny_body, deny_headers),
     aperio_sdk::types::RequestDecision::ModifyHeaders { add, remove } => {
       module_header_changes = Some((add, remove));
     }
   }
 
-  // 1. Per-IP Rate Limiting (Token Bucket), skipped when the `rate-limit`
-  // module is disabled or replaced by a healthy dynamic `.dll/.so` module. A
-  // faulted one falls back to this built-in limit rather than to none.
-  if state.modules.builtin_should_run("rate-limit") && !state.check_rate_limit(caller_ip).await {
+  // 1. Per-IP Rate Limiting (Token Bucket): the server's own admission, the
+  // same bucket its login, admin API and tunnel endpoints charge.
+  if !state.check_rate_limit(caller_ip).await {
     log_request_failure(
       &state,
       &method_str,
@@ -376,60 +366,49 @@ pub(crate) async fn proxy_http_request(
   let request_host = extract_request_host(&headers);
   let uri_path_owned = uri_str.split('?').next().unwrap_or(&uri_str).to_string();
 
-  // A site's `waf` deny rules: reject path/method/header attacks with 403
-  // before the request is dispatched or its body read.
-  // A faulted `waf` library falls back to these built-in rules: one request
-  // that panics the module must not switch the WAF off.
-  if state.modules.builtin_should_run("waf") {
-    let cfg = state.config();
-    if cfg.sites.has_waf()
-      && let Some(reason) = cfg.sites.waf_deny(
-        request_host.as_deref(),
-        &method_str,
-        &uri_path_owned,
-        &headers,
-      )
-    {
-      let reason = reason.to_string();
-      log_request_failure(
-        &state,
-        &method_str,
-        &uri_str,
-        403,
-        start_time.elapsed(),
-        Some(&format!("WAF deny: {reason}")),
-        None,
-      )
-      .await;
-      return (StatusCode::FORBIDDEN, "403 Forbidden - Blocked by WAF").into_response();
-    }
+  // A site's `waf` rules and `rate_limit` are the `waf` and `rate-limit`
+  // modules' to enforce. A route that has them while the module that holds
+  // them is not running (disabled, faulted, not installed) is refused rather
+  // than served unprotected.
+  if let Some(missing) = missing_site_module(&state, request_host.as_deref(), &uri_path_owned) {
+    log_request_failure(
+      &state,
+      &method_str,
+      &uri_str,
+      503,
+      start_time.elapsed(),
+      Some(&format!(
+        "site rules need the `{missing}` module, which is not running"
+      )),
+      None,
+    )
+    .await;
+    return (
+      StatusCode::SERVICE_UNAVAILABLE,
+      format!("503 Service Unavailable - this route's rules need the `{missing}` module\n"),
+    )
+      .into_response();
   }
 
-  // A site's `rate_limit`: a shared token bucket caps aggregate rps to a
-  // matched host+path+method, protecting expensive endpoints. Runs even when
-  // the dynamic `rate-limit` module is loaded: that module replaces only the
-  // per-IP bucket above, and has no notion of a site's route limits, so this
-  // is not a second count of the same thing.
-  if state.modules.is_wanted("rate-limit")
-    && !state
-      .check_route_rate_limit(request_host.as_deref(), &uri_path_owned, &method_str)
-      .await
+  // Modules' decisions on a request the gate and admission let through
+  // (`on_request_admitted`): a site's route rate limit, for one.
+  if let aperio_sdk::types::RequestDecision::Deny {
+    status,
+    body: deny_body,
+    headers: deny_headers,
+  } = state.modules.run_request_admitted(&mod_pre_req)
   {
     log_request_failure(
       &state,
       &method_str,
       &uri_str,
-      429,
+      status,
       start_time.elapsed(),
-      Some(&format!(
-        "{} (path {})",
-        Limit::Route.log_detail(),
-        uri_path_owned
-      )),
+      Some("refused by a module"),
       None,
     )
     .await;
-    return refuse(&state, Limit::Route);
+    return module_refusal(status, deny_body, deny_headers);
   }
 
   // Sticky strategy: a returning visitor carries an affinity cookie naming
@@ -924,37 +903,29 @@ pub(crate) async fn proxy_http_request(
     }
   };
 
-  // A site's `waf` size rules (`max_body`): reject an oversized body on a
-  // matched route with 413, now that the length is known. Streamed request
-  // bodies are governed only by the global body limit.
-  if !stream_request {
-    let cfg = state.config();
-    if cfg.sites.has_waf()
-      && let Some(reason) = cfg.sites.waf_body(
-        request_host.as_deref(),
-        &method_str,
-        &uri_path_owned,
-        &headers,
-        body_bytes.len(),
-      )
-    {
-      let reason = reason.to_string();
-      log_request_failure(
-        &state,
-        &method_str,
-        &uri_str,
-        413,
-        start_time.elapsed(),
-        Some(&format!("WAF body-size deny: {reason}")),
-        selected.org_id.clone(),
-      )
-      .await;
-      return (
-        StatusCode::PAYLOAD_TOO_LARGE,
-        "413 Payload Too Large - Blocked by WAF",
-      )
-        .into_response();
-    }
+  // Modules' decisions once the body length is known (`on_request_body`): a
+  // site's `waf` size rules, for one. Streamed request bodies are governed
+  // only by the global body limit.
+  if !stream_request
+    && let aperio_sdk::types::RequestDecision::Deny {
+      status,
+      body: deny_body,
+      headers: deny_headers,
+    } = state
+      .modules
+      .run_request_body(&mod_pre_req, body_bytes.len() as u64)
+  {
+    log_request_failure(
+      &state,
+      &method_str,
+      &uri_str,
+      status,
+      start_time.elapsed(),
+      Some("refused by a module once its body was read"),
+      selected.org_id.clone(),
+    )
+    .await;
+    return module_refusal(status, deny_body, deny_headers);
   }
 
   // Map headers (preserve duplicates by collecting into a Vec).
@@ -1101,4 +1072,31 @@ pub(crate) async fn proxy_http_request(
   }
   .run()
   .await
+}
+
+/// The response a module's `Deny` asked for.
+fn module_refusal(status: u16, body: String, headers: Vec<(String, String)>) -> Response {
+  let code = StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN);
+  let mut builder = Response::builder().status(code);
+  for (k, v) in headers {
+    builder = builder.header(k, v);
+  }
+  builder
+    .body(Body::from(body))
+    .unwrap_or_else(|_| (code, "Denied by module").into_response())
+}
+
+/// The module a site rule on this route needs and that is not running, if
+/// any: `waf` for a site's `waf` rules, `rate-limit` for its `rate_limit`.
+fn missing_site_module(state: &AppState, host: Option<&str>, path: &str) -> Option<&'static str> {
+  let cfg = state.config();
+  if cfg.sites.waf_on_route(host, path) && !state.modules.has_dynamic_module("waf") {
+    return Some("waf");
+  }
+  if cfg.sites.rate_limit_for(host, path, None).is_some()
+    && !state.modules.has_dynamic_module("rate-limit")
+  {
+    return Some("rate-limit");
+  }
+  None
 }

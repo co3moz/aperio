@@ -992,8 +992,10 @@ export const zh: Record<string, string> = {
     '200：preview_noindex 自己回应 /robots.txt ，所以这个 path 永远不会到达客户端',
   'no site has waf rules':
     '没有 site 配置 waf 规则',
-  '403: blocked by a waf rule ({reason})':
-    '403：被一条 waf 规则拦截（{reason}）',
+  "503: a site's waf rules cover this path and the waf module is not running":
+    "503：某个站点的 waf 规则覆盖此路径，但 waf 模块未运行",
+  "503: a site's rate_limit covers this path and the rate-limit module is not running":
+    "503：某个站点的 rate_limit 覆盖此路径，但 rate-limit 模块未运行",
   'no waf rule matches this method and path (header and body rules need a real request)':
     '没有 waf 规则匹配这个方法和 path （header 和请求体规则需要一个真实请求）',
   "a site's rate_limit covers this path ({rps} rps, burst {burst}); this dry run does not spend from it":

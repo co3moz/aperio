@@ -532,38 +532,20 @@ fn inactive_modules_only_appear_in_inventory_and_unload_cleanly_on_disable() {
 }
 
 #[test]
-fn faulted_protection_falls_back_to_the_builtin_instead_of_switching_off() {
-  let dir = temp_data_dir("fault-fallback");
-  let settings = ModulesSettings {
-    enabled: vec!["waf".to_string(), "rate-limit".to_string()],
-    ..Default::default()
+fn a_faulted_module_stops_handling_its_id_so_its_routes_are_refused() {
+  // The server has no WAF or route limit of its own: once the module that
+  // holds them faults, `has_dynamic_module` says so and the proxy refuses the
+  // routes those rules cover (see `missing_site_module`).
+  let Some(waf_path) = compiled_cdylib("aperio_mod_waf") else {
+    return;
   };
-  let host = ModuleHost::with_modules(&settings, &dir);
-  // No library installed: the built-in implementation runs.
-  assert!(host.builtin_should_run("waf"));
-
-  // A panic isolates the module; the built-in must keep protecting.
+  let dir = temp_data_dir("fault-closed");
+  let host = ModuleHost::with_modules(&ModulesSettings::default(), &dir);
+  host.load_dynamic_file(&waf_path, true).expect("load waf");
+  assert!(host.has_dynamic_module("waf"));
   host.mark_faulted("waf", "panic in on_request_pre".to_string());
+  assert!(!host.has_dynamic_module("waf"));
   assert!(!host.is_active("waf"));
-  assert!(host.is_wanted("waf"));
-  assert!(host.builtin_should_run("waf"));
-
-  // A module the operator switched off stays off, built-in included.
-  host.apply_modules(&ModulesSettings {
-    disabled: vec!["waf".to_string()],
-    ..settings.clone()
-  });
-  assert!(!host.builtin_should_run("waf"));
-  assert!(host.builtin_should_run("rate-limit"));
-
-  if let Some(waf_path) = compiled_cdylib("aperio_mod_waf") {
-    host.load_dynamic_file(&waf_path, true).expect("load waf");
-    assert!(host.has_dynamic_module("waf"));
-    assert!(!host.builtin_should_run("waf"));
-    host.mark_faulted("waf", "panic in on_request_pre".to_string());
-    assert!(!host.has_dynamic_module("waf"));
-    assert!(host.builtin_should_run("waf"));
-  }
   let _ = std::fs::remove_dir_all(&dir);
 }
 

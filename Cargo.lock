@@ -154,6 +154,7 @@ version = "0.13.1"
 dependencies = [
  "base64 0.22.1",
  "indexmap",
+ "regex",
  "schemars",
  "serde",
  "serde_json",
@@ -232,19 +233,23 @@ dependencies = [
 name = "aperio-mod-rate-limit"
 version = "0.13.1"
 dependencies = [
+ "aperio-config",
  "aperio-sdk",
  "serde",
  "serde_json",
+ "serde_yaml",
 ]
 
 [[package]]
 name = "aperio-mod-waf"
 version = "0.13.1"
 dependencies = [
+ "aperio-config",
  "aperio-sdk",
  "regex",
  "serde",
  "serde_json",
+ "serde_yaml",
 ]
 
 [[package]]

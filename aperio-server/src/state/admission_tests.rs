@@ -285,15 +285,6 @@ fn ip_state(max: f64, refill: f64) -> AppState {
   crate::test_support::test_state_with(config)
 }
 
-/// A state carrying one site's `rate_limit` over every host and path.
-fn route_state(rps: f64, burst: f64) -> AppState {
-  let mut config = crate::test_support::test_config();
-  config.sites = crate::test_support::sites(&format!(
-    "- hostname: \"*\"\n  rate_limit: {{rps: {rps}, burst: {burst}}}\n"
-  ));
-  crate::test_support::test_state_with(config)
-}
-
 const IP: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 9));
 
 /// The per-IP bucket admits exactly its capacity, and the next one is refused.
@@ -357,229 +348,7 @@ async fn the_ip_bucket_refills_by_elapsed_times_rate() {
   );
 }
 
-/// The per-route bucket refills the same way, and `*` is not `/`.
-///
-/// `bucket.tokens + elapsed * rps` mutated to `elapsed / rps` survived. At one
-/// request a second the two agree, which is why this uses four: `0.5 * 4` is
-/// two tokens back and `0.5 / 4` is an eighth of one.
-#[tokio::test]
-async fn the_route_bucket_refills_by_elapsed_times_rate() {
-  let state = route_state(4.0, 4.0);
-  for _ in 0..4 {
-    assert!(state.check_route_rate_limit(None, "/", "GET").await);
-  }
-  assert!(
-    !state.check_route_rate_limit(None, "/", "GET").await,
-    "the burst of four is spent"
-  );
-
-  tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-  assert!(
-    state.check_route_rate_limit(None, "/", "GET").await,
-    "500ms at four a second owes two tokens; if this fails the refill term is \
-     dividing by the rate rather than multiplying by it"
-  );
-}
-
-/// A route bucket admits its burst exactly, not its burst plus one.
-#[tokio::test]
-async fn the_route_bucket_admits_its_burst_and_no_more() {
-  // A rate low enough that nothing meaningful refills while the loop runs.
-  let state = route_state(0.001, 3.0);
-  for i in 0..3 {
-    assert!(
-      state.check_route_rate_limit(None, "/", "GET").await,
-      "request {i} is within a burst of three"
-    );
-  }
-  assert!(
-    !state.check_route_rate_limit(None, "/", "GET").await,
-    "the fourth request is one over a burst of three"
-  );
-}
-
-/// A zero burst never reaches the limiter, because the config refuses it
-/// first.
-///
-/// This is what the twentieth survivor turned out to be rather than a gap.
-/// `rl.burst.filter(|b| *b > 0.0)` in `check_route_rate_limit` mutated to
-/// `>= 0.0` survives, and no test can kill it through a configured route:
-/// `StaticRoutes::compile` rejects a non-positive burst before the limiter is
-/// ever asked, so the filter is a second line that the first line makes
-/// unreachable. The check that *does* have teeth is this one, and it lives
-/// here so the next sweep's reader finds the answer next to the question.
-#[test]
-fn a_zero_burst_is_refused_by_the_config_before_the_limiter_sees_it() {
-  let raw: Vec<aperio_config::Site> =
-    serde_yaml::from_str("- hostname: \"*\"\n  path: /api\n  rate_limit: {rps: 5, burst: 0}\n")
-      .unwrap();
-  let err = crate::sites::Sites::compile(&raw)
-    .err()
-    .expect("a zero burst is not a burst");
-  assert!(
-    err.contains("`rate_limit.burst` must be a positive number"),
-    "the refusal should name the key the operator wrote: {err}"
-  );
-}
-
-/// A site with `rps` and no `burst` admits `rps` immediate requests, which is
-/// what the documented default promises. The survivor that asked for this
-/// was the `> 0.0` filter in front of the fallback; that filter is gone,
-/// since `compile` refuses a non-positive burst first, and this is the
-/// assertion that holds the fallback itself to its word.
-#[tokio::test]
-async fn a_site_without_a_burst_admits_rps_requests_at_once() {
-  let mut config = crate::test_support::test_config();
-  config.sites =
-    crate::test_support::sites("- hostname: \"*\"\n  path: /api\n  rate_limit: {rps: 10}\n");
-  let state = crate::test_support::test_state_with(config);
-  for i in 0..10 {
-    assert!(
-      state.check_route_rate_limit(None, "/api/x", "GET").await,
-      "request {i} is within a burst of ten"
-    );
-  }
-  assert!(
-    !state.check_route_rate_limit(None, "/api/x", "GET").await,
-    "the eleventh is one over"
-  );
-}
-
 // ----- the sweeps -----
-
-/// A stale entry is dropped and a fresh one is kept, in both maps the beat
-/// sweeps.
-///
-/// `duration_since(last_updated) < 600` had `<` mutated to `>` and to `==`,
-/// and both survived because no test ever looked at what the beat left behind.
-/// Inverted, the sweep keeps precisely the entries it exists to drop and drops
-/// every live one, which is a limiter that forgets an attacker's bucket on
-/// every beat.
-#[tokio::test]
-async fn the_beat_drops_stale_buckets_and_keeps_live_ones() {
-  let state = crate::test_support::test_state();
-  let now = std::time::Instant::now();
-  let stale = now - std::time::Duration::from_secs(3600);
-
-  {
-    let mut ip = state.rate_limiter.lock().await;
-    ip.insert(
-      "198.51.100.1".parse().unwrap(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: stale,
-      },
-    );
-    ip.insert(
-      "198.51.100.2".parse().unwrap(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: now,
-      },
-    );
-    let mut route = state.route_rate.lock().await;
-    route.insert(
-      "old".to_string(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: stale,
-      },
-    );
-    route.insert(
-      "new".to_string(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: now,
-      },
-    );
-  }
-
-  state.gc_tick_once(now).await;
-
-  let ip = state.rate_limiter.lock().await;
-  assert!(
-    !ip.contains_key(&"198.51.100.1".parse().unwrap()),
-    "an hour-old bucket is stale and must be swept"
-  );
-  assert!(
-    ip.contains_key(&"198.51.100.2".parse().unwrap()),
-    "a bucket touched just now must survive the beat; if this fails the sweep \
-     is keeping what it should drop"
-  );
-  let route = state.route_rate.lock().await;
-  assert!(!route.contains_key("old"), "the same, for the route map");
-  assert!(route.contains_key("new"), "the same, for the route map");
-}
-
-/// Ten minutes is the cutoff and it is exclusive: an entry exactly that old is
-/// swept.
-///
-/// This is the one boundary the beat can be asked about exactly, because
-/// `gc_tick_once` takes `now` as an argument rather than reading the clock.
-/// `<` mutated to `<=` survived, and it is the difference between a map that
-/// bounds itself at ten minutes and one that bounds itself at ten minutes plus
-/// however long an entry sits on the boundary.
-#[tokio::test]
-async fn the_beats_cutoff_is_exclusive_at_ten_minutes() {
-  let state = crate::test_support::test_state();
-  let now = std::time::Instant::now();
-  let exactly_ten = now - std::time::Duration::from_secs(600);
-  let just_inside = now - std::time::Duration::from_secs(599);
-
-  {
-    let mut ip = state.rate_limiter.lock().await;
-    ip.insert(
-      "198.51.100.3".parse().unwrap(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: exactly_ten,
-      },
-    );
-    ip.insert(
-      "198.51.100.4".parse().unwrap(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: just_inside,
-      },
-    );
-    // The beat sweeps two maps with the same cutoff written twice, so the
-    // boundary is asserted on both: with only the first, the route map's copy
-    // of the comparison could be widened to `<=` and nothing would fail.
-    let mut route = state.route_rate.lock().await;
-    route.insert(
-      "at-the-cutoff".to_string(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: exactly_ten,
-      },
-    );
-    route.insert(
-      "inside".to_string(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: just_inside,
-      },
-    );
-  }
-
-  state.gc_tick_once(now).await;
-
-  let ip = state.rate_limiter.lock().await;
-  assert!(
-    !ip.contains_key(&"198.51.100.3".parse().unwrap()),
-    "exactly ten minutes is not less than ten minutes, so it is swept"
-  );
-  assert!(
-    ip.contains_key(&"198.51.100.4".parse().unwrap()),
-    "one second inside the cutoff survives"
-  );
-  let route = state.route_rate.lock().await;
-  assert!(
-    !route.contains_key("at-the-cutoff"),
-    "the route map's cutoff is the same one, and exclusive the same way"
-  );
-  assert!(route.contains_key("inside"), "one second inside survives");
-}
 
 /// The inline failsafe sweeps when the map is *over* the threshold, and not
 /// before, and not at it.
@@ -665,57 +434,6 @@ async fn the_ip_failsafe_sweeps_over_the_threshold_and_not_at_or_under_it() {
     "over the threshold the failsafe sweeps, and an hour-old entry goes",
   )
   .await;
-}
-
-/// The same three cases for the per-route map, which has the same failsafe
-/// over its own threshold constant and had none of it exercised.
-async fn route_failsafe_case(fill: usize, stale_survives: bool, label: &str) {
-  let state = route_state(1000.0, 1000.0);
-  let stale = std::time::Instant::now() - std::time::Duration::from_secs(3600);
-
-  {
-    let mut map = state.route_rate.lock().await;
-    map.insert(
-      "marker".to_string(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: stale,
-      },
-    );
-    for i in 0..(fill - 2) {
-      map.insert(
-        format!("filler-{i}"),
-        RateLimitState {
-          tokens: 1.0,
-          last_updated: stale,
-        },
-      );
-    }
-    map.insert(
-      "live".to_string(),
-      RateLimitState {
-        tokens: 1.0,
-        last_updated: std::time::Instant::now(),
-      },
-    );
-    assert_eq!(map.len(), fill, "the fixture holds what the case describes");
-  }
-
-  state.check_route_rate_limit(None, "/", "GET").await;
-
-  let map = state.route_rate.lock().await;
-  assert_eq!(map.contains_key("marker"), stale_survives, "{label}");
-  assert!(
-    map.contains_key("live"),
-    "a bucket touched just now survives every sweep: {label}"
-  );
-}
-
-#[tokio::test]
-async fn the_route_failsafe_sweeps_over_the_threshold_and_not_at_or_under_it() {
-  route_failsafe_case(2, true, "a small route map is left alone between beats").await;
-  route_failsafe_case(1000, true, "exactly at the threshold is not over it").await;
-  route_failsafe_case(1100, false, "over the threshold the stale bucket goes").await;
 }
 
 /// The beat drops a session the moment it expires, not a second later.
@@ -813,60 +531,6 @@ async fn a_token_with_no_daily_quota_is_not_given_one_of_zero() {
 // it has since been deleted, which is the honest answer to a survivor that
 // is a line doing nothing.
 
-/// The inline size failsafe in the route limiter fires *above* the threshold,
-/// not at it.
-///
-/// `buckets.len() > TOKEN_MAP_GC_THRESHOLD` mutated to `>=` survived the
-/// sweep. The beat is what normally drops stale buckets; this is the bound
-/// between beats, and nothing pinned which side of the line it sits on. It
-/// matters less for the one entry than for what the number means: the
-/// threshold is documented as the size the map may reach, and a sweep at
-/// exactly that size makes it one smaller than it says.
-#[tokio::test]
-async fn the_route_limiters_size_failsafe_fires_above_the_threshold_not_at_it() {
-  let state = route_state(0.001, 3.0);
-  let stale = std::time::Instant::now() - std::time::Duration::from_secs(601);
-  {
-    let mut route = state.route_rate.lock().await;
-    for i in 0..TOKEN_MAP_GC_THRESHOLD {
-      route.insert(
-        format!("stale-{i}"),
-        RateLimitState {
-          tokens: 1.0,
-          last_updated: stale,
-        },
-      );
-    }
-  }
-
-  // Exactly at the threshold: no sweep, and the request's own bucket makes
-  // the map one larger than the line.
-  assert!(state.check_route_rate_limit(None, "/", "GET").await);
-  assert_eq!(
-    state.route_rate.lock().await.len(),
-    TOKEN_MAP_GC_THRESHOLD + 1,
-    "a map at the threshold is left alone"
-  );
-
-  // One over it: the failsafe sweeps every stale bucket and keeps the live
-  // one the request just touched.
-  assert!(state.check_route_rate_limit(None, "/", "GET").await);
-  let live = state
-    .config()
-    .sites
-    .rate_limit_for(None, "/", None)
-    .expect("the fixture's limit")
-    .key
-    .clone();
-  let route = state.route_rate.lock().await;
-  assert_eq!(
-    route.len(),
-    1,
-    "a map over the threshold is swept down to what is live"
-  );
-  assert!(route.contains_key(&live), "the live bucket is the one kept");
-}
-
 // --- the silent-client reaper (planned_features.md #156) --------------------
 
 /// A connection that stopped heart-beating is told to disconnect on the
@@ -924,4 +588,99 @@ async fn a_connection_silent_for_four_thresholds_is_reaped_and_a_late_one_is_not
       "{id} was left alone"
     );
   }
+}
+
+/// A stale entry is dropped and a fresh one is kept, in both maps the beat
+/// sweeps.
+///
+/// `duration_since(last_updated) < 600` had `<` mutated to `>` and to `==`,
+/// and both survived because no test ever looked at what the beat left behind.
+/// Inverted, the sweep keeps precisely the entries it exists to drop and drops
+/// every live one, which is a limiter that forgets an attacker's bucket on
+/// every beat.
+#[tokio::test]
+async fn the_beat_drops_stale_buckets_and_keeps_live_ones() {
+  let state = crate::test_support::test_state();
+  let now = std::time::Instant::now();
+  let stale = now - std::time::Duration::from_secs(3600);
+
+  {
+    let mut ip = state.rate_limiter.lock().await;
+    ip.insert(
+      "198.51.100.1".parse().unwrap(),
+      RateLimitState {
+        tokens: 1.0,
+        last_updated: stale,
+      },
+    );
+    ip.insert(
+      "198.51.100.2".parse().unwrap(),
+      RateLimitState {
+        tokens: 1.0,
+        last_updated: now,
+      },
+    );
+  }
+
+  state.gc_tick_once(now).await;
+
+  let ip = state.rate_limiter.lock().await;
+  assert!(
+    !ip.contains_key(&"198.51.100.1".parse().unwrap()),
+    "an hour-old bucket is stale and must be swept"
+  );
+  assert!(
+    ip.contains_key(&"198.51.100.2".parse().unwrap()),
+    "a bucket touched just now must survive the beat; if this fails the sweep \
+     is keeping what it should drop"
+  );
+}
+
+/// Ten minutes is the cutoff and it is exclusive: an entry exactly that old is
+/// swept.
+///
+/// This is the one boundary the beat can be asked about exactly, because
+/// `gc_tick_once` takes `now` as an argument rather than reading the clock.
+/// `<` mutated to `<=` survived, and it is the difference between a map that
+/// bounds itself at ten minutes and one that bounds itself at ten minutes plus
+/// however long an entry sits on the boundary.
+#[tokio::test]
+async fn the_beats_cutoff_is_exclusive_at_ten_minutes() {
+  let state = crate::test_support::test_state();
+  let now = std::time::Instant::now();
+  let exactly_ten = now - std::time::Duration::from_secs(600);
+  let just_inside = now - std::time::Duration::from_secs(599);
+
+  {
+    let mut ip = state.rate_limiter.lock().await;
+    ip.insert(
+      "198.51.100.3".parse().unwrap(),
+      RateLimitState {
+        tokens: 1.0,
+        last_updated: exactly_ten,
+      },
+    );
+    ip.insert(
+      "198.51.100.4".parse().unwrap(),
+      RateLimitState {
+        tokens: 1.0,
+        last_updated: just_inside,
+      },
+    );
+    // The beat sweeps two maps with the same cutoff written twice, so the
+    // boundary is asserted on both: with only the first, the route map's copy
+    // of the comparison could be widened to `<=` and nothing would fail.
+  }
+
+  state.gc_tick_once(now).await;
+
+  let ip = state.rate_limiter.lock().await;
+  assert!(
+    !ip.contains_key(&"198.51.100.3".parse().unwrap()),
+    "exactly ten minutes is not less than ten minutes, so it is swept"
+  );
+  assert!(
+    ip.contains_key(&"198.51.100.4".parse().unwrap()),
+    "one second inside the cutoff survives"
+  );
 }

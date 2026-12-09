@@ -137,48 +137,9 @@ pub fn normalize_org_hostname_pattern(raw: &str) -> Option<String> {
   crate::routing::normalize_hostname_bind(&trimmed)
 }
 
-/// True when one allowlist pattern (`*`, `*.acme.com`, or an exact hostname)
-/// covers `host`.
-///
-/// Allocation-free on purpose: this runs per request on the proxy's hot path
-/// once any maintenance flag exists, and the obvious spelling cost a
-/// lowercased copy of the hostname plus a `format!` per pattern, per request.
-/// Compared as bytes rather than as `str` so a Host header that is not UTF-8
-/// where the suffix begins cannot panic on a slice boundary.
-pub fn pattern_matches_host(pattern: &str, host: &str) -> bool {
-  if pattern == "*" {
-    return true;
-  }
-  let host = host.trim_end_matches('.').as_bytes();
-  if let Some(suffix) = pattern.strip_prefix("*.") {
-    let (n, m) = (host.len(), suffix.len());
-    // A label of at least one character, then a dot, then the suffix.
-    return n > m + 1
-      && host[n - m - 1] == b'.'
-      && host[n - m..].eq_ignore_ascii_case(suffix.as_bytes());
-  }
-  if let Some(star) = pattern.find('*') {
-    // Partial leftmost label: the text on each side of the placeholder has to
-    // sit in the host's first label, which must have something between them.
-    let (pat_head, pat_tail) = pattern.split_at(star);
-    let pat_tail = &pat_tail[1..];
-    let Some(dot) = host.iter().position(|b| *b == b'.') else {
-      return false;
-    };
-    let (label, rest) = host.split_at(dot);
-    // Everything after the first label is matched exactly, so the pattern
-    // covers one level and cannot reach a deeper subdomain.
-    let Some((pat_label_tail, pat_rest)) = pat_tail.split_once('.') else {
-      return false;
-    };
-    return label.len() > pat_head.len() + pat_label_tail.len()
-      && label[..pat_head.len()].eq_ignore_ascii_case(pat_head.as_bytes())
-      && label[label.len() - pat_label_tail.len()..]
-        .eq_ignore_ascii_case(pat_label_tail.as_bytes())
-      && rest[1..].eq_ignore_ascii_case(pat_rest.as_bytes());
-  }
-  host.eq_ignore_ascii_case(pattern.as_bytes())
-}
+/// Hostname patterns match the way sites match them: one function, shared
+/// with the modules that act on sites.
+pub use aperio_config::site_rules::pattern_matches_host;
 
 /// True when `host` is covered by an organization's hostname allowlist. An
 /// empty list (or one containing `*`) is unrestricted. `*.acme.com` matches

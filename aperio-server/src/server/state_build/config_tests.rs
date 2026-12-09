@@ -135,7 +135,7 @@ fn sites_that_leave_their_optional_fields_out_build() {
   let c = build_config(&s, "tok", &dir()).unwrap_or_else(|e| panic!("{e}"));
   assert_eq!(c.sites.all().len(), 5);
   assert!(c.sites.rate_limit_for(None, "/login", None).is_some());
-  assert!(c.sites.has_waf());
+  assert!(c.sites.all().iter().any(|s| s.waf));
   assert!(c.sites.has_maintenance());
 }
 

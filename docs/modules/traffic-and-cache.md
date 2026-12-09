@@ -6,7 +6,7 @@ Optional modules for rate limiting, tenant quotas, and two-tier HTTP response ca
 
 ## `rate-limit`
 
-**What it does:** Enforces per-visitor IP rate limits (`limits.ip_rate`), aggregate per-site rate limits (`sites[].rate_limit`), concurrent stream caps per IP (`limits.streams_per_ip`), and client adaptive concurrency.
+**What it does:** Enforces aggregate per-site rate limits (`sites[].rate_limit`): one bucket per site, shared by every visitor of its hostname and path, counted after the visitor gate (`429` with `x-aperio-limit: route; setting=sites`). It can add an extra per-visitor bucket of its own (`modules.config.rate-limit`). The server enforces no site rate limit itself: a route a site's `rate_limit` covers while this module is not running is answered `503`. The per-visitor IP limit (`limits.ip_rate`) and the stream cap (`limits.streams_per_ip`) are the server's own admission, which also guards logins and the admin API, and apply with or without this module.
 
 **Enable:** `aperio-server module enable rate-limit`
 

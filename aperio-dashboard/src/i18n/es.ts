@@ -1007,8 +1007,10 @@ export const es: Record<string, string> = {
     '200: preview_noindex responde /robots.txt por sí mismo, así que este path nunca llega a un cliente',
   'no site has waf rules':
     'ningún site tiene reglas waf',
-  '403: blocked by a waf rule ({reason})':
-    '403: bloqueado por una regla waf ({reason})',
+  "503: a site's waf rules cover this path and the waf module is not running":
+    "503: las reglas waf de un sitio cubren esta ruta y el módulo waf no está en ejecución",
+  "503: a site's rate_limit covers this path and the rate-limit module is not running":
+    "503: el rate_limit de un sitio cubre esta ruta y el módulo rate-limit no está en ejecución",
   'no waf rule matches this method and path (header and body rules need a real request)':
     'ninguna regla waf coincide con este método y path (las reglas de header y cuerpo necesitan una petición real)',
   "a site's rate_limit covers this path ({rps} rps, burst {burst}); this dry run does not spend from it":

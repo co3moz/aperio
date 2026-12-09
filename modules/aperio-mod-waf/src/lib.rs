@@ -1,5 +1,13 @@
-//! Official Aperio dynamic module: `waf` (request firewall: method, path
-//! regex, header regex, IP denylist, and URI length rules).
+//! Official Aperio dynamic module: `waf` (request firewall).
+//!
+//! Two sets of rules:
+//! - its own `modules.config.waf` (method, path regex, header regex, IP and
+//!   URI length rules), applied to every proxied request;
+//! - every site's `waf` rules from the server's `sites` setting: a deny rule
+//!   matching a request under its site answers `403`, a `max_body` rule a
+//!   body over its limit `413`. The server validates these when they are
+//!   written, refuses a route they cover while this module is not running,
+//!   and enforces none of them itself.
 
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -100,16 +108,71 @@ impl CompiledRules {
   }
 }
 
+/// The `waf` rules of every site, most specific site first.
+type SiteRules = Vec<(
+  aperio_config::site_rules::SiteScope,
+  Vec<aperio_config::site_rules::WafRule>,
+)>;
+
 pub struct WafModule {
   host: Host,
   rules: RwLock<CompiledRules>,
+  sites: RwLock<SiteRules>,
   blocked_count: AtomicU64,
+}
+
+/// Compiles the `waf` rules of every site, each described with the site it
+/// came from, the way the server names it.
+fn compile_sites(sites: &[aperio_config::Site]) -> Result<SiteRules, String> {
+  let mut out = Vec::new();
+  for scope in aperio_config::site_rules::scopes(sites) {
+    let raw = &sites[scope.index];
+    if raw.waf.is_empty() {
+      continue;
+    }
+    let shown = scope.shown(raw);
+    let mut rules = Vec::with_capacity(raw.waf.len());
+    for (j, rule) in raw.waf.iter().enumerate() {
+      let mut compiled = aperio_config::site_rules::WafRule::compile(rule, &format!("waf[{j}]"))
+        .map_err(|e| format!("{shown}: {e}"))?;
+      compiled.desc = format!("{shown} {}", compiled.desc);
+      rules.push(compiled);
+    }
+    out.push((scope, rules));
+  }
+  Ok(out)
+}
+
+impl WafModule {
+  /// The first deny rule of a site this request falls under that it trips.
+  fn site_deny(&self, req: &RequestView) -> Option<String> {
+    let sites = self.sites.read().ok()?;
+    sites
+      .iter()
+      .filter(|(scope, _)| scope.matches(req.host.as_deref(), &req.path))
+      .flat_map(|(_, rules)| rules.iter())
+      .find(|r| r.denies(&req.method, &req.path, &req.headers))
+      .map(|r| r.desc.clone())
+  }
+
+  /// The first size rule of a site this request falls under that a body of
+  /// `body_len` exceeds.
+  fn site_body(&self, req: &RequestView, body_len: usize) -> Option<String> {
+    let sites = self.sites.read().ok()?;
+    sites
+      .iter()
+      .filter(|(scope, _)| scope.matches(req.host.as_deref(), &req.path))
+      .flat_map(|(_, rules)| rules.iter())
+      .find(|r| r.refuses_body(&req.method, &req.path, &req.headers, body_len))
+      .map(|r| r.desc.clone())
+  }
 }
 
 impl AperioPlugin for WafModule {
   const ID: &'static str = "waf";
   const VERSION: &'static str = env!("CARGO_PKG_VERSION");
-  const CAPABILITIES: u64 = CAP_SETTINGS | CAP_REQUEST_PRE | CAP_EXPLAIN | CAP_HTTP_API;
+  const CAPABILITIES: u64 =
+    CAP_SETTINGS | CAP_REQUEST_PRE | CAP_REQUEST_BODY | CAP_EXPLAIN | CAP_HTTP_API;
   const PRIORITY: i32 = -50;
 
   fn new(host: Host) -> Self {
@@ -117,6 +180,7 @@ impl AperioPlugin for WafModule {
     Self {
       host,
       rules: RwLock::new(compiled),
+      sites: RwLock::new(Vec::new()),
       blocked_count: AtomicU64::new(0),
     }
   }
@@ -154,6 +218,11 @@ impl AperioPlugin for WafModule {
   }
 
   fn on_settings(&self, settings: ModuleSettings) -> Result<(), String> {
+    let sites: Vec<aperio_config::Site> = settings.section("sites")?.unwrap_or_default();
+    let site_rules = compile_sites(&sites)?;
+    if let Ok(mut guard) = self.sites.write() {
+      *guard = site_rules;
+    }
     let value = settings.config;
     if value.is_null() {
       return Ok(());
@@ -182,7 +251,34 @@ impl AperioPlugin for WafModule {
         headers: Vec::new(),
       };
     }
+    drop(guard);
+    if let Some(reason) = self.site_deny(req) {
+      self.blocked_count.fetch_add(1, Ordering::Relaxed);
+      self.host.info("waf", &format!("WAF deny: {reason}"));
+      return RequestDecision::Deny {
+        status: 403,
+        body: "403 Forbidden - Blocked by WAF".to_string(),
+        headers: Vec::new(),
+      };
+    }
     RequestDecision::Allow
+  }
+
+  fn on_request_body(&self, req: &RequestView, body_len: u64) -> RequestDecision {
+    match self.site_body(req, body_len as usize) {
+      Some(reason) => {
+        self.blocked_count.fetch_add(1, Ordering::Relaxed);
+        self
+          .host
+          .info("waf", &format!("WAF body-size deny: {reason}"));
+        RequestDecision::Deny {
+          status: 413,
+          body: "413 Payload Too Large - Blocked by WAF".to_string(),
+          headers: Vec::new(),
+        }
+      }
+      None => RequestDecision::Allow,
+    }
   }
 
   fn on_explain(&self, input: &ExplainInput) -> Option<ExplainStep> {
@@ -196,7 +292,9 @@ impl AperioPlugin for WafModule {
       headers: Vec::new(),
       content_length: None,
     };
-    match guard.check(&probe) {
+    let blocked = guard.check(&probe);
+    drop(guard);
+    match blocked.or_else(|| self.site_deny(&probe)) {
       Some(reason) => Some(ExplainStep {
         stage: "waf".to_string(),
         verdict: "deny".to_string(),

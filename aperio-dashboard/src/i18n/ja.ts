@@ -1005,8 +1005,10 @@ export const ja: Record<string, string> = {
     '200: preview_noindex が /robots.txt を自分で返すため、この path はクライアントに届きません',
   'no site has waf rules':
     'waf ルールを持つ site はありません',
-  '403: blocked by a waf rule ({reason})':
-    '403: waf ルールによって遮断されました（{reason}）',
+  "503: a site's waf rules cover this path and the waf module is not running":
+    "503: サイトの waf ルールがこのパスを対象にしていますが、waf モジュールが動作していません",
+  "503: a site's rate_limit covers this path and the rate-limit module is not running":
+    "503: サイトの rate_limit がこのパスを対象にしていますが、rate-limit モジュールが動作していません",
   'no waf rule matches this method and path (header and body rules need a real request)':
     'このメソッドと path に一致する waf ルールはありません（ header と本文のルールには実際のリクエストが必要です）',
   "a site's rate_limit covers this path ({rps} rps, burst {burst}); this dry run does not spend from it":

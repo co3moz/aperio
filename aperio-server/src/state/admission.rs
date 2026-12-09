@@ -12,7 +12,7 @@ use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use super::client::ClientHandle;
-use super::limits::{RateLimitState, TOKEN_MAP_GC_THRESHOLD, gc_token_daily_bytes, gc_token_rate};
+use super::limits::{RateLimitState, gc_token_daily_bytes, gc_token_rate};
 use super::{AppState, MaintenanceFlag, RateCost};
 
 /// How long an idle rate bucket is kept before a sweep drops it.
@@ -246,11 +246,6 @@ impl AppState {
       .lock()
       .await
       .retain(|_, v| bucket_is_live(now, v.last_updated));
-    self
-      .route_rate
-      .lock()
-      .await
-      .retain(|_, v| bucket_is_live(now, v.last_updated));
     let now_secs = crate::store::sessions::now_secs();
     self
       .sessions
@@ -366,46 +361,6 @@ impl AppState {
         .unwrap_or(0)
     };
     used >= max
-  }
-
-  /// Enforces a site's rate limit for a request. Returns true when the
-  /// request may proceed, false when the matched site's shared token bucket
-  /// is empty (the caller answers 429). No site limiting the
-  /// host+path+method = always allowed.
-  pub(crate) async fn check_route_rate_limit(
-    &self,
-    host: Option<&str>,
-    path: &str,
-    method: &str,
-  ) -> bool {
-    let cfg = self.config();
-    // No fast path for no sites: the lookup over none is `None` already, and
-    // a guard saying so would be a line the mutation sweep could delete
-    // without a test noticing, because it did nothing.
-    let Some((rps, burst, key)) = cfg
-      .sites
-      .rate_limit_for(host, path, Some(method))
-      .map(|r| (r.rps, r.burst, r.key.clone()))
-    else {
-      return true;
-    };
-    let mut buckets = self.route_rate.lock().await;
-    let now = Instant::now();
-    if buckets.len() > TOKEN_MAP_GC_THRESHOLD {
-      buckets.retain(|_, v| bucket_is_live(now, v.last_updated));
-    }
-    let bucket = buckets.entry(key).or_insert(RateLimitState {
-      tokens: burst,
-      last_updated: now,
-    });
-    let elapsed = now.duration_since(bucket.last_updated).as_secs_f64();
-    bucket.tokens = (bucket.tokens + elapsed * rps).min(burst);
-    bucket.last_updated = now;
-    if bucket.tokens < 1.0 {
-      return false;
-    }
-    bucket.tokens -= 1.0;
-    true
   }
 
   pub(crate) async fn check_rate_limit(&self, ip: IpAddr) -> bool {

@@ -36,7 +36,7 @@ export const EXPLAIN_MESSAGES: Record<string, string> = {
     '200: preview_noindex answers /robots.txt itself, so this path never reaches a client',
 
   'waf.none_configured': 'no site has waf rules',
-  'waf.denied': '403: blocked by a waf rule ({reason})',
+  'waf.module_missing': "503: a site's waf rules cover this path and the waf module is not running",
   'waf.no_match':
     'no waf rule matches this method and path (header and body rules need a real request)',
 
@@ -45,6 +45,8 @@ export const EXPLAIN_MESSAGES: Record<string, string> = {
   'route_rate_limit.covered_methods':
     "a site's rate_limit covers this path ({rps} rps, burst {burst}, {methods} only); this dry run does not spend from it",
   'route_rate_limit.none': "no site's rate_limit covers this path",
+  'route_rate_limit.module_missing':
+    "503: a site's rate_limit covers this path and the rate-limit module is not running",
 
   'visitor_gate.client_password':
     "visitors must sign in (or carry a share link) before this reaches a client: the serving client declared a visitor password for this route, which supersedes the server's own gate",

@@ -17,8 +17,9 @@ pub mod prelude {
   pub use crate::abi::{
     APERIO_ABI_VERSION, APERIO_ERR, APERIO_ERR_BAD_REQUEST, APERIO_ERR_FORBIDDEN,
     APERIO_ERR_NOT_FOUND, APERIO_ERR_UNAVAILABLE, APERIO_OK, CAP_CERT_RESOLVER, CAP_CLIENT_DECLARE,
-    CAP_EVENTS, CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_REQUEST_POST, CAP_REQUEST_PRE,
-    CAP_RESPONSE_STREAM, CAP_SETTINGS, CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
+    CAP_EVENTS, CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_REQUEST_ADMITTED, CAP_REQUEST_BODY,
+    CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_RESPONSE_STREAM, CAP_SETTINGS, CAP_TICK, CAP_TUNNEL_MSG,
+    CAP_UI,
   };
   pub use crate::host::Host;
   pub use crate::types::*;
@@ -54,6 +55,18 @@ pub trait AperioPlugin: Send + Sync + 'static {
 
   /// Inspects an incoming HTTP request before dispatch (`CAP_REQUEST_PRE`).
   fn on_request_pre(&self, _req: &RequestView) -> RequestDecision {
+    RequestDecision::Allow
+  }
+
+  /// Decides on a request the visitor gate and admission let through, just
+  /// before dispatch (`CAP_REQUEST_ADMITTED`). `ModifyHeaders` is ignored here.
+  fn on_request_admitted(&self, _req: &RequestView) -> RequestDecision {
+    RequestDecision::Allow
+  }
+
+  /// Decides on a buffered request once its body length is known
+  /// (`CAP_REQUEST_BODY`). `ModifyHeaders` is ignored here.
+  fn on_request_body(&self, _req: &RequestView, _body_len: u64) -> RequestDecision {
     RequestDecision::Allow
   }
 
@@ -204,6 +217,49 @@ pub mod __private {
       }
     }))
     .unwrap_or_else(|_| AperioResult::err(APERIO_ERR_PANIC, "module panicked in on_request_pre"))
+  }
+
+  fn decide_request<T: AperioPlugin>(
+    instance: *mut c_void,
+    req_json: AperioSlice,
+    hook: &str,
+    decide: impl FnOnce(&T, &RequestView) -> crate::RequestDecision,
+  ) -> AperioResult {
+    if instance.is_null() {
+      return AperioResult::err(APERIO_ERR, "null module instance");
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+      let plugin = unsafe { &*(instance as *const T) };
+      let raw = unsafe { req_json.as_bytes() };
+      let req: RequestView = match serde_json::from_slice(raw) {
+        Ok(v) => v,
+        Err(e) => return AperioResult::err(APERIO_ERR_BAD_REQUEST, format!("bad req json: {e}")),
+      };
+      match serde_json::to_string(&decide(plugin, &req)) {
+        Ok(s) => AperioResult::ok_string(s),
+        Err(e) => AperioResult::err(APERIO_ERR, format!("decision json error: {e}")),
+      }
+    }))
+    .unwrap_or_else(|_| AperioResult::err(APERIO_ERR_PANIC, format!("module panicked in {hook}")))
+  }
+
+  pub extern "C" fn request_admitted_trampoline<T: AperioPlugin>(
+    instance: *mut c_void,
+    req_json: AperioSlice,
+  ) -> AperioResult {
+    decide_request::<T>(instance, req_json, "on_request_admitted", |p, r| {
+      p.on_request_admitted(r)
+    })
+  }
+
+  pub extern "C" fn request_body_trampoline<T: AperioPlugin>(
+    instance: *mut c_void,
+    req_json: AperioSlice,
+    body_len: u64,
+  ) -> AperioResult {
+    decide_request::<T>(instance, req_json, "on_request_body", |p, r| {
+      p.on_request_body(r, body_len)
+    })
   }
 
   pub extern "C" fn request_post_trampoline<T: AperioPlugin>(
@@ -422,6 +478,8 @@ macro_rules! aperio_export_module {
         manifest: $crate::__private::manifest_trampoline::<$plugin_ty>,
         on_settings: Some($crate::__private::settings_trampoline::<$plugin_ty>),
         on_request_pre: Some($crate::__private::request_pre_trampoline::<$plugin_ty>),
+        on_request_admitted: Some($crate::__private::request_admitted_trampoline::<$plugin_ty>),
+        on_request_body: Some($crate::__private::request_body_trampoline::<$plugin_ty>),
         on_request_post: Some($crate::__private::request_post_trampoline::<$plugin_ty>),
         on_client_declare: Some($crate::__private::client_declare_trampoline::<$plugin_ty>),
         on_tunnel_msg: Some($crate::__private::tunnel_msg_trampoline::<$plugin_ty>),

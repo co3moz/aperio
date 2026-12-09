@@ -6,7 +6,7 @@ Optional defense-in-depth modules.
 
 ## `waf`
 
-**What it does:** Evaluates regex firewall rules (path, method, header, `max_body`), global `security.denied_ips`, and per-service visitor `allowed_ips` before requests reach your backend.
+**What it does:** Evaluates every site's `waf` rules (path, method and header patterns answer `403`; a `max_body` rule answers `413` for a larger body) and its own global rules from `modules.config.waf`, before requests reach your backend. The server enforces no waf rule itself: a route that site rules cover while this module is not running is answered `503` rather than served unprotected. `security.denied_ips` and per-service `allowed_ips` are the server's own and apply with or without this module.
 
 **Enable:** `aperio-server module enable waf`
 

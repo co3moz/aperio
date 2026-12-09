@@ -463,17 +463,6 @@ async fn test_ip_rate_limit_exhausts() {
   assert!(!state.check_rate_limit(ip).await, "bucket drained");
 }
 
-#[tokio::test]
-async fn test_route_rate_limit_default_allows() {
-  let state = crate::test_support::test_state();
-  // No site carries a `rate_limit` → always allowed.
-  assert!(
-    state
-      .check_route_rate_limit(Some("a.local"), "/x", "GET")
-      .await
-  );
-}
-
 // ----- AppState: disconnect token clients -----
 
 #[tokio::test]
@@ -809,39 +798,6 @@ async fn a_dropped_handler_takes_its_pending_entry_with_it() {
 }
 
 // --- a site's rate limit (planned_features #26) -------------------------------
-
-#[tokio::test]
-async fn a_site_rate_limit_applies_and_respects_its_method_filter() {
-  let mut cfg = crate::test_support::test_config();
-  cfg.sites = crate::test_support::sites(
-    "- hostname: \"*\"\n  path: /upload\n  rate_limit: {rps: 1, burst: 2, methods: [POST]}\n",
-  );
-  let state = crate::test_support::test_state_with(cfg);
-
-  // Two POSTs fit the burst, the third does not.
-  assert!(state.check_route_rate_limit(None, "/upload", "POST").await);
-  assert!(state.check_route_rate_limit(None, "/upload", "POST").await);
-  assert!(!state.check_route_rate_limit(None, "/upload", "POST").await);
-  // A GET on the same path is outside the filter, so it is never charged and
-  // never refused, even though the POST bucket is empty.
-  assert!(state.check_route_rate_limit(None, "/upload", "GET").await);
-  assert!(state.check_route_rate_limit(None, "/upload", "GET").await);
-}
-
-#[tokio::test]
-async fn the_narrower_sites_rate_limit_wins_over_a_broader_one() {
-  let mut cfg = crate::test_support::test_config();
-  cfg.sites = crate::test_support::sites(
-    "- hostname: \"*\"\n  rate_limit: {rps: 1000, burst: 1000}\n\
-     - hostname: \"*\"\n  path: /x\n  rate_limit: {rps: 1, burst: 1}\n",
-  );
-  let state = crate::test_support::test_state_with(cfg);
-
-  // The generous `*` limit matches too, but the site for `/x` is narrower, so
-  // it is the one that applies.
-  assert!(state.check_route_rate_limit(None, "/x", "GET").await);
-  assert!(!state.check_route_rate_limit(None, "/x", "GET").await);
-}
 
 /// changed underneath it.
 /// A connection holding `filters` under a token, ready to have its grant

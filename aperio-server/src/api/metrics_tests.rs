@@ -169,7 +169,6 @@ fn build_state(config: ServerConfig) -> Arc<AppState> {
     token_rate: Mutex::new(HashMap::new()),
     token_daily_bytes: Mutex::new(HashMap::new()),
     token_seen_ips: Mutex::new(HashMap::new()),
-    route_rate: Mutex::new(HashMap::new()),
     active_tunnel_count: AtomicUsize::new(0),
     ws_streams: Mutex::new(HashMap::new()),
     pending_upgrades: Mutex::new(HashMap::new()),

@@ -520,34 +520,27 @@ pub(crate) async fn explain_handler(
     );
   }
 
-  // 4. WAF deny rules. Header rules cannot be judged without a real request,
-  // so the report says so rather than implying the path is clean.
-  if !cfg.sites.has_waf() {
+  // 4. WAF rules. The `waf` module judges them (its own explain step says
+  // whether one blocks this request); here, whether there are any, and
+  // whether the module that holds them is running.
+  if !cfg.sites.waf_on_route(Some(&hostname), &path) {
     steps.push(Step::new(
       "waf",
       Verdict::Skipped,
       "waf.none_configured",
       "no site has waf rules",
     ));
-  } else if let Some(reason) =
-    cfg
-      .sites
-      .waf_deny(Some(&hostname), &method, &path, &HeaderMap::new())
-  {
-    let detail = format!("403: blocked by a waf rule ({reason})");
-    let params = serde_json::json!({ "reason": reason });
+  } else if !state.modules.has_dynamic_module("waf") {
+    let detail =
+      "503: a site's waf rules cover this path and the waf module is not running".to_string();
     decided(
       &mut outcome,
       "waf",
       detail.clone(),
-      "waf.denied",
-      Some(params.clone()),
+      "waf.module_missing",
+      None,
     );
-    steps.push(
-      Step::new("waf", Verdict::Decides, "waf.denied", detail)
-        .with(params)
-        .from("sites"),
-    );
+    steps.push(Step::new("waf", Verdict::Decides, "waf.module_missing", detail).from("modules"));
   } else {
     steps.push(
       Step::new(
@@ -563,6 +556,27 @@ pub(crate) async fn explain_handler(
   // 5. Per-route rate limit. Reported as the rule, never consumed: asking
   // why a request is refused must not spend the budget it is asking about.
   match cfg.sites.rate_limit_for(Some(&hostname), &path, None) {
+    Some(_) if !state.modules.has_dynamic_module("rate-limit") => {
+      let detail =
+        "503: a site's rate_limit covers this path and the rate-limit module is not running"
+          .to_string();
+      decided(
+        &mut outcome,
+        "route_rate_limit",
+        detail.clone(),
+        "route_rate_limit.module_missing",
+        None,
+      );
+      steps.push(
+        Step::new(
+          "route_rate_limit",
+          Verdict::Decides,
+          "route_rate_limit.module_missing",
+          detail,
+        )
+        .from("modules"),
+      );
+    }
     Some(rule) => steps.push(
       Step::new(
         "route_rate_limit",

@@ -171,40 +171,6 @@ fn the_long_ranges_survive_a_restart_and_the_fine_one_does_not() {
 }
 
 #[tokio::test]
-async fn a_route_rate_limit_spends_its_burst_and_then_refuses() {
-  {
-    let mut cfg = crate::test_support::test_config();
-    cfg.sites = crate::test_support::sites(
-      "- hostname: api.example.com\n  path: /login\n  rate_limit: {rps: 1, burst: 2}\n",
-    );
-    let state = crate::test_support::test_state_with(cfg);
-
-    // A path outside every rule never pays.
-    assert!(
-      state
-        .check_route_rate_limit(Some("api.example.com"), "/free", "GET")
-        .await
-    );
-    // The burst is two; the third request inside the same instant is refused.
-    assert!(
-      state
-        .check_route_rate_limit(Some("api.example.com"), "/login", "GET")
-        .await
-    );
-    assert!(
-      state
-        .check_route_rate_limit(Some("api.example.com"), "/login", "GET")
-        .await
-    );
-    assert!(
-      !state
-        .check_route_rate_limit(Some("api.example.com"), "/login", "GET")
-        .await
-    );
-  }
-}
-
-#[tokio::test]
 async fn one_gc_beat_sweeps_stale_buckets_and_expired_sessions() {
   let state = crate::test_support::test_state_with(crate::test_support::test_config());
   // A stale and a fresh rate bucket, dated by hand.
@@ -220,13 +186,6 @@ async fn one_gc_beat_sweeps_stale_buckets_and_expired_sessions() {
     state
       .check_rate_limit("198.51.100.7".parse().unwrap())
       .await
-  );
-  state.route_rate.lock().await.insert(
-    "stale-route".to_string(),
-    RateLimitState {
-      tokens: 1.0,
-      last_updated: old,
-    },
   );
   let session = |expires_at: u64| crate::store::sessions::SessionInfo {
     plane: crate::store::sessions::Plane::Admin,
@@ -260,10 +219,6 @@ async fn one_gc_beat_sweeps_stale_buckets_and_expired_sessions() {
     "fresh IP kept"
   );
   drop(rates);
-  assert!(
-    state.route_rate.lock().await.is_empty(),
-    "stale route swept"
-  );
   let sessions = state.sessions.lock().await;
   assert!(sessions.get("expired").is_none());
   assert!(sessions.get("live").is_some());
