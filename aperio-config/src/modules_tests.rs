@@ -70,3 +70,44 @@ fn parse_require_spec_splits_required_and_optional() {
     ("maintenance".to_string(), false)
   );
 }
+
+#[test]
+fn every_catalog_module_is_a_crate_of_its_own_and_every_crate_is_listed() {
+  // A module is code that is not in the server. An entry with no library
+  // under `modules/` would be a server feature listed as a module, and a
+  // library nobody lists would be a module the server never offers.
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../modules");
+  for entry in OFFICIAL_MODULES {
+    let manifest = root
+      .join(format!("aperio-mod-{}", entry.id))
+      .join("Cargo.toml");
+    assert!(
+      manifest.is_file(),
+      "`{}` has no crate at {}",
+      entry.id,
+      manifest.display()
+    );
+    assert!(
+      !is_built_in_feature(entry.id),
+      "`{}` is listed as both",
+      entry.id
+    );
+  }
+  let crates: Vec<String> = std::fs::read_dir(&root)
+    .unwrap()
+    .filter_map(|e| {
+      e.ok()?
+        .file_name()
+        .to_str()?
+        .strip_prefix("aperio-mod-")
+        .map(str::to_string)
+    })
+    .collect();
+  for id in &crates {
+    assert!(
+      OFFICIAL_MODULES.iter().any(|m| m.id == id),
+      "modules/aperio-mod-{id} is not in the catalog"
+    );
+  }
+  assert_eq!(crates.len(), OFFICIAL_MODULES.len());
+}
