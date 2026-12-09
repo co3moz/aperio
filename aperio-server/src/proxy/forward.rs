@@ -425,8 +425,7 @@ pub(crate) async fn proxy_http_request(
   // re-dispatch.
   // This only asks whether anything serves the route, so it must not go
   // through `pick_proxy_client`, which rotates the group's round-robin cursor.
-  if state.modules.is_active("scaling")
-    && state.config().scaling_enabled
+  if state.config().scaling_enabled
     && !crate::routing::route_exists(
       &state,
       &uri_path_owned,
@@ -628,20 +627,16 @@ pub(crate) async fn proxy_http_request(
   // a fresh cached GET/HEAD answer skips the tunnel round-trip entirely.
   // Expired entries with an origin validator trigger conditional revalidation
   // (`If-None-Match` / `If-Modified-Since` -> `304 Not Modified`).
-  let mut cache_ctx = if state.modules.is_active("cache") {
-    resolve_request_cache(
-      &state,
-      &selected,
-      &method_str,
-      &uri_str,
-      &uri_path_owned,
-      request_host.as_deref(),
-      &headers,
-      visitor.as_ref(),
-    )
-  } else {
-    None
-  };
+  let mut cache_ctx = resolve_request_cache(
+    &state,
+    &selected,
+    &method_str,
+    &uri_str,
+    &uri_path_owned,
+    request_host.as_deref(),
+    &headers,
+    visitor.as_ref(),
+  );
   // Aligned range-slice caching (`range: {mode: slice}`): splits large media
   // or blob reads into independently cached persistent disk slices.
   if let Some(ref ctx) = cache_ctx

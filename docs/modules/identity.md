@@ -8,14 +8,12 @@ Optional modules for enterprise SSO, passkeys, two-factor auth, JWT validation, 
 
 **What it does:** Adds OIDC login for dashboard operators (global and per-organization), per-hostname visitor SSO (`access: { method: sso }`), organization dashboard panels, and `dashboard.fenced_login`.
 
-**Enable:** `aperio-server module enable auth-oidc`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [auth-oidc]
   # Visitor SSO on a hostname (register https://app.example.com/aperio/sso/callback):
   access:
     method: sso
@@ -38,14 +36,12 @@ settings:
 
 **What it does:** Enables WebAuthn passkey registration and passwordless login for named dashboard users.
 
-**Enable:** `aperio-server module enable auth-passkeys`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [auth-passkeys]
   dashboard:
     webauthn:
       origin: https://tunnel.example.com
@@ -58,7 +54,7 @@ settings:
 
 **What it does:** Adds TOTP authenticator app 2FA and 8 single-use recovery codes for named dashboard users, with admin reset.
 
-**Enable:** `aperio-server module enable auth-totp`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example:** Once enabled, signed-in dashboard users enroll from the sidebar profile menu. Use `--totp 123456` with `aperio-client login --user alice --password -`.
 
@@ -68,7 +64,7 @@ settings:
 
 **What it does:** Verifies visitor JWTs in `Authorization: Bearer` or a cookie against a JWKS URL or `hmac_secret` (Cloudflare Access, AWS ALB OIDC, custom issuers).
 
-**Enable:** `aperio-server module enable auth-jwt`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`aperio.yaml`):**
 
@@ -93,7 +89,7 @@ services:
 
 **What it does:** Delegates visitor authentication to an external HTTP endpoint (`auth_request` style), either called directly by the server or over the tunnel (`via: client`).
 
-**Enable:** `aperio-server module enable auth-forward`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`aperio.yaml`):**
 

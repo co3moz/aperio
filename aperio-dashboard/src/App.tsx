@@ -704,7 +704,7 @@ function AppShell() {
                         : undefined
                     }
                   />
-                  {isActive('uptime') && <UptimeSection />}
+                  {isActive('analytics') && <UptimeSection />}
                 </>
               )}
               {page === 'tunnels' && <TunnelsSection focus={tunnelFocus} clearFocus={() => setTunnelFocus(null)} />}

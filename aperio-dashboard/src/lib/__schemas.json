@@ -5530,13 +5530,12 @@
             ]
           },
           "disabled": {
-            "description": "Module identifiers explicitly disabled (including default-enabled ones\nsuch as `inspector` or `topology` in lean production deployments).",
+            "description": "Module identifiers explicitly disabled.",
             "type": "array",
             "default": [],
             "examples": [
               [
-                "inspector",
-                "topology"
+                "guard-stealth"
               ]
             ],
             "items": {
@@ -5544,7 +5543,7 @@
             }
           },
           "enabled": {
-            "description": "Module identifiers enabled at startup, in addition to the four\ndefault-enabled modules (`tunnels`, `inspector`, `stats`, `topology`).",
+            "description": "Module identifiers enabled at startup.",
             "type": "array",
             "default": [],
             "examples": [
@@ -5564,7 +5563,7 @@
             "examples": [
               [
                 "inbox",
-                "cache"
+                "maintenance"
               ]
             ],
             "items": {

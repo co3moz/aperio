@@ -24,7 +24,7 @@ Shows hostnames, health (`BACKEND DOWN`), heartbeat RTT, effective merged YAML c
 
 Streaming request table, latency percentiles, and `tail -f`-style **Console**.
 
-- **Request inspector** ([`inspector`](modules/starter.md#inspector), on by default): inspect headers, 64 KB body previews (redacted unless `inspector.redact: false`), stage waterfall, one-click **Replay**, **Copy as cURL**, and **HAR**. Disable in high-load production to save CPU/RAM.
+- **Request inspector** ([`inspector`](modules/starter.md#inspector), built in): inspect headers, 64 KB body previews (redacted unless `inspector.redact: false`), stage waterfall, one-click **Replay**, **Copy as cURL**, and **HAR**. Disable in high-load production to save CPU/RAM.
   ![Request inspector: headers, body, timeline waterfall, replay and cURL](images/dashboard-inspector.png)
 - **Webhook inbox** ([`inbox`](modules/observability-and-automation.md#inbox)): persists the newest 500 `POST`s on `webhook_inbox: true` services for inspection and **Re-fire**.
 

@@ -43,46 +43,11 @@ pub struct ModuleCatalogEntry {
   pub reads: &'static [&'static str],
 }
 
-/// Complete catalog of official Aperio server modules (4 default-enabled + 30 optional).
+/// The official modules: each one a library of its own under `modules/`,
+/// none of them part of the server. What the server itself does (tunnels,
+/// routing, TLS, logins, the cache, the audit trail...) is a built-in feature,
+/// listed in [`BUILT_IN_FEATURES`] for the ids that were once catalog entries.
 pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
-  // --- Default-Enabled Modules (Tier 2) ---
-  ModuleCatalogEntry {
-    id: "tunnels",
-    category: "transport",
-    tier: ModuleTier::DefaultEnabled,
-    requires: &[],
-    description: "Private TCP and UDP peer tunnels (`aperio-client bind`)",
-    settings_sections: &[],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "inspector",
-    category: "observability",
-    tier: ModuleTier::DefaultEnabled,
-    requires: &[],
-    description: "Live traffic stream, request inspector, and replay",
-    settings_sections: &["inspector"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "stats",
-    category: "observability",
-    tier: ModuleTier::DefaultEnabled,
-    requires: &[],
-    description: "Persistent traffic statistics, history charts, and CSV export",
-    settings_sections: &[],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "topology",
-    category: "observability",
-    tier: ModuleTier::DefaultEnabled,
-    requires: &[],
-    description: "Live route, client, and backend topology graph",
-    settings_sections: &[],
-    reads: &[],
-  },
-  // --- Optional Modules: Transport & Routing ---
   ModuleCatalogEntry {
     id: "compression",
     category: "transport",
@@ -90,78 +55,6 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Per-message zlib compression for tunnel frames",
     settings_sections: &["advanced.compression"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "exposes",
-    category: "transport",
-    tier: ModuleTier::Optional,
-    requires: &["tunnels"],
-    description: "Managed public TCP and UDP port listeners",
-    settings_sections: &[],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "exposes-policy",
-    category: "transport",
-    tier: ModuleTier::Optional,
-    requires: &["exposes"],
-    description: "Per-organization port allocations, reserved ports, and TCP/UDP bandwidth limits",
-    settings_sections: &[],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "server-side",
-    category: "transport",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Direct server-side target proxying (`server_side: true`)",
-    settings_sections: &["security.server_side_targets"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "preview",
-    category: "routing",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Random subdomains, preview noindex, and ephemeral tunnel provisioning API",
-    settings_sections: &["routing.random_subdomain", "routing.preview_noindex"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "alt-servers",
-    category: "routing",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Alternate control-plane server failover list announced to clients",
-    settings_sections: &["routing.alternate_servers"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "resilience-tuning",
-    category: "routing",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Fine-grained failover and outlier ejection overrides beyond the resilience profile",
-    settings_sections: &["resilience.failover", "resilience.outlier"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "sites",
-    category: "routing",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Static site answers: redirects, fixed responses, fallbacks, and custom error pages",
-    settings_sections: &["sites"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "canary",
-    category: "routing",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Weighted and header-based canary traffic splitting",
-    settings_sections: &[],
     reads: &[],
   },
   ModuleCatalogEntry {
@@ -174,61 +67,6 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     reads: &["sites"],
   },
   ModuleCatalogEntry {
-    id: "tls",
-    category: "infrastructure",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Built-in HTTPS listener, PEM hot-reload, and Let's Encrypt ACME TLS-ALPN-01",
-    settings_sections: &["tls"],
-    reads: &[],
-  },
-  // --- Optional Modules: Identity & Sharing ---
-  ModuleCatalogEntry {
-    id: "auth-oidc",
-    category: "identity",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Dashboard OIDC, per-org OIDC, visitor SSO gate, fenced login, and org panels",
-    settings_sections: &["oidc", "dashboard.fenced_login", "dashboard.hostname"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "auth-passkeys",
-    category: "identity",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "WebAuthn passkey sign-in for dashboard users",
-    settings_sections: &["dashboard.webauthn"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "auth-totp",
-    category: "identity",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "TOTP two-factor authentication and recovery codes",
-    settings_sections: &[],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "auth-jwt",
-    category: "identity",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Visitor JWT gate with JWKS and HMAC verification",
-    settings_sections: &["security.jwks"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "auth-forward",
-    category: "identity",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Visitor forward authentication (server-side and via-client over tunnel)",
-    settings_sections: &[],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
     id: "share-links",
     category: "identity",
     tier: ModuleTier::Optional,
@@ -237,7 +75,6 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     settings_sections: &[],
     reads: &[],
   },
-  // --- Optional Modules: Guards & WAF ---
   ModuleCatalogEntry {
     id: "waf",
     category: "security",
@@ -275,25 +112,6 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     reads: &[],
   },
   ModuleCatalogEntry {
-    id: "guard-strict",
-    category: "security",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Strict posture: allow_public gate, multi-client agreement, login lockout, re-auth, admin IP fence",
-    settings_sections: &["security.login_lockout", "security.admin_allowed_ips"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "guard-outbound",
-    category: "security",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Outbound SSRF allowlist, private IP blocking, and callback HTTP proxy",
-    settings_sections: &["outbound"],
-    reads: &[],
-  },
-  // --- Optional Modules: Rate Limits, Quotas & Cache ---
-  ModuleCatalogEntry {
     id: "rate-limit",
     category: "traffic",
     tier: ModuleTier::Optional,
@@ -312,40 +130,12 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     reads: &[],
   },
   ModuleCatalogEntry {
-    id: "cache",
-    category: "traffic",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Two-tier memory and disk HTTP response cache, path rules, Vary, Range slices, and 304 revalidation",
-    settings_sections: &["cache"],
-    reads: &[],
-  },
-  // --- Optional Modules: Observability, Events & Automation ---
-  ModuleCatalogEntry {
     id: "analytics",
     category: "observability",
     tier: ModuleTier::Optional,
     requires: &[],
     description: "Stage latency stats, slow endpoints, route trends, bandwidth breakdown, and uptime SLA",
     settings_sections: &["uptime"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "logging-audit",
-    category: "observability",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "JSONL file access log and tamper-evident audit hash chain verification",
-    settings_sections: &["logging", "audit"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "otel",
-    category: "observability",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "OpenTelemetry trace export and client OTLP tunnel bridge",
-    settings_sections: &["otel"],
     reads: &[],
   },
   ModuleCatalogEntry {
@@ -376,24 +166,6 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     reads: &["inspector.redact", "retention.captures"],
   },
   ModuleCatalogEntry {
-    id: "pubsub",
-    category: "automation",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Client-to-client topic messaging over the tunnel WebSocket",
-    settings_sections: &[],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
-    id: "scaling",
-    category: "automation",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Autoscaling and scale-to-zero webhook orchestration",
-    settings_sections: &["scaling"],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
     id: "edge",
     category: "infrastructure",
     tier: ModuleTier::Optional,
@@ -402,16 +174,44 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     settings_sections: &["edge"],
     reads: &[],
   },
-  ModuleCatalogEntry {
-    id: "ops-data",
-    category: "infrastructure",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Scheduled encrypted database backups, retention pruning, and GDPR purge",
-    settings_sections: &["backup", "retention"],
-    reads: &[],
-  },
 ];
+
+/// Ids that name a built-in feature of the server rather than a module. Each
+/// was a catalog entry once; a settings document or a client that still names
+/// one is told it is part of the server and needs no module.
+pub const BUILT_IN_FEATURES: &[&str] = &[
+  "tunnels",
+  "inspector",
+  "stats",
+  "topology",
+  "exposes",
+  "exposes-policy",
+  "server-side",
+  "preview",
+  "alt-servers",
+  "resilience-tuning",
+  "sites",
+  "canary",
+  "tls",
+  "auth-oidc",
+  "auth-passkeys",
+  "auth-totp",
+  "auth-jwt",
+  "auth-forward",
+  "guard-strict",
+  "guard-outbound",
+  "cache",
+  "logging-audit",
+  "otel",
+  "pubsub",
+  "scaling",
+  "ops-data",
+];
+
+/// True when `id` names a built-in feature rather than a module.
+pub fn is_built_in_feature(id: &str) -> bool {
+  BUILT_IN_FEATURES.contains(&id.trim())
+}
 
 /// Looks up an official module entry by id.
 pub fn find_module(id: &str) -> Option<&'static ModuleCatalogEntry> {
@@ -436,6 +236,12 @@ pub fn all_official_module_ids() -> Vec<String> {
 /// Resolves module names and their dependencies in topological order so
 /// required modules always precede dependents.
 pub fn resolve_with_dependencies(specs: &[String]) -> Result<Vec<String>, String> {
+  resolve_in(OFFICIAL_MODULES, specs)
+}
+
+/// [`resolve_with_dependencies`] over any catalog, so the ordering can be
+/// checked against one that has dependencies to order.
+pub fn resolve_in(catalog: &[ModuleCatalogEntry], specs: &[String]) -> Result<Vec<String>, String> {
   let mut expanded = Vec::new();
   for raw in specs {
     let token = raw.trim();
@@ -455,6 +261,7 @@ pub fn resolve_with_dependencies(specs: &[String]) -> Result<Vec<String>, String
   let mut visiting = BTreeSet::new();
 
   fn visit(
+    catalog: &[ModuleCatalogEntry],
     id: &str,
     visited: &mut BTreeSet<String>,
     visiting: &mut BTreeSet<String>,
@@ -466,9 +273,9 @@ pub fn resolve_with_dependencies(specs: &[String]) -> Result<Vec<String>, String
     if !visiting.insert(id.to_string()) {
       return Err(format!("circular module dependency involving `{id}`"));
     }
-    if let Some(entry) = find_module(id) {
+    if let Some(entry) = catalog.iter().find(|m| m.id == id) {
       for dep in entry.requires {
-        visit(dep, visited, visiting, resolved)?;
+        visit(catalog, dep, visited, visiting, resolved)?;
       }
     }
     visiting.remove(id);
@@ -478,7 +285,7 @@ pub fn resolve_with_dependencies(specs: &[String]) -> Result<Vec<String>, String
   }
 
   for id in &expanded {
-    visit(id, &mut visited, &mut visiting, &mut resolved)?;
+    visit(catalog, id, &mut visited, &mut visiting, &mut resolved)?;
   }
   Ok(resolved)
 }
@@ -502,17 +309,15 @@ pub fn parse_require_spec(raw: &str) -> (String, bool) {
 #[derive(Deserialize, Serialize, Debug, Clone, Default, PartialEq, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModulesSettings {
-  /// Module identifiers enabled at startup, in addition to the four
-  /// default-enabled modules (`tunnels`, `inspector`, `stats`, `topology`).
+  /// Module identifiers enabled at startup.
   #[schemars(extend("examples" = [["waf", "alerts"]]))]
   pub enabled: Vec<String>,
   /// Pre-approved module identifiers loaded lazily the first time an authorized
   /// client requests them via `requires:`.
-  #[schemars(extend("examples" = [["inbox", "cache"]]))]
+  #[schemars(extend("examples" = [["inbox", "maintenance"]]))]
   pub on_demand: Vec<String>,
-  /// Module identifiers explicitly disabled (including default-enabled ones
-  /// such as `inspector` or `topology` in lean production deployments).
-  #[schemars(extend("examples" = [["inspector", "topology"]]))]
+  /// Module identifiers explicitly disabled.
+  #[schemars(extend("examples" = [["guard-stealth"]]))]
   pub disabled: Vec<String>,
   /// Directory holding dynamic `.dll`/`.so`/`.dylib` module binaries. Unset
   /// uses `<data_dir>/modules`. Read at startup.

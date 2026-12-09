@@ -14,7 +14,7 @@ use std::time::Duration;
 use aperio_abi::{
   APERIO_ABI_VERSION, APERIO_ERR_PANIC, AperioResult, AperioSlice, CAP_CLIENT_DECLARE, CAP_EVENTS,
   CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_QUERY, CAP_REQUEST_ADMITTED, CAP_REQUEST_BODY,
-  CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_SETTINGS, CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
+  CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_SETTINGS, CAP_TICK, CAP_UI,
 };
 use aperio_config::modules::{
   ModuleTier, OFFICIAL_MODULES, default_enabled_modules, find_module, resolve_with_dependencies,
@@ -96,6 +96,9 @@ pub(crate) struct CapabilitiesPayload {
   pub(crate) on_demand: Vec<String>,
   pub(crate) disabled: Vec<String>,
   pub(crate) modules: Vec<ModuleView>,
+  /// Ids that were modules once and are built into the server now: always
+  /// there, so the dashboard treats them as active.
+  pub(crate) built_in: Vec<String>,
 }
 
 /// Full inventory returned by `GET /aperio/api/modules`.
@@ -262,7 +265,42 @@ impl ModuleHost {
   /// thread, not a runtime worker.
   pub(crate) fn apply_settings(&self, server: &ServerSettings) {
     let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
-    let settings = &server.modules;
+    // An id that names one of the server's own features (`cache`, `tls`,
+    // `tunnels`, ...) is no module: it was a catalog entry once, and a
+    // document that still lists one is told so instead of tracking it as a
+    // third-party module that never loads.
+    let cleaned;
+    let settings = {
+      let named: Vec<&String> = server
+        .modules
+        .enabled
+        .iter()
+        .chain(&server.modules.on_demand)
+        .chain(&server.modules.disabled)
+        .filter(|id| aperio_config::modules::is_built_in_feature(id))
+        .collect();
+      if named.is_empty() {
+        &server.modules
+      } else {
+        warn!(
+          "modules.enabled / on_demand / disabled name {named:?}, which are built into the server and are not modules; they are ignored there (configure each through its own settings)"
+        );
+        let keep = |list: &[String]| -> Vec<String> {
+          list
+            .iter()
+            .filter(|id| !aperio_config::modules::is_built_in_feature(id))
+            .cloned()
+            .collect()
+        };
+        cleaned = aperio_config::modules::ModulesSettings {
+          enabled: keep(&server.modules.enabled),
+          on_demand: keep(&server.modules.on_demand),
+          disabled: keep(&server.modules.disabled),
+          ..server.modules.clone()
+        };
+        &cleaned
+      }
+    };
     let settings_doc = serde_json::to_value(server).unwrap_or(serde_json::Value::Null);
     let mut want_enabled: Vec<String> = default_enabled_modules();
     if !settings.enabled.is_empty() {
@@ -663,7 +701,8 @@ impl ModuleHost {
 
     for raw in specs {
       let (id, required) = aperio_config::parse_require_spec(raw);
-      if id.is_empty() {
+      // Empty, or a feature the server has built in: nothing to activate.
+      if id.is_empty() || aperio_config::modules::is_built_in_feature(&id) {
         continue;
       }
       if self.is_active(&id) {
@@ -742,6 +781,10 @@ impl ModuleHost {
       on_demand,
       disabled,
       modules,
+      built_in: aperio_config::modules::BUILT_IN_FEATURES
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect(),
     }
   }
 
@@ -991,33 +1034,6 @@ impl ModuleHost {
       }
     }
     out
-  }
-
-  /// Dispatches a custom tunnel message to active dynamic modules carrying `CAP_TUNNEL_MSG`.
-  pub(crate) fn run_tunnel_msg(&self, client_id: &str, msg: &serde_json::Value) -> bool {
-    let mods = self.active_dynamic_with_cap(CAP_TUNNEL_MSG);
-    if mods.is_empty() {
-      return false;
-    }
-    let Ok(msg_json) = serde_json::to_string(msg) else {
-      return false;
-    };
-    for m in mods {
-      let Some(hook) = m.desc().on_tunnel_msg else {
-        continue;
-      };
-      let code = hook(
-        m.instance,
-        AperioSlice::from_str(client_id),
-        AperioSlice::from_str(&msg_json),
-      );
-      if code == APERIO_ERR_PANIC {
-        self.mark_faulted(&m.id, "panic in on_tunnel_msg".to_string());
-      } else if code > 0 {
-        return true;
-      }
-    }
-    false
   }
 
   /// Broadcasts a server event to active dynamic modules carrying `CAP_EVENTS`.

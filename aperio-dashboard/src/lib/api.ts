@@ -958,6 +958,8 @@ export interface CapabilitiesPayload {
   on_demand: string[]
   disabled: string[]
   modules: ModuleView[]
+  /** Ids built into the server (once modules): always available. */
+  built_in?: string[]
 }
 
 export interface PendingModuleRequest {

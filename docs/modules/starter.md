@@ -1,6 +1,6 @@
-# Starter Modules (Enabled by Default)
+# Starter Features (Built In)
 
-These four modules ship enabled out of the box. You can disable any of them in lean production deployments with `aperio-server module disable <id>` or `modules.disabled`.
+These four were modules once and are part of the server now: always available, tuned through their own settings rather than `modules:`.
 
 ---
 
@@ -8,7 +8,7 @@ These four modules ship enabled out of the box. You can disable any of them in l
 
 **What it does:** Lets clients expose private TCP and UDP services (databases, SSH, DNS) that another authorized client binds locally via `aperio-client bind`.
 
-**Toggle:** On by default. Disable with `aperio-server module disable tunnels`.
+**Built in:** part of the server, tuned through its own settings; there is no module to enable or disable.
 
 **Example (`aperio.yaml`):**
 
@@ -32,7 +32,7 @@ aperio-client bind postgres --server-url https://tunnel.example.com --server-tok
 
 **What it does:** Captures headers, 64 KB request/response body previews, and per-stage latency waterfalls for the last 50 requests, with one-click Replay and Copy as cURL in the dashboard.
 
-**Toggle:** On by default. Disable on high-traffic production servers to eliminate body-capture overhead (`aperio-server module disable inspector`, or `inspector: false` per service).
+**Built in:** on by default; turn it off on high-traffic servers to save the body-capture overhead with the `inspector` setting, or `inspector: false` per service.
 
 **Example (`server-init.yaml`):**
 
@@ -49,7 +49,7 @@ settings:
 
 **What it does:** Persists lifetime traffic counters and daily, weekly, monthly, and yearly history buckets per token and hostname, powering the dashboard **Breakdown** charts and `/aperio/api/export/traffic.csv`.
 
-**Toggle:** On by default. Disable with `aperio-server module disable stats`.
+**Built in:** part of the server, tuned through its own settings; there is no module to enable or disable.
 
 **Example (CLI):**
 
@@ -65,7 +65,7 @@ aperio-client api traffic-csv > traffic.csv
 
 **What it does:** Builds the live routing graph in the dashboard showing routes, sites, public listeners, clients, bound tunnels, and backends.
 
-**Toggle:** On by default. Disable with `aperio-server module disable topology`.
+**Built in:** part of the server, tuned through its own settings; there is no module to enable or disable.
 
 **Example (CLI):**
 

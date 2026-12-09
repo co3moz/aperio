@@ -26,7 +26,7 @@ settings:
 
 **What it does:** Opens managed public TCP or UDP ports directly on `aperio-server` and relays traffic into a client's declared tunnel without needing `aperio-client bind`. Requires `tunnels` (resolved automatically).
 
-**Enable:** `aperio-server module enable exposes`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example:**
 
@@ -53,7 +53,7 @@ aperio-client api expose create --file expose.json
 
 **What it does:** Enforces per-organization port allocations (allowed bind addresses, port ranges, and connection/bandwidth ceilings) for `exposes`. Requires `exposes`.
 
-**Enable:** `aperio-server module enable exposes-policy`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example:**
 
@@ -69,15 +69,13 @@ curl -X PUT https://tunnel.example.com/aperio/api/exposes/policies/acme \
 
 **What it does:** Lets `aperio-server` dial an internal backend directly (`server_side: true` on a client service) instead of routing traffic through the client tunnel.
 
-**Enable:** `aperio-server module enable server-side`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml` + `aperio.yaml`):**
 
 ```yaml
 # server-init.yaml (token must also carry allow_server_side)
 settings:
-  modules:
-    enabled: [server-side]
   security:
     server_side_targets: ["http://10.0.0.5:8080"]
 ```
@@ -97,14 +95,12 @@ services:
 
 **What it does:** Assigns automatic random subdomains (`a1b2c3d4e5.example.com`), adds `X-Robots-Tag: noindex`, and enables ephemeral preview tunnel provisioning (`POST /aperio/api/tunnels`).
 
-**Enable:** `aperio-server module enable preview`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml` + CLI):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [preview]
   routing:
     random_subdomain: "*.preview.example.com"
     preview_noindex: true
@@ -120,14 +116,12 @@ aperio-client api tunnel create --name pr-42 --hostname pr-42.preview.example.co
 
 **What it does:** Lets a server announce backup Aperio server URLs to connected clients for control-plane failover.
 
-**Enable:** `aperio-server module enable alt-servers`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [alt-servers]
   routing:
     alternate_servers:
       - https://tunnel-eu.example.com
@@ -140,14 +134,12 @@ settings:
 
 **What it does:** Exposes fine-grained failover and outlier-ejection overrides beyond the built-in `resilience.profile` (`off`, `safe`, `aggressive`).
 
-**Enable:** `aperio-server module enable resilience-tuning`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [resilience-tuning]
   resilience:
     profile: safe
     failover:
@@ -166,14 +158,12 @@ settings:
 
 **What it does:** Adds server-owned hostname/path rules: static `redirect` and `respond` answers with no client, custom `fallback` URLs, custom `504`/`503` HTML `pages`, and site-level header/timeout/access overrides.
 
-**Enable:** `aperio-server module enable sites`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [sites]
   sites:
     - hostname: old.example.com
       redirect: { url: https://new.example.com, permanent: true, preserve_path: true }
@@ -187,14 +177,12 @@ settings:
 
 **What it does:** Splits a percentage of visitors (or requests with a matching header) to a second service version for safe rollouts.
 
-**Enable:** `aperio-server module enable canary`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [sites, canary]
   sites:
     - hostname: app.example.com
       canary:
@@ -221,7 +209,7 @@ aperio-client api maintenance on '*.example.com' --reason "database upgrade" --t
 ```yaml
 settings:
   modules:
-    enabled: [sites, maintenance]
+    enabled: [maintenance]
   sites:
     - hostname: app.example.com
       maintenance:
@@ -234,14 +222,12 @@ settings:
 
 **What it does:** Terminates HTTPS directly on `aperio-server` (port 443) using hot-reloaded PEM files and/or automatic Let's Encrypt ACME TLS-ALPN-01 certificates (including on-demand certs for client hostnames).
 
-**Enable:** `aperio-server module enable tls` (restart required after changing `tls` settings)
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable. (restart required after changing `tls` settings)
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [tls]
   tls:
     enabled: true
     redirect_http: true

@@ -2,26 +2,35 @@
 
 Aperio starts with a lean core and lets you turn optional features on or off without switching binaries or container images.
 
-## What Is Always Included (Base)
+## What Is Built In
 
-You never need to enable a module for core tunneling:
+A module is code that is not in the server: each one is a library of its own (`.so`, `.dylib` or `.dll`, from `modules/aperio-mod-<id>/`), loaded at runtime. What the server does itself is a built-in feature, switched on and tuned through its own settings, never through `modules:`:
 
 - HTTP/1.1, HTTP/2 (gRPC), WebSockets, static file serving, and streaming
-- Hostname/path routing, load balancing (`round-robin`, `primary-standby`, `sticky`), health probes, and failover
-- Default visitor gate (`access: aperio`, plus `public`, `deny`, `basic`, `bearer`)
-- Scoped tunnel tokens, dashboard users, RBAC, organizations, and hostname fences
-- Embedded dashboard shell, `/aperio/health`, `/aperio/metrics`, `/aperio/api/explain`, and export/import
+- Hostname/path routing and `sites` (access, answers, timeouts, header edits, canary splits, preview hostnames, alternate servers, failover and outlier detection, server-side targets), load balancing, health probes
+- Private TCP/UDP tunnels (`aperio-client bind`), managed exposes and their policy, and pub/sub messaging over the tunnel
+- Visitor gates and dashboard logins (password, OIDC, passkeys, TOTP, JWT, forward auth), scoped tokens, users, RBAC, organizations and hostname fences, login lockout and admin IP allowlists
+- The server's own admission: `limits.ip_rate`, `limits.streams_per_ip`, `security.denied_ips`, and the outbound (SSRF) policy
+- TLS with ACME, the response cache, autoscaling, the request inspector, traffic statistics and topology, the audit trail and logging, OpenTelemetry, backups and retention
+- The dashboard, `/aperio/health`, `/aperio/metrics`, `/aperio/api/explain`, and export/import
 
-## What Is On by Default (Starter Modules)
+These ids were modules once and are listed in `aperio_config::modules::BUILT_IN_FEATURES`: a `modules:` list that still names one is told so in the log and ignores it, and a client's `requires:` entry for one is always satisfied.
 
-Four quality-of-life modules are enabled automatically on a fresh install, and can be switched off in lean production setups:
+## The Official Modules
 
 | Module | What It Adds |
 | --- | --- |
-| [`tunnels`](modules/starter.md#tunnels) | Private TCP/UDP port tunneling (`aperio-client bind`) |
-| [`inspector`](modules/starter.md#inspector) | Request/response body capture, waterfall timeline, and replay |
-| [`stats`](modules/starter.md#stats) | Persistent traffic charts, history buckets, and CSV export |
-| [`topology`](modules/starter.md#topology) | Live routing map in the dashboard |
+| `waf` | Every site's `waf` rules and its own global firewall rules |
+| `rate-limit` | Every site's `rate_limit` buckets, and an optional extra per-visitor bucket |
+| `quotas` | Per-host request quotas |
+| `guard-pinning`, `guard-canary`, `guard-stealth` | Device-key pinning, canary-token tripwires, fingerprint stripping |
+| `maintenance` | Maintenance switches and windows with their 503 page |
+| `inbox` | The webhook inbox, with re-fire |
+| `alerts` | Error-rate, client-down and metric alerts |
+| `compression` | The tunnel frame codec |
+| `webhooks`, `analytics`, `share-links`, `edge` | Webhook delivery, latency and uptime analytics, share links, edge proxy integration |
+
+A module that changes traffic (`waf`, `rate-limit`, `guard-*`) does nothing until configured or until a site's rules ask for it, so a server that loads every official module behaves as before. A route that site rules cover while the module holding them is not running is answered `503` rather than served unprotected.
 
 ## How to Turn Modules On and Off
 
@@ -31,9 +40,8 @@ Pick whichever workflow fits your setup. All three control the exact same module
 
 ```bash
 aperio-server module list                     # See every module and its current state
-aperio-server module enable cache waf alerts  # Turn modules on (dependencies resolve automatically)
-aperio-server module disable inspector        # Turn a default module off
-aperio-server module on-demand pubsub inbox   # Allow clients to activate these automatically
+aperio-server module enable waf alerts        # Turn modules on
+aperio-server module on-demand inbox   # Allow clients to activate these automatically
 ```
 
 ### 2. First-Start Config (`server-init.yaml`, Quickest for Docker)
@@ -41,9 +49,7 @@ aperio-server module on-demand pubsub inbox   # Allow clients to activate these 
 ```yaml
 settings:
   modules:
-    enabled: [waf, rate-limit, cache, inbox]
-    on_demand: [pubsub]
-    disabled: [inspector]
+    enabled: [waf, rate-limit, inbox]
 ```
 
 ### 3. Dashboard UI (Live, No Restart Needed)
@@ -55,12 +61,12 @@ Open `/aperio` -> **Settings -> Modules**. From there you can toggle individual 
 
 ## Requiring Modules from `aperio-client` (`requires:`)
 
-If a client depends on a server feature (for example `inbox` or `cache`), declare it in `aperio.yaml`:
+If a client depends on a server module (for example `inbox` or `maintenance`), declare it in `aperio.yaml`:
 
 ```yaml
 requires:
   - inbox           # Required: fail fast if unavailable on the server
-  - cache?optional  # Optional: log a warning if unavailable, but still connect
+  - maintenance?optional  # Optional: log a warning if unavailable, but still connect
 
 services:
   webhooks:
@@ -79,14 +85,7 @@ Run `aperio-client check` before deploying to verify that the server satisfies e
 
 ## Browse Every Module (With Examples)
 
-Every single official module has its own explanation, activation command, and runnable example in the **[Module Catalog](modules/README.md)**:
-
-- [Starter Modules](modules/starter.md): `tunnels`, `inspector`, `stats`, `topology`
-- [Transport and Routing](modules/transport-and-routing.md): `compression`, `exposes`, `exposes-policy`, `server-side`, `preview`, `alt-servers`, `resilience-tuning`, `sites`, `canary`, `maintenance`, `tls`
-- [Identity](modules/identity.md): `auth-oidc`, `auth-passkeys`, `auth-totp`, `auth-jwt`, `auth-forward`, `share-links`
-- [Security](modules/security.md): `waf`, `guard-pinning`, `guard-canary`, `guard-stealth`, `guard-strict`, `guard-outbound`
-- [Traffic and Cache](modules/traffic-and-cache.md): `rate-limit`, `quotas`, `cache`
-- [Observability and Automation](modules/observability-and-automation.md): `analytics`, `logging-audit`, `otel`, `alerts`, `webhooks`, `inbox`, `pubsub`, `scaling`, `edge`, `ops-data`
+Every official module, and every built-in feature that once was one, has its explanation and a runnable example in the **[Module Catalog](modules/README.md)**; the built-in ones say so where they used to say how to enable them.
 
 > [!TIP]
 > Want to write your own custom module? See [09. Developing Modules](09-developing-modules.md).

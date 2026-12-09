@@ -12,7 +12,7 @@ Run one `aperio-server:<version>` container with a persistent `/app/data` volume
 # server-init.yaml
 settings:
   modules:
-    enabled: [waf, rate-limit, tls, cache]
+    enabled: [waf, rate-limit]
 ```
 
 ```bash

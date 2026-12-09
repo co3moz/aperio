@@ -69,7 +69,10 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<CapabilitiesContextValue>(() => {
     const activeSet = capabilities ? new Set(capabilities.active) : null
-    const isActive = (id: string) => (activeSet ? activeSet.has(id) : false)
+    // A feature the server has built in (`tunnels`, `cache`, ...) is always
+    // there; it is gated by its own settings, not by a module.
+    const builtIn = new Set(capabilities?.built_in ?? [])
+    const isActive = (id: string) => builtIn.has(id) || (activeSet ? activeSet.has(id) : false)
 
     const dynamicPages: DynamicPageEntry[] = []
     const dynamicNavPages: DynamicPageEntry[] = []

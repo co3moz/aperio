@@ -10,7 +10,6 @@ Open port `2222` on `aperio-server` and relay connections straight into a client
 Allow port `2222` through the server firewall or Docker, then:
 
 ```bash
-aperio-server module enable exposes
 APERIO_SERVER_TOKEN=apr_expose_change_me aperio-server
 aperio-client
 aperio-client api expose create --file expose.json

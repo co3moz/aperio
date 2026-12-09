@@ -36,9 +36,10 @@ async fn serves_both_schemas_and_rejects_anything_else() {
 async fn server_schema_omits_settings_of_inactive_modules_until_enabled() {
   let state = Arc::new(crate::test_support::test_state());
 
-  // Disable `cache` (top-level section) and `compression` (nested under `advanced`).
+  // Disable `analytics` (top-level `uptime`) and `compression` (nested under
+  // `advanced`).
   let disabled = aperio_config::ModulesSettings {
-    disabled: vec!["cache".to_string(), "compression".to_string()],
+    disabled: vec!["analytics".to_string(), "compression".to_string()],
     ..Default::default()
   };
   state.modules.apply_modules(&disabled);
@@ -47,9 +48,11 @@ async fn server_schema_omits_settings_of_inactive_modules_until_enabled() {
   assert_eq!(resp.status(), StatusCode::OK);
   let doc = body_json(resp).await;
   assert!(
-    doc["properties"]["cache"].is_null(),
-    "inactive cache module must not leak into server schema"
+    doc["properties"]["uptime"].is_null(),
+    "an inactive module's section must not leak into the server schema"
   );
+  // A built-in feature's settings are always there.
+  assert!(doc["properties"]["cache"].is_object());
   assert!(
     doc["$defs"]["Advanced"]["properties"]["compression"].is_null(),
     "inactive compression module must not leak into nested Advanced schema"
@@ -65,6 +68,6 @@ async fn server_schema_omits_settings_of_inactive_modules_until_enabled() {
   let resp = config_schema_handler(State(state), Path("server".to_string())).await;
   assert_eq!(resp.status(), StatusCode::OK);
   let restored = body_json(resp).await;
-  assert!(restored["properties"]["cache"].is_object());
+  assert!(restored["properties"]["uptime"].is_object());
   assert!(restored["$defs"]["Advanced"]["properties"]["compression"].is_object());
 }

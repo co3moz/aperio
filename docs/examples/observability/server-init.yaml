@@ -9,7 +9,7 @@
 
 settings:
   modules:
-    enabled: [otel, alerts, logging-audit, webhooks]
+    enabled: [alerts, webhooks]
   # --- Prometheus ---
   metrics:
     enabled: true

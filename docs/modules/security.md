@@ -15,7 +15,7 @@ Optional defense-in-depth modules.
 ```yaml
 settings:
   modules:
-    enabled: [sites, waf]
+    enabled: [waf]
   security:
     denied_ips: ["198.51.100.0/24"]
   sites:
@@ -91,14 +91,12 @@ settings:
 
 **What it does:** Enforces a strict operational posture: requires `allow_public` on tokens to set `access:`, requires multi-client policy agreement, enables escalating login lockout, requires recent re-auth for security settings, and enforces `security.admin_allowed_ips`.
 
-**Enable:** `aperio-server module enable guard-strict`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [guard-strict]
   security:
     admin_allowed_ips: ["10.0.0.0/8", "203.0.113.7"]
     login_lockout: true
@@ -110,14 +108,12 @@ settings:
 
 **What it does:** Protects against SSRF on server-initiated callbacks (webhooks, autoscaling, JWKS, `forward` auth, OIDC, ACME) via `outbound.allowlist`, `outbound.block_private`, and optional egress proxy.
 
-**Enable:** `aperio-server module enable guard-outbound`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml`):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [guard-outbound]
   outbound:
     block_private: true
     allowlist: ["hooks.slack.com", "api.provider.example"]

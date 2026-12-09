@@ -15,7 +15,7 @@ Optional modules for rate limiting, tenant quotas, and two-tier HTTP response ca
 ```yaml
 settings:
   modules:
-    enabled: [sites, rate-limit]
+    enabled: [rate-limit]
   limits:
     ip_rate: { burst: 200, per_second: 20 }
     streams_per_ip: 16
@@ -57,15 +57,13 @@ services:
 
 **What it does:** Caches `GET`/`HEAD` responses at the server in RAM and/or persistent disk (`<data_dir>/cache/`), with path-keyed `cache.rules:`, conditional `304` origin revalidation, aligned range-slice caching for large blobs, and `offline: true` stale serving.
 
-**Enable:** `aperio-server module enable cache`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml` + `aperio.yaml`):**
 
 ```yaml
 # server-init.yaml
 settings:
-  modules:
-    enabled: [cache]
   cache:
     enabled: true
     size: 64MB

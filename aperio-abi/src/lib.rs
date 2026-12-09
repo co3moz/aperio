@@ -37,6 +37,8 @@ pub const CAP_SETTINGS: u64 = 1 << 0;
 pub const CAP_REQUEST_PRE: u64 = 1 << 1;
 pub const CAP_REQUEST_POST: u64 = 1 << 2;
 pub const CAP_CLIENT_DECLARE: u64 = 1 << 3;
+/// Reserved: the tunnel protocol carries no message type for modules, so
+/// nothing calls `on_tunnel_msg`; a module declaring it is warned at load.
 pub const CAP_TUNNEL_MSG: u64 = 1 << 4;
 pub const CAP_EVENTS: u64 = 1 << 5;
 pub const CAP_TICK: u64 = 1 << 6;

@@ -34,34 +34,57 @@ fn temp_data_dir(label: &str) -> String {
 fn explicit_enabled_and_disabled_lists_control_module_states() {
   let dir = temp_data_dir("states");
   let settings = ModulesSettings {
-    enabled: vec!["exposes-policy".to_string()],
+    enabled: vec!["waf".to_string()],
     on_demand: vec!["inbox".to_string()],
-    disabled: vec!["inspector".to_string()],
+    disabled: vec!["quotas".to_string()],
     ..Default::default()
   };
   let host = ModuleHost::with_modules(&settings, &dir);
-  assert!(host.is_active("tunnels"));
-  assert!(host.is_active("exposes"));
-  assert!(host.is_active("exposes-policy"));
-  assert!(!host.is_active("inspector"));
+  assert!(host.is_active("waf"));
+  assert!(!host.is_active("quotas"));
   assert!(!host.is_active("inbox"));
 
-  // Client requesting optional/required on-demand module activates it.
+  // A client requiring an on-demand module activates it; one naming a
+  // built-in feature (`cache`) needs nothing, since the server has it.
   let warnings = host
-    .negotiate_client_modules("web-1", &["inbox".to_string(), "cache?".to_string()])
+    .negotiate_client_modules(
+      "web-1",
+      &[
+        "inbox".to_string(),
+        "cache".to_string(),
+        "nope?".to_string(),
+      ],
+    )
     .unwrap();
   assert!(host.is_active("inbox"));
-  assert_eq!(warnings.len(), 1);
-  assert!(warnings[0].contains("cache"));
+  assert_eq!(warnings.len(), 1, "{warnings:?}");
+  assert!(warnings[0].contains("nope"));
 
-  // Client requesting a required module that is not active/on-demand fails fast.
+  // A required module that is neither active nor on-demand fails fast.
   let err = host
-    .negotiate_client_modules("web-1", &["waf".to_string()])
+    .negotiate_client_modules("web-1", &["alerts".to_string()])
     .unwrap_err();
-  assert!(err.contains("waf"));
-
+  assert!(err.contains("alerts"));
   let inv = host.inventory();
-  assert!(inv.pending_requests.iter().any(|p| p.module_id == "waf"));
+  assert!(inv.pending_requests.iter().any(|p| p.module_id == "alerts"));
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_built_in_feature_in_a_modules_list_is_ignored_there() {
+  let dir = temp_data_dir("built-in");
+  let host = ModuleHost::with_modules(
+    &ModulesSettings {
+      enabled: vec!["cache".to_string(), "waf".to_string()],
+      disabled: vec!["tunnels".to_string()],
+      ..Default::default()
+    },
+    &dir,
+  );
+  assert!(host.is_active("waf"));
+  let ids: Vec<String> = host.inventory().modules.into_iter().map(|m| m.id).collect();
+  assert!(!ids.contains(&"cache".to_string()), "{ids:?}");
+  assert!(!ids.contains(&"tunnels".to_string()), "{ids:?}");
   let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -552,70 +575,35 @@ fn a_faulted_module_stops_handling_its_id_so_its_routes_are_refused() {
 }
 
 #[test]
-fn on_demand_activation_never_pulls_in_a_disabled_dependency() {
-  let dir = temp_data_dir("dep-disabled");
-  let host = ModuleHost::with_modules(
-    &ModulesSettings {
-      on_demand: vec!["exposes-policy".to_string()],
-      disabled: vec!["exposes".to_string()],
-      ..Default::default()
-    },
-    &dir,
-  );
-  let err = host
-    .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
-    .unwrap_err();
-  assert!(err.contains("exposes"), "{err}");
-  assert!(!host.is_active("exposes"));
-  assert!(!host.is_active("exposes-policy"));
-
-  // A dependency that is merely not listed comes on with the module.
-  let host = ModuleHost::with_modules(
-    &ModulesSettings {
-      on_demand: vec!["exposes-policy".to_string()],
-      ..Default::default()
-    },
-    &dir,
-  );
-  host
-    .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
-    .unwrap();
-  assert!(host.is_active("exposes"));
-  assert!(host.is_active("exposes-policy"));
-  let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn on_demand_activation_survives_settings_changes_until_the_operator_revokes_it() {
   let dir = temp_data_dir("activation-kept");
   let settings = ModulesSettings {
-    on_demand: vec!["exposes-policy".to_string()],
+    on_demand: vec!["inbox".to_string()],
     ..Default::default()
   };
   let host = ModuleHost::with_modules(&settings, &dir);
   host
-    .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
+    .negotiate_client_modules("web-1", &["inbox".to_string()])
     .unwrap();
 
-  // An unrelated change keeps the module and its dependency active.
+  // An unrelated change keeps it active.
   host.apply_modules(&ModulesSettings {
     allow_unsigned: true,
     ..settings.clone()
   });
-  assert!(host.is_active("exposes-policy"));
-  assert!(host.is_active("exposes"));
+  assert!(host.is_active("inbox"));
 
   // Disabling it is the operator's word and ends the activation.
   host.apply_modules(&ModulesSettings {
     on_demand: Vec::new(),
-    disabled: vec!["exposes-policy".to_string()],
+    disabled: vec!["inbox".to_string()],
     ..Default::default()
   });
-  assert!(!host.is_active("exposes-policy"));
+  assert!(!host.is_active("inbox"));
 
   // Approving it again does not bring the old activation back.
   host.apply_modules(&settings);
-  assert!(!host.is_active("exposes-policy"));
+  assert!(!host.is_active("inbox"));
   let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aperio_abi::{
-  APERIO_ABI_VERSION, AperioModuleDescriptor, CAP_CERT_RESOLVER, CAP_RESPONSE_STREAM, ENTRY_SYMBOL,
-  EntryFn,
+  APERIO_ABI_VERSION, AperioModuleDescriptor, CAP_CERT_RESOLVER, CAP_RESPONSE_STREAM,
+  CAP_TUNNEL_MSG, ENTRY_SYMBOL, EntryFn,
 };
 use aperio_sdk::types::{Manifest, UiKind};
 use libloading::{Library, Symbol};
@@ -21,6 +21,7 @@ use crate::modules::host_api::{HostContext, ModuleHostApi, build_module_api};
 const RESERVED_CAPS: &[(u64, &str)] = &[
   (CAP_CERT_RESOLVER, "CAP_CERT_RESOLVER"),
   (CAP_RESPONSE_STREAM, "CAP_RESPONSE_STREAM"),
+  (CAP_TUNNEL_MSG, "CAP_TUNNEL_MSG"),
 ];
 
 /// Applies what the host allows a module's manifest to ask for.

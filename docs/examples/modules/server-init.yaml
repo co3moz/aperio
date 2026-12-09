@@ -15,13 +15,9 @@ settings:
       - waf
       - rate-limit
       - inbox
+
     # Allow authorized clients to trigger lazy activation via `requires:`.
-    on_demand:
-      - cache
-      - pubsub
     # Opt out of default-enabled modules you do not need in production.
-    disabled:
-      - topology
     # Per-module JSON configuration forwarded to dynamic modules via `on_settings`.
     config:
       waf:

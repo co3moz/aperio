@@ -1,4 +1,5 @@
-//! Tests pinning down the official module catalog and dependency ordering.
+//! Tests pinning down the official module catalog: unique ids that are not
+//! built-in features, dependencies that exist, and dependency ordering.
 
 use super::*;
 
@@ -7,6 +8,11 @@ fn catalog_has_unique_ids_and_valid_dependencies() {
   let mut ids = BTreeSet::new();
   for entry in OFFICIAL_MODULES {
     assert!(ids.insert(entry.id), "duplicate module id {}", entry.id);
+    assert!(
+      !is_built_in_feature(entry.id),
+      "{} is both a module and a built-in feature",
+      entry.id
+    );
   }
   for entry in OFFICIAL_MODULES {
     for dep in entry.requires {
@@ -18,21 +24,38 @@ fn catalog_has_unique_ids_and_valid_dependencies() {
       );
     }
   }
-  assert_eq!(
-    default_enabled_modules(),
-    vec!["tunnels", "inspector", "stats", "topology"]
-  );
+}
+
+fn entry(id: &'static str, requires: &'static [&'static str]) -> ModuleCatalogEntry {
+  ModuleCatalogEntry {
+    id,
+    category: "test",
+    tier: ModuleTier::Optional,
+    requires,
+    description: "",
+    settings_sections: &[],
+    reads: &[],
+  }
 }
 
 #[test]
-fn dependency_resolution_orders_exposes_chain_and_rejects_pack_syntax() {
-  let resolved =
-    resolve_with_dependencies(&["exposes-policy".to_string(), "waf".to_string()]).unwrap();
-  let t_idx = resolved.iter().position(|x| x == "tunnels").unwrap();
-  let e_idx = resolved.iter().position(|x| x == "exposes").unwrap();
-  let p_idx = resolved.iter().position(|x| x == "exposes-policy").unwrap();
-  assert!(t_idx < e_idx && e_idx < p_idx);
-  assert!(resolved.iter().any(|x| x == "waf"));
+fn dependencies_resolve_before_what_needs_them_and_pack_syntax_is_refused() {
+  let catalog = [
+    entry("base", &[]),
+    entry("middle", &["base"]),
+    entry("top", &["middle"]),
+  ];
+  let resolved = resolve_in(&catalog, &["top".to_string(), "other".to_string()]).unwrap();
+  let pos = |id: &str| resolved.iter().position(|x| x == id).unwrap();
+  assert!(pos("base") < pos("middle") && pos("middle") < pos("top"));
+  assert!(resolved.iter().any(|x| x == "other"));
+
+  let looped = [entry("a", &["b"]), entry("b", &["a"])];
+  assert!(
+    resolve_in(&looped, &["a".to_string()])
+      .unwrap_err()
+      .contains("circular")
+  );
 
   let err = resolve_with_dependencies(&["@hardened".to_string()]).unwrap_err();
   assert!(err.contains("not supported"), "{err}");
@@ -43,7 +66,7 @@ fn parse_require_spec_splits_required_and_optional() {
   assert_eq!(parse_require_spec("waf"), ("waf".to_string(), true));
   assert_eq!(parse_require_spec("inbox?"), ("inbox".to_string(), false));
   assert_eq!(
-    parse_require_spec("cache?optional"),
-    ("cache".to_string(), false)
+    parse_require_spec("maintenance?optional"),
+    ("maintenance".to_string(), false)
   );
 }

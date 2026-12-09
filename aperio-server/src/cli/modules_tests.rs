@@ -20,22 +20,20 @@ fn infer_module_id_strips_platform_prefixes() {
 }
 
 #[test]
-fn apply_mode_change_expands_dependencies_and_supports_explicit_disable() {
+fn apply_mode_change_enables_and_supports_explicit_disable() {
   let mut s = ServerSettings::default();
-  let enabled =
-    apply_mode_change(&mut s, &["exposes-policy".to_string()], TargetMode::Enable).unwrap();
-  assert!(enabled.contains(&"tunnels".to_string()));
-  assert!(enabled.contains(&"exposes".to_string()));
-  assert!(enabled.contains(&"exposes-policy".to_string()));
+  let enabled = apply_mode_change(&mut s, &["waf".to_string()], TargetMode::Enable).unwrap();
+  assert!(enabled.contains(&"waf".to_string()));
+  assert!(s.modules.enabled.contains(&"waf".to_string()));
 
   apply_mode_change(
     &mut s,
-    &["inspector".to_string(), "stats".to_string()],
+    &["guard-stealth".to_string(), "quotas".to_string()],
     TargetMode::Disable,
   )
   .unwrap();
-  assert!(s.modules.disabled.contains(&"inspector".to_string()));
-  assert!(s.modules.disabled.contains(&"stats".to_string()));
+  assert!(s.modules.disabled.contains(&"guard-stealth".to_string()));
+  assert!(s.modules.disabled.contains(&"quotas".to_string()));
 }
 
 #[test]

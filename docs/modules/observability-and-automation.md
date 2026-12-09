@@ -25,14 +25,12 @@ aperio-client api uptime
 
 **What it does:** Writes structured JSONL access logs to disk (`logging.access_log`) with sampling, and maintains tamper-evident hash-chain verification and rotation for `audit.jsonl`.
 
-**Enable:** `aperio-server module enable logging-audit`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml` + CLI):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [logging-audit]
   logging:
     access_log: ./data/access.jsonl
     sample_rate: 1.0
@@ -51,15 +49,13 @@ aperio-server audit verify
 
 **What it does:** Exports OpenTelemetry spans for every proxied request (`otel.enabled`, restart required) and runs the client-to-server OTLP tunnel bridge (`otel.bridge`) for isolated edge hosts.
 
-**Enable:** `aperio-server module enable otel`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml` + `aperio.yaml`):**
 
 ```yaml
 # server-init.yaml
 settings:
-  modules:
-    enabled: [otel]
   otel:
     enabled: true
     endpoint: http://otel-collector:4318
@@ -144,7 +140,7 @@ aperio-client api inbox refire <entry-id>
 
 **What it does:** Provides organization-scoped MQTT-style topic messaging (`+` / `#`) over existing client tunnels, including `run:` command triggers, local HTTP SSE/POST (`messages.listen`), and a local MQTT 3.1.1 translator (`messages.mqtt_listen`).
 
-**Enable:** `aperio-server module enable pubsub`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`aperio.yaml` + CLI):**
 
@@ -168,15 +164,13 @@ aperio-client api publish deploy/web --payload v2.1.0
 
 **What it does:** Calls your orchestrator webhook on `cold_start`, `scale_out`, and `scale_in` based on live tunnel utilization, paired with client `idle_timeout` for scale-to-zero.
 
-**Enable:** `aperio-server module enable scaling`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml` + `aperio.yaml`):**
 
 ```yaml
 # server-init.yaml
 settings:
-  modules:
-    enabled: [scaling]
   scaling:
     enabled: true
 ```
@@ -219,14 +213,12 @@ settings:
 
 **What it does:** Adds scheduled encrypted database backups (`backup.*`), automatic retention pruning and DB size caps (`retention.*`), and GDPR right-to-erasure (`POST /aperio/api/purge`).
 
-**Enable:** `aperio-server module enable ops-data`
+**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
 
 **Example (`server-init.yaml` + CLI):**
 
 ```yaml
 settings:
-  modules:
-    enabled: [ops-data]
   backup:
     interval: 24h
     dir: ./data/backups

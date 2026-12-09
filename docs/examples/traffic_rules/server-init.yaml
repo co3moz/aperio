@@ -9,7 +9,7 @@
 
 settings:
   modules:
-    enabled: [sites, waf, rate-limit, maintenance]
+    enabled: [waf, rate-limit, maintenance]
   # Everything the server does for a hostname by itself lives on its site.
   # A request takes each setting from the most specific site that writes it;
   # `waf` rules, header edits and maintenance windows add up instead.
