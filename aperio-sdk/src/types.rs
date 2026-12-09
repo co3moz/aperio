@@ -166,6 +166,76 @@ pub enum RequestDecision {
   },
 }
 
+/// One visitor-auth method to decide for a request (`CAP_VISITOR_GATE`).
+///
+/// The host sends only what the method needs to judge the request: the
+/// request line, the visitor's headers with Aperio's own cookies taken out,
+/// and the method's block as the operator or the client wrote it.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct GateRequest {
+  /// The method being asked about, e.g. `"jwt"`.
+  pub method_name: String,
+  /// The method's settings, normalized by the host from the `access:` block.
+  #[serde(default)]
+  pub config: serde_json::Value,
+  /// True when a client declared this method over the tunnel rather than the
+  /// operator configuring it: a destination it names is then not the
+  /// operator's own network and is fenced.
+  #[serde(default)]
+  pub declared_by_client: bool,
+  /// The visitor's request method, e.g. `"GET"`.
+  pub method: String,
+  /// Path and query of the visitor's request.
+  pub uri: String,
+  pub host: Option<String>,
+  /// The address the server decided the request came from.
+  pub visitor_ip: String,
+  #[serde(default)]
+  pub headers: Vec<(String, String)>,
+}
+
+impl GateRequest {
+  /// The first value of header `name`, matched case-insensitively.
+  pub fn header(&self, name: &str) -> Option<&str> {
+    self
+      .headers
+      .iter()
+      .find(|(k, _)| k.eq_ignore_ascii_case(name))
+      .map(|(_, v)| v.as_str())
+  }
+}
+
+/// What a method decided about a request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "verdict", rename_all = "kebab-case")]
+pub enum GateVerdict {
+  /// Nothing here for this method (no token presented, a token that does not
+  /// verify): the gate goes on to its next method.
+  Pass,
+  /// Admitted.
+  Allow {
+    /// Who was admitted, as a backend should be told.
+    #[serde(default)]
+    who: Option<String>,
+    /// Headers to carry onward to the backend.
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    /// True when the credential came in `Authorization`, which is then not
+    /// passed on to the backend.
+    #[serde(default)]
+    consumed_authorization: bool,
+  },
+  /// Refused with this answer for the visitor. The gate holds it, so a share
+  /// link still gets its chance, and uses it when nothing else admits.
+  Deny {
+    status: u16,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    #[serde(default)]
+    body: String,
+  },
+}
+
 /// Post-response summary of a proxied HTTP transaction (`CAP_REQUEST_POST`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TxView {
@@ -313,6 +383,23 @@ pub struct HttpRequest {
   /// Only ask whether the outbound policy allows `url`; nothing is sent.
   #[serde(default)]
   pub check_only: bool,
+  /// Read the answer's body up to this many bytes; `0` reads none. A body
+  /// over the limit is not read at all, and comes back as `None`.
+  #[serde(default)]
+  pub read_body_limit: usize,
+  /// Fences `url` as a destination a client named, on top of the outbound
+  /// policy: https only and no private address unless this allows them.
+  #[serde(default)]
+  pub client_fence: Option<ClientFence>,
+}
+
+/// What a destination a client named may be, beyond the outbound policy.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct ClientFence {
+  pub allow_http: bool,
+  pub allow_private: bool,
+  /// The settings section that relaxes the fence, named in a refusal.
+  pub setting: String,
 }
 
 /// What came back from an [`HttpRequest`] that completed.
@@ -320,6 +407,23 @@ pub struct HttpRequest {
 pub struct HttpResponse {
   /// HTTP status (`0` for a `check_only` request that was allowed).
   pub status: u16,
+  /// Every response header, a repeated one once per value.
+  #[serde(default)]
+  pub headers: Vec<(String, String)>,
+  /// The body, when `read_body_limit` asked for it and it fit.
+  #[serde(default)]
+  pub body: Option<String>,
+}
+
+impl HttpResponse {
+  /// Every value of header `name`, matched case-insensitively.
+  pub fn header_values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+    self
+      .headers
+      .iter()
+      .filter(move |(k, _)| k.eq_ignore_ascii_case(name))
+      .map(|(_, v)| v.as_str())
+  }
 }
 
 /// Response returned by a module's `handle_api`.

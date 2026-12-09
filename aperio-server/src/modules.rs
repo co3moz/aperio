@@ -14,7 +14,7 @@ use std::time::Duration;
 use aperio_abi::{
   APERIO_ABI_VERSION, APERIO_ERR_PANIC, AperioResult, AperioSlice, CAP_CLIENT_DECLARE, CAP_EVENTS,
   CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_QUERY, CAP_REQUEST_ADMITTED, CAP_REQUEST_BODY,
-  CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_SETTINGS, CAP_TICK, CAP_UI,
+  CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_SETTINGS, CAP_TICK, CAP_UI, CAP_VISITOR_GATE,
 };
 use aperio_config::modules::{
   ModuleTier, OFFICIAL_MODULES, default_enabled_modules, find_module, resolve_with_dependencies,
@@ -936,6 +936,69 @@ impl ModuleHost {
       return None;
     }
     serde_json::from_str(&res.payload.into_local_string().ok()?).ok()
+  }
+
+  /// Asks the module that enforces visitor-auth method `key` (a
+  /// `modules::guard` key) to decide `req`. `None` while that module is not
+  /// running, does not decide gates, faulted on this call, or did not answer
+  /// within `GATE_DEADLINE`: the caller refuses then, it never admits.
+  ///
+  /// The hook may block on the network, so it runs on the blocking pool. The
+  /// module stays loaded until it returns, because the call holds it.
+  pub(crate) async fn run_gate(
+    self: &Arc<Self>,
+    key: &str,
+    req: &aperio_sdk::types::GateRequest,
+  ) -> Option<aperio_sdk::types::GateVerdict> {
+    const GATE_DEADLINE: Duration = Duration::from_secs(60);
+    let id = aperio_config::modules::guard_owner(key)?;
+    let module = {
+      let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+      if inner.states.get(id) != Some(&ModuleLifecycle::Active) {
+        return None;
+      }
+      inner
+        .dynamic
+        .iter()
+        .find(|m| m.id == id && (m.capabilities & CAP_VISITOR_GATE) != 0)
+        .cloned()?
+    };
+    let hook = module.desc().on_gate?;
+    let json = serde_json::to_string(req).ok()?;
+    let call = tokio::task::spawn_blocking(move || {
+      let res = hook(module.instance, AperioSlice::from_str(&json));
+      let code = res.code;
+      (code, res.payload.into_local_string().ok())
+    });
+    let (code, raw) = match tokio::time::timeout(GATE_DEADLINE, call).await {
+      Ok(Ok(answer)) => answer,
+      Ok(Err(_)) => return None,
+      Err(_) => {
+        warn!(
+          "Module `{id}` did not decide a visitor within {}s; refusing",
+          GATE_DEADLINE.as_secs()
+        );
+        return None;
+      }
+    };
+    if code == APERIO_ERR_PANIC {
+      self.mark_faulted(id, "panic in on_gate".to_string());
+      return None;
+    }
+    if code != aperio_abi::APERIO_OK {
+      warn!(
+        "Module `{id}` could not decide a visitor: {}",
+        raw.unwrap_or_default()
+      );
+      return None;
+    }
+    match serde_json::from_str(&raw?) {
+      Ok(verdict) => Some(verdict),
+      Err(e) => {
+        warn!("Module `{id}` returned an invalid GateVerdict: {e}");
+        None
+      }
+    }
   }
 
   /// Runs `on_request_admitted` across active modules carrying

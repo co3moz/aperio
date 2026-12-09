@@ -7,7 +7,8 @@
 //! which of the three spellings produced it.
 //!
 //! Seven methods exist: `none`, `basic`, `bearer` (#107), `jwt` (#110),
-//! `forward` (#104), `aperio` (#155) and `sso`. The set is closed on purpose,
+//! `forward` (#104), `aperio` (#155) and `sso`. `jwt` is decided by the
+//! `auth-jwt` module; the others here. The set is closed on purpose,
 //! the open version was considered and withdrawn (#103), and `forward` is what
 //! lets it stay closed: anything deliberately left out is an endpoint away, in
 //! a process that is not ours. `sso` is the visitor's own sign-in at an
@@ -40,11 +41,10 @@ pub(crate) enum Method {
   /// has to be comparable against whatever they wrote in the file. That is a
   /// different shape from `basic`, whose password is chosen by a person.
   Bearer { secrets: Vec<String>, query: bool },
-  /// A token the visitor already holds, signed by an issuer whose keys the
-  /// server can check. Verified in [`crate::jwt`], which is where the fetch
-  /// and the cache live, because this is the one method whose answer needs
-  /// state and the network rather than only the request.
-  Jwt(Box<crate::jwt::JwtConfig>),
+  /// A token the visitor already holds, signed by an issuer whose keys can
+  /// be checked. Decided by the `auth-jwt` module, which holds the key-set
+  /// fetch and its cache; the server only carries the method's settings.
+  Jwt(Box<DelegatedMethod>),
   /// Delegated: an endpoint the operator runs is asked about each request.
   /// The escape hatch that lets this set stay closed.
   Forward(Box<crate::forward_auth::ForwardConfig>),
@@ -58,6 +58,17 @@ pub(crate) enum Method {
   /// visitors. It mints a session for the hostname alone, on the visitor
   /// plane, so it opens the site and nothing of Aperio.
   Sso(Box<SsoConfig>),
+}
+
+/// A method a module decides rather than the server (see
+/// `ModuleHost::run_gate`): its settings, normalized from the `access:` block,
+/// and where the block came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DelegatedMethod {
+  pub(crate) config: serde_json::Value,
+  /// True when a client declared it over the tunnel. A destination it names
+  /// is then fenced as a client's, not trusted as the operator's network.
+  pub(crate) declared_by_client: bool,
 }
 
 /// One `sso` method, as written.
@@ -171,17 +182,19 @@ impl Policy {
               },
             )))
           }
-          "jwt" => Some(Method::Jwt(Box::new(crate::jwt::JwtConfig {
-            jwks_url: spec.jwks_url.clone(),
-            hmac_secret: spec.hmac_secret.clone(),
-            issuer: spec.issuer.clone(),
-            audience: spec
-              .audience
-              .as_ref()
-              .map(|a| a.as_slice().to_vec())
-              .unwrap_or_default(),
-            claims: spec.claims.clone().unwrap_or_default(),
-            cookie: spec.cookie.clone(),
+          "jwt" => Some(Method::Jwt(Box::new(DelegatedMethod {
+            config: serde_json::json!({
+              "jwks_url": spec.jwks_url,
+              "hmac_secret": spec.hmac_secret,
+              "issuer": spec.issuer,
+              "audience": spec
+                .audience
+                .as_ref()
+                .map(|a| a.as_slice().to_vec())
+                .unwrap_or_default(),
+              "claims": spec.claims.clone().unwrap_or_default(),
+              "cookie": spec.cookie,
+            }),
             declared_by_client,
           }))),
           "bearer" => Some(Method::Bearer {
@@ -334,7 +347,7 @@ impl Policy {
   }
 
   /// The `jwt` methods in force, in the order they were written.
-  pub(crate) fn jwt_methods(&self) -> impl Iterator<Item = &crate::jwt::JwtConfig> {
+  pub(crate) fn jwt_methods(&self) -> impl Iterator<Item = &DelegatedMethod> {
     self.methods.iter().filter_map(|m| match m {
       Method::Jwt(cfg) => Some(cfg.as_ref()),
       _ => None,

@@ -187,6 +187,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperio-mod-auth-jwt"
+version = "0.13.1"
+dependencies = [
+ "aperio-config",
+ "aperio-sdk",
+ "base64 0.22.1",
+ "jsonwebtoken",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aperio-mod-compression"
 version = "0.13.1"
 dependencies = [

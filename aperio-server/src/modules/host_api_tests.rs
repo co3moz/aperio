@@ -68,13 +68,46 @@ async fn a_policy_refusal_never_contacts_the_destination() {
   let open = crate::outbound::OutboundPolicy::default();
   let mut probe = post(format!("http://{addr}/hook"));
   probe.check_only = true;
-  assert_eq!(perform_http_request(&open, &probe).await, Ok(0));
+  assert_eq!(perform_http_request(&open, &probe).await.unwrap().status, 0);
   assert!(saw.lock().unwrap().is_empty());
   assert!(
     perform_http_request(&open, &post("ftp://example.com".to_string()))
       .await
       .is_err()
   );
+}
+
+#[tokio::test]
+async fn a_destination_a_client_named_is_fenced_whatever_the_policy_says() {
+  // The operator's policy is permissive by default, and a URL from a
+  // tunnel-token holder is not theirs to aim the server with: loopback and
+  // plain http are refused before anything is contacted.
+  let (addr, saw) = receiver(200, String::new()).await;
+  let open = crate::outbound::OutboundPolicy::default();
+  let mut fenced = post(format!("http://{addr}/keys.json"));
+  fenced.client_fence = Some(aperio_sdk::types::ClientFence {
+    allow_http: true,
+    allow_private: false,
+    setting: "security.jwks".to_string(),
+  });
+  let err = perform_http_request(&open, &fenced).await.unwrap_err();
+  assert!(err.contains("internal address"), "{err}");
+  fenced.client_fence.as_mut().unwrap().allow_http = false;
+  let err = perform_http_request(&open, &fenced).await.unwrap_err();
+  assert!(err.contains("allow_http"), "{err}");
+  tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+  assert!(saw.lock().unwrap().is_empty());
+  // Relaxed by the operator, the same URL is reached, and the body read when
+  // asked for, up to the limit.
+  fenced.client_fence = Some(aperio_sdk::types::ClientFence {
+    allow_http: true,
+    allow_private: true,
+    setting: "security.jwks".to_string(),
+  });
+  fenced.read_body_limit = 1024;
+  let res = perform_http_request(&open, &fenced).await.unwrap();
+  assert_eq!(res.status, 200);
+  assert!(res.body.is_some());
 }
 
 #[tokio::test]
@@ -87,8 +120,14 @@ async fn a_redirect_is_reported_not_followed() {
     &crate::outbound::OutboundPolicy::default(),
     &post(format!("http://{redirector}/hook")),
   )
-  .await;
-  assert_eq!(status, Ok(302));
+  .await
+  .unwrap();
+  assert_eq!(status.status, 302);
+  assert!(
+    status
+      .header_values("location")
+      .any(|v| v.ends_with("/internal"))
+  );
   assert!(internal_saw.lock().unwrap().is_empty());
 }
 

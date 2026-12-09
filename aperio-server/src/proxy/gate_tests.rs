@@ -758,6 +758,19 @@ async fn a_jwt_gate_admits_the_token_a_visitor_already_holds() {
     "authorization",
     HeaderValue::from_str(&format!("Bearer {good}")).unwrap(),
   );
+  // Nothing decides `jwt` until its module runs, and a method nobody can
+  // decide refuses, naming the module, rather than opening.
+  match check_visitor_gate(&state, &axum::http::Method::GET, &headers, &uri, None).await {
+    VisitorGate::Deny(resp) => {
+      assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+      let body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+      assert!(String::from_utf8_lossy(&body).contains("auth-jwt"));
+    }
+    _ => panic!("a jwt gate without its module must refuse"),
+  }
+  if !crate::test_support::ensure_auth_jwt_module(&state) {
+    return;
+  }
   match check_visitor_gate(&state, &axum::http::Method::GET, &headers, &uri, None).await {
     VisitorGate::Allow(Some(id)) => {
       assert_eq!(id.how, "jwt");
@@ -807,6 +820,9 @@ async fn a_jwt_in_a_cookie_is_the_visitors_own_and_keeps_travelling() {
     .unwrap(),
   );
   let state = Arc::new(test_state_with(cfg));
+  if !crate::test_support::ensure_auth_jwt_module(&state) {
+    return;
+  }
   let exp = std::time::SystemTime::now()
     .duration_since(std::time::UNIX_EPOCH)
     .unwrap()

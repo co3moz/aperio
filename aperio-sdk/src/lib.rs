@@ -21,7 +21,7 @@ pub mod prelude {
     APERIO_ERR_NOT_FOUND, APERIO_ERR_UNAVAILABLE, APERIO_OK, CAP_CERT_RESOLVER, CAP_CLIENT_DECLARE,
     CAP_EVENTS, CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_QUERY, CAP_REQUEST_ADMITTED,
     CAP_REQUEST_BODY, CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_RESPONSE_STREAM, CAP_SETTINGS,
-    CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
+    CAP_TICK, CAP_TUNNEL_MSG, CAP_UI, CAP_VISITOR_GATE,
   };
   pub use crate::host::Host;
   pub use crate::types::*;
@@ -54,6 +54,12 @@ pub trait AperioPlugin: Send + Sync + 'static {
   /// Validates and applies updated module settings JSON.
   fn on_settings(&self, _settings: ModuleSettings) -> Result<(), String> {
     Ok(())
+  }
+
+  /// Decides one visitor-auth method for a request (`CAP_VISITOR_GATE`).
+  /// May block; the host calls it off its async runtime.
+  fn on_gate(&self, _req: &GateRequest) -> GateVerdict {
+    GateVerdict::Pass
   }
 
   /// Inspects an incoming HTTP request before dispatch (`CAP_REQUEST_PRE`).
@@ -269,6 +275,28 @@ pub mod __private {
     decide_request::<T>(instance, req_json, "on_request_body", |p, r| {
       p.on_request_body(r, body_len)
     })
+  }
+
+  pub extern "C" fn gate_trampoline<T: AperioPlugin>(
+    instance: *mut c_void,
+    req_json: AperioSlice,
+  ) -> AperioResult {
+    if instance.is_null() {
+      return AperioResult::err(APERIO_ERR, "null module instance");
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+      let plugin = unsafe { &*(instance as *const T) };
+      let raw = unsafe { req_json.as_bytes() };
+      let req: crate::GateRequest = match serde_json::from_slice(raw) {
+        Ok(v) => v,
+        Err(e) => return AperioResult::err(APERIO_ERR_BAD_REQUEST, format!("bad gate json: {e}")),
+      };
+      match serde_json::to_string(&plugin.on_gate(&req)) {
+        Ok(s) => AperioResult::ok_string(s),
+        Err(e) => AperioResult::err(APERIO_ERR, format!("verdict json error: {e}")),
+      }
+    }))
+    .unwrap_or_else(|_| AperioResult::err(APERIO_ERR_PANIC, "module panicked in on_gate"))
   }
 
   pub extern "C" fn query_trampoline<T: AperioPlugin>(
@@ -515,6 +543,7 @@ macro_rules! aperio_export_module {
         on_request_admitted: Some($crate::__private::request_admitted_trampoline::<$plugin_ty>),
         on_request_body: Some($crate::__private::request_body_trampoline::<$plugin_ty>),
         on_query: Some($crate::__private::query_trampoline::<$plugin_ty>),
+        on_gate: Some($crate::__private::gate_trampoline::<$plugin_ty>),
         on_request_post: Some($crate::__private::request_post_trampoline::<$plugin_ty>),
         on_client_declare: Some($crate::__private::client_declare_trampoline::<$plugin_ty>),
         on_tunnel_msg: Some($crate::__private::tunnel_msg_trampoline::<$plugin_ty>),

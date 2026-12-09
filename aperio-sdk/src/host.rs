@@ -202,10 +202,14 @@ impl Host {
   }
 
   /// Makes one outbound HTTP request under the server's outbound policy.
-  /// `Ok(status)` for a request that completed with any status, `Err(text)`
-  /// when the policy refused it or it never completed. Redirects are not
-  /// followed. Blocks: call it from a thread of the module's own.
-  pub fn http_request(&self, req: &crate::types::HttpRequest) -> Result<u16, String> {
+  /// `Ok` for a request that completed with any status, `Err(text)` when the
+  /// policy refused it or it never completed. Redirects are not followed.
+  /// Blocks: call it from a thread of the module's own, or from `on_gate`,
+  /// which the host runs off its async runtime.
+  pub fn http_request(
+    &self,
+    req: &crate::types::HttpRequest,
+  ) -> Result<crate::types::HttpResponse, String> {
     let Some(api) = self.api() else {
       return Err("no host".to_string());
     };
@@ -217,7 +221,6 @@ impl Host {
       return Err(text);
     }
     serde_json::from_str::<crate::types::HttpResponse>(&text)
-      .map(|r| r.status)
       .map_err(|e| format!("bad host answer: {e}"))
   }
 

@@ -61,6 +61,10 @@ pub const CAP_REQUEST_BODY: u64 = 1 << 14;
 /// Answers named questions the host asks it (`on_query`), such as whether a
 /// hostname is in maintenance.
 pub const CAP_QUERY: u64 = 1 << 15;
+/// Decides one visitor-auth method of the gate (`on_gate`), such as `jwt`.
+/// The host asks only the official module the catalog names as that
+/// method's owner, never a third-party one.
+pub const CAP_VISITOR_GATE: u64 = 1 << 16;
 
 /// Borrowed read-only byte slice valid only for the duration of the FFI call.
 #[repr(C)]
@@ -394,6 +398,11 @@ pub struct AperioModuleDescriptor {
       input_json: AperioSlice,
     ) -> AperioResult,
   >,
+  /// Decides one visitor-auth method for a request (`CAP_VISITOR_GATE`):
+  /// `req_json` is a `GateRequest`, the answer a `GateVerdict`. It may block
+  /// (a key-set fetch, a round trip to an endpoint), so the host calls it off
+  /// its async runtime.
+  pub on_gate: Option<extern "C" fn(instance: *mut c_void, req_json: AperioSlice) -> AperioResult>,
   /// Post-response HTTP transaction hook (`CAP_REQUEST_POST`).
   pub on_request_post: Option<extern "C" fn(instance: *mut c_void, tx_json: AperioSlice)>,
 

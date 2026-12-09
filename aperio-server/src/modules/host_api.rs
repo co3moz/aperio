@@ -554,7 +554,10 @@ extern "C" fn host_http_request(host: *const c_void, req_json: AperioSlice) -> A
       .unwrap_or_else(|_| Err("the request panicked".to_string()))
   });
   match outcome {
-    Ok(status) => AperioResult::ok_string(serde_json::json!({ "status": status }).to_string()),
+    Ok(res) => match serde_json::to_string(&res) {
+      Ok(json) => AperioResult::ok_string(json),
+      Err(e) => AperioResult::err(APERIO_ERR, e.to_string()),
+    },
     Err(e) => AperioResult::err(APERIO_ERR, e),
   }
 }
@@ -563,46 +566,89 @@ extern "C" fn host_http_request(host: *const c_void, req_json: AperioSlice) -> A
 ///
 /// The policy is checked against the URL the module gave, at the time of the
 /// call, so a policy added later also covers what was configured before it.
+/// A destination a client named is fenced on top of that (`client_fence`):
+/// the operator's policy is their preference about their own callbacks, and
+/// is permissive by default, while a URL from a tunnel-token holder is not
+/// theirs to aim the server with.
+///
 /// **Redirects are not followed**: the policy vetted this URL, and following
 /// a `Location` would send the request somewhere it did not (an allowed
 /// receiver answering `302` to the metadata service). A redirect is reported
-/// as the status it is. The client always has a timeout, so a receiver that
+/// as the status it is, which is also how a forward-auth endpoint sends a
+/// browser to its login. Every request has a timeout, so a receiver that
 /// accepts and never answers cannot hold the module's thread forever.
 pub(crate) async fn perform_http_request(
   policy: &crate::outbound::OutboundPolicy,
   req: &aperio_sdk::types::HttpRequest,
-) -> Result<u16, String> {
+) -> Result<aperio_sdk::types::HttpResponse, String> {
   if !(req.url.starts_with("http://") || req.url.starts_with("https://")) {
     return Err("the URL must be http(s)".to_string());
   }
   policy.check(&req.url).await?;
+  if let Some(fence) = &req.client_fence {
+    let parsed = url::Url::parse(&req.url).map_err(|e| e.to_string())?;
+    crate::outbound::client_declared_destination_allowed(
+      &parsed,
+      fence.allow_http,
+      fence.allow_private,
+      &fence.setting,
+    )
+    .await?;
+  }
   if req.check_only {
-    return Ok(0);
+    return Ok(aperio_sdk::types::HttpResponse::default());
   }
   let timeout = if req.timeout_ms == 0 {
     std::time::Duration::from_secs(10)
   } else {
     std::time::Duration::from_millis(req.timeout_ms)
   };
-  let client = crate::outbound::client_builder()
-    .timeout(timeout)
-    .redirect(reqwest::redirect::Policy::none())
-    .build()
-    .map_err(|e| format!("cannot build the http client: {e}"))?;
+  let client = module_http_client()?;
   let method = reqwest::Method::from_bytes(req.method.as_bytes())
     .map_err(|_| format!("bad method `{}`", req.method))?;
-  let mut builder = client.request(method, &req.url);
+  let mut builder = client.request(method, &req.url).timeout(timeout);
   for (k, v) in &req.headers {
     builder = builder.header(k, v);
   }
   if let Some(body) = &req.body {
     builder = builder.body(body.clone());
   }
-  builder
-    .send()
-    .await
-    .map(|res| res.status().as_u16())
-    .map_err(|e| e.to_string())
+  let res = builder.send().await.map_err(|e| e.to_string())?;
+  let status = res.status().as_u16();
+  let headers = res
+    .headers()
+    .iter()
+    .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
+    .collect();
+  let body = if req.read_body_limit == 0 {
+    None
+  } else {
+    crate::outbound::read_bounded(res, req.read_body_limit).await
+  };
+  Ok(aperio_sdk::types::HttpResponse {
+    status,
+    headers,
+    body,
+  })
+}
+
+/// The HTTP client every module request goes through.
+///
+/// **One, for the life of the process.** A `reqwest::Client` owns a connection
+/// pool, and a gate method asks on the request path, so a client per call
+/// would be a fresh TCP and TLS handshake per visitor request. The timeout
+/// belongs to each request and is set there.
+fn module_http_client() -> Result<&'static reqwest::Client, String> {
+  static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
+  CLIENT
+    .get_or_init(|| {
+      crate::outbound::client_builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("cannot build the http client: {e}"))
+    })
+    .as_ref()
+    .map_err(Clone::clone)
 }
 
 extern "C" fn host_read_metrics(host: *const c_void) -> AperioResult {

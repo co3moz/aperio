@@ -331,12 +331,6 @@ pub(crate) struct AppState {
   /// credential that produced them. Only admissions are kept, so a visitor
   /// who has just been let in is not turned away for the rest of the window.
   pub(crate) forward_auth_cache: Mutex<HashMap<String, crate::forward_auth::CachedVerdict>>,
-  /// Public keys fetched for the `jwt` visitor-auth method, by JWKS URL.
-  ///
-  /// Cached because verifying a token must not be a request to somebody
-  /// else's server, and re-fetched when a token names a key id that is not
-  /// here, which is what a rotation looks like from this side.
-  pub(crate) jwks_cache: Mutex<HashMap<String, crate::jwt::CachedJwks>>,
   /// Counters for the messaging path, rendered by the metrics endpoint.
   pub(crate) message_metrics: crate::tunnel::pubsub::MessageMetrics,
   pub(crate) client_connected: watch::Sender<bool>,

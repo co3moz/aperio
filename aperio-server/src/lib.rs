@@ -13,7 +13,6 @@ mod expose_manager;
 mod forward_auth;
 mod forward_auth_tunnel;
 mod headers;
-mod jwt;
 mod limits;
 mod live;
 mod metrics_labels;

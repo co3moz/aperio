@@ -11,6 +11,9 @@ use std::sync::Arc;
 
 use super::*;
 use crate::state::AppState;
+use aperio_sdk::types::GateVerdict;
+
+mod delegated;
 
 /// Checks if an HTTP request is a WebSocket upgrade request.
 pub(crate) fn is_websocket_upgrade(method: &Method, headers: &HeaderMap) -> bool {
@@ -288,28 +291,6 @@ fn refuse_visitor(
   }
 }
 
-/// The token a `jwt` method should check, from wherever that method says it
-/// arrives: the `Authorization: Bearer` header by default, or the cookie an
-/// identity-aware proxy in front writes.
-fn jwt_token_from_request(headers: &HeaderMap, cfg: &crate::jwt::JwtConfig) -> Option<String> {
-  match cfg.cookie.as_deref() {
-    Some(name) => headers
-      .get("cookie")
-      .and_then(|v| v.to_str().ok())?
-      .split(';')
-      .filter_map(|part| part.trim().split_once('='))
-      .find(|(k, _)| *k == name)
-      .map(|(_, v)| v.to_string()),
-    None => headers
-      .get("authorization")
-      .and_then(|v| v.to_str().ok())
-      .and_then(|v| crate::auth::credentials_for_scheme(v, "Bearer"))
-      .map(str::trim)
-      .filter(|s| !s.is_empty())
-      .map(str::to_string),
-  }
-}
-
 /// The identity behind a session cookie, for a request the gate has already
 /// admitted on the strength of it.
 async fn session_identity(state: &AppState, headers: &HeaderMap) -> Option<VisitorIdentity> {
@@ -331,14 +312,18 @@ async fn session_identity(state: &AppState, headers: &HeaderMap) -> Option<Visit
 /// `bearer` with `query: true` got the clean-address redirect on one side and
 /// a bare admission on the other, so a page loaded through a client-declared
 /// gate rendered and then failed to fetch a single one of its own assets.
+///
+/// A `jwt` method is decided by its module; a refusal it gives is held in
+/// `held` (the first one wins), not returned, so the methods after it and a
+/// share link still get their chance.
 async fn apply_request_methods(
   state: &Arc<AppState>,
   policy: &crate::visitor_auth::Policy,
-  headers: &HeaderMap,
-  uri: &axum::http::Uri,
-  host: Option<&str>,
+  asked: &delegated::Asked<'_>,
   navigation: bool,
+  held: &mut Option<Response>,
 ) -> Option<VisitorGate> {
+  let (headers, uri, host) = (asked.headers, asked.uri, asked.host);
   if let Some(presented) = presented_secret(headers, uri, policy)
     && policy.admits_bearer(&presented.value, presented.from_query)
   {
@@ -372,21 +357,37 @@ async fn apply_request_methods(
       forward_client_id: None,
     })));
   }
-  for cfg in policy.jwt_methods() {
-    let Some(token) = jwt_token_from_request(headers, cfg) else {
-      continue;
-    };
-    if let Some(verified) = crate::jwt::verify(state, cfg, &token).await {
-      return Some(VisitorGate::Allow(Some(VisitorIdentity {
-        how: "jwt",
-        who: verified.who,
-        extra_headers: Vec::new(),
-        // Only where the bearer header carried it: a token in a cookie is the
-        // visitor's own, and stripping the cookie header would take the
-        // application's session with it.
-        consumed_authorization: cfg.cookie.is_none(),
-        forward_client_id: None,
-      })));
+  for m in policy.jwt_methods() {
+    match delegated::ask(
+      state,
+      aperio_config::modules::guard::ACCESS_JWT,
+      "jwt",
+      m,
+      asked,
+    )
+    .await
+    {
+      GateVerdict::Allow {
+        who,
+        headers: carried,
+        consumed_authorization,
+      } => {
+        return Some(VisitorGate::Allow(Some(VisitorIdentity {
+          how: "jwt",
+          who,
+          extra_headers: carried,
+          consumed_authorization,
+          forward_client_id: None,
+        })));
+      }
+      GateVerdict::Deny {
+        status,
+        headers: answer,
+        body,
+      } => {
+        held.get_or_insert_with(|| delegated::refusal(status, &answer, body));
+      }
+      GateVerdict::Pass => {}
     }
   }
   None
@@ -517,8 +518,16 @@ pub(crate) async fn check_visitor_gate(
     if session_ok {
       return VisitorGate::Allow(session_identity(state, headers).await);
     }
+    let asked = delegated::Asked {
+      method,
+      headers,
+      uri,
+      host,
+      caller_ip,
+    };
+    let mut delegated_refusal = None;
     if let Some(decided) =
-      apply_request_methods(state, &declared, headers, uri, host, navigation).await
+      apply_request_methods(state, &declared, &asked, navigation, &mut delegated_refusal).await
     {
       return decided;
     }
@@ -526,7 +535,6 @@ pub(crate) async fn check_visitor_gate(
     // connection that would serve the request (#157). Last of the methods,
     // since it is the one that costs a round trip, and its refusal is held
     // so a share link still gets its chance.
-    let mut delegated_refusal = None;
     for cfg in declared.forward_methods() {
       let mut asked_client = None;
       match crate::forward_auth_tunnel::ask_over_tunnel(
@@ -734,7 +742,16 @@ async fn admit_by_policy(
   // caller without a browser gets in: the session cookie is the whole of what
   // the gate used to look at. The same call the client-declared branch above
   // makes, so one written policy cannot behave two ways.
-  if let Some(decided) = apply_request_methods(state, policy, headers, uri, host, navigation).await
+  let asked = delegated::Asked {
+    method,
+    headers,
+    uri,
+    host,
+    caller_ip,
+  };
+  let mut delegated_refusal = None;
+  if let Some(decided) =
+    apply_request_methods(state, policy, &asked, navigation, &mut delegated_refusal).await
   {
     return decided;
   }
@@ -742,7 +759,6 @@ async fn admit_by_policy(
   // Last of the methods, because it is the only one that costs a round trip,
   // and its refusal is held rather than returned so a share link still gets
   // its chance below.
-  let mut delegated_refusal = None;
   for cfg in policy.forward_methods() {
     // Dialed from here, or asked of the client that would serve the request
     // (`via: client`, #157).

@@ -220,14 +220,17 @@ impl Store {
         format!("sha256={}", sign_payload(secret, ts, body)),
       ));
     }
-    self.host.http_request(&HttpRequest {
-      method: "POST".to_string(),
-      url: hook.url.clone(),
-      headers,
-      body: Some(body.to_string()),
-      timeout_ms: 10_000,
-      check_only: false,
-    })
+    self
+      .host
+      .http_request(&HttpRequest {
+        method: "POST".to_string(),
+        url: hook.url.clone(),
+        headers,
+        body: Some(body.to_string()),
+        timeout_ms: 10_000,
+        ..Default::default()
+      })
+      .map(|res| res.status)
   }
 
   /// Delivers one payload with retries and records the outcome. The policy

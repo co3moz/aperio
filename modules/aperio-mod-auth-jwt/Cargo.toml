@@ -1,0 +1,24 @@
+[package]
+name = "aperio-mod-auth-jwt"
+version = "0.13.1"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.88"
+description = "Aperio dynamic module: the `jwt` visitor-auth method (JWKS or HS256 verified tokens)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aperio-sdk = { path = "../../aperio-sdk" }
+# The `security.jwks` settings section, shared with the server's schema.
+aperio-config = { path = "../../aperio-config" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# The RustCrypto backend, so this adds no C crypto stack and no new
+# cross-compilation surface (musl, Windows). The server no longer links it.
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
+
+[dev-dependencies]
+base64 = "0.22"

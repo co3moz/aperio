@@ -1,6 +1,6 @@
 # Identity Modules
 
-Optional modules for enterprise SSO, passkeys, two-factor auth, JWT validation, forward auth, and temporary share links.
+The `auth-jwt` module, and the built-in identity features: enterprise SSO, passkeys, two-factor auth, forward auth, and temporary share links.
 
 ---
 
@@ -62,9 +62,9 @@ settings:
 
 ## `auth-jwt`
 
-**What it does:** Verifies visitor JWTs in `Authorization: Bearer` or a cookie against a JWKS URL or `hmac_secret` (Cloudflare Access, AWS ALB OIDC, custom issuers).
+**What it does:** Verifies visitor JWTs in `Authorization: Bearer` or a cookie against a JWKS URL or `hmac_secret` (Cloudflare Access, AWS ALB OIDC, custom issuers). The server keeps the `access:` grammar and asks this module about every `jwt` method, on the server's own gate, a site's, or one a client declares; the module fetches and caches the key sets through the host's outbound policy, and fences a key-set URL a client named (`security.jwks`). Without the module, a route gated by `jwt` refuses with a 503 naming it instead of opening.
 
-**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
+**Enable:** `aperio-server module enable auth-jwt`
 
 **Example (`aperio.yaml`):**
 

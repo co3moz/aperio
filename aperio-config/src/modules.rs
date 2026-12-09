@@ -183,6 +183,16 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     reads: &[],
     guards: &[],
   },
+  ModuleCatalogEntry {
+    id: "auth-jwt",
+    category: "identity",
+    tier: ModuleTier::Optional,
+    requires: &[],
+    description: "Visitor JWTs verified against a JWKS URL or an HS256 secret (`method: jwt`)",
+    settings_sections: &["security.jwks"],
+    reads: &[],
+    guards: &[guard::ACCESS_JWT],
+  },
 ];
 
 /// Settings a module enforces, as [`ModuleCatalogEntry::guards`] names them
@@ -194,6 +204,9 @@ pub mod guard {
   pub const SITES_RATE_LIMIT: &str = "sites.rate_limit";
   /// `security.token_pinning`.
   pub const TOKEN_PINNING: &str = "security.token_pinning";
+  /// A `jwt` method in any `access:` block, the server's, a site's, or one a
+  /// client declares.
+  pub const ACCESS_JWT: &str = "access.jwt";
 }
 
 /// The module that enforces setting `key` (see [`ModuleCatalogEntry::guards`]).
@@ -228,7 +241,6 @@ pub const BUILT_IN_FEATURES: &[&str] = &[
   "auth-oidc",
   "auth-passkeys",
   "auth-totp",
-  "auth-jwt",
   "auth-forward",
   "guard-strict",
   "guard-outbound",

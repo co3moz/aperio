@@ -118,6 +118,7 @@ fn every_enforced_setting_has_one_module() {
   assert_eq!(guard_owner("sites.waf"), Some("waf"));
   assert_eq!(guard_owner("sites.rate_limit"), Some("rate-limit"));
   assert_eq!(guard_owner("security.token_pinning"), Some("guard-pinning"));
+  assert_eq!(guard_owner("access.jwt"), Some("auth-jwt"));
   assert_eq!(guard_owner("sites.cache"), None);
   let mut keys: Vec<&str> = OFFICIAL_MODULES
     .iter()
