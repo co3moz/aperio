@@ -48,7 +48,7 @@ pub trait AperioPlugin: Send + Sync + 'static {
   fn manifest(&self) -> Manifest;
 
   /// Validates and applies updated module settings JSON.
-  fn on_settings(&self, _settings: serde_json::Value) -> Result<(), String> {
+  fn on_settings(&self, _settings: ModuleSettings) -> Result<(), String> {
     Ok(())
   }
 
@@ -162,8 +162,8 @@ pub mod __private {
     catch_unwind(AssertUnwindSafe(|| {
       let plugin = unsafe { &*(instance as *const T) };
       let raw = unsafe { json.as_bytes() };
-      let val: serde_json::Value = if raw.is_empty() {
-        serde_json::Value::Object(serde_json::Map::new())
+      let val: crate::ModuleSettings = if raw.is_empty() {
+        crate::ModuleSettings::default()
       } else {
         match serde_json::from_slice(raw) {
           Ok(v) => v,

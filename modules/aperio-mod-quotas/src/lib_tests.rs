@@ -6,9 +6,12 @@ use super::*;
 fn quota_enforces_host_request_limit() {
   let host = Host::from_raw(std::ptr::null());
   let m = QuotasModule::new(host);
-  m.on_settings(serde_json::json!({
-    "host_request_limits": { "demo.example.com": 2 }
-  }))
+  m.on_settings(
+    serde_json::json!({
+      "host_request_limits": { "demo.example.com": 2 }
+    })
+    .into(),
+  )
   .unwrap();
 
   let req = RequestView {

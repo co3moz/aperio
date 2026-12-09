@@ -17,9 +17,9 @@ use aperio_abi::{
   CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
 };
 use aperio_config::modules::{
-  ModuleTier, ModulesSettings, OFFICIAL_MODULES, default_enabled_modules, find_module,
-  resolve_with_dependencies,
+  ModuleTier, OFFICIAL_MODULES, default_enabled_modules, find_module, resolve_with_dependencies,
 };
+use aperio_config::server_settings::ServerSettings;
 use aperio_sdk::types::{
   ApiRequest, ApiResponse, DeclareDecision, DeclareView, EventView, ExplainInput, ExplainStep,
   Manifest, RequestDecision, RequestView, TxView, UiAsset,
@@ -117,8 +117,9 @@ struct HostInner {
   faults: BTreeMap<String, String>,
   /// Dynamic `.dll/.so/.dylib` instances currently loaded in memory, sorted by priority.
   dynamic: Vec<Arc<DynamicModule>>,
-  /// Per-module config documents from `settings.modules.config`.
-  configs: BTreeMap<String, serde_json::Value>,
+  /// The settings document in force, as JSON. Each module is handed only
+  /// its own part of it, see [`settings_envelope`].
+  settings_doc: serde_json::Value,
   /// Client requests for missing modules (for dashboard operator notification).
   pending_requests: BTreeMap<String, PendingModuleRequest>,
   /// Modules a client's `requires:` activated, mapped to whether the client
@@ -173,8 +174,9 @@ pub(crate) struct ModuleHost {
 }
 
 impl ModuleHost {
-  /// Constructs a `ModuleHost` from `settings` and `data_dir`.
-  pub(crate) fn new(settings: &ModulesSettings, data_dir: &str) -> Arc<Self> {
+  /// Constructs a `ModuleHost` from the server's settings and `data_dir`.
+  pub(crate) fn new(server: &ServerSettings, data_dir: &str) -> Arc<Self> {
+    let settings = &server.modules;
     let host_ctx = Arc::new(HostContext::new(data_dir));
     let modules_dir = settings
       .dir
@@ -192,13 +194,13 @@ impl ModuleHost {
         states: BTreeMap::new(),
         faults: BTreeMap::new(),
         dynamic: Vec::new(),
-        configs: settings.config.clone(),
+        settings_doc: serde_json::Value::Null,
         pending_requests: BTreeMap::new(),
         activated_on_demand: BTreeMap::new(),
         explicitly_disabled: BTreeSet::new(),
       }),
     });
-    host.apply_settings(settings);
+    host.apply_settings(server);
     host
   }
 
@@ -217,8 +219,10 @@ impl ModuleHost {
   ///
   /// Blocking (it reads, hashes and opens libraries): call it from a blocking
   /// thread, not a runtime worker.
-  pub(crate) fn apply_settings(&self, settings: &ModulesSettings) {
+  pub(crate) fn apply_settings(&self, server: &ServerSettings) {
     let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = &server.modules;
+    let settings_doc = serde_json::to_value(server).unwrap_or(serde_json::Value::Null);
     let mut want_enabled: Vec<String> = default_enabled_modules();
     if !settings.enabled.is_empty() {
       want_enabled.extend(settings.enabled.iter().cloned());
@@ -259,7 +263,7 @@ impl ModuleHost {
     let (unloaded, jobs, allow_unsigned, kept) = {
       let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
       inner.allow_unsigned = settings.allow_unsigned;
-      inner.configs = settings.config.clone();
+      inner.settings_doc = settings_doc.clone();
       inner.explicitly_disabled = disabled_set.clone();
 
       // A client's activation survives the recompute, until the operator
@@ -340,9 +344,7 @@ impl ModuleHost {
     // already-loaded modules alike.
     let loaded = self.load_jobs(jobs, allow_unsigned);
     for m in &kept {
-      if let Some(cfg) = settings.config.get(&m.id) {
-        push_settings_to_module(m, cfg);
-      }
+      push_settings_to_module(m, &settings_envelope(&settings_doc, &m.id));
     }
 
     // Phase 3: publish the result.
@@ -363,9 +365,9 @@ impl ModuleHost {
     jobs: Vec<LoadJob>,
     allow_unsigned: bool,
   ) -> Vec<(String, Result<Arc<DynamicModule>, String>)> {
-    let configs = {
+    let doc = {
       let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-      inner.configs.clone()
+      inner.settings_doc.clone()
     };
     jobs
       .into_iter()
@@ -373,9 +375,7 @@ impl ModuleHost {
         let res = DynamicModule::load(&job.path, &self.host_ctx, allow_unsigned, Some(&job.id))
           .map(|module| {
             let module = Arc::new(module);
-            if let Some(cfg) = configs.get(&module.id) {
-              push_settings_to_module(&module, cfg);
-            }
+            push_settings_to_module(&module, &settings_envelope(&doc, &module.id));
             info!(
               "Loaded dynamic module `{}` v{} from {}",
               module.id,
@@ -425,13 +425,11 @@ impl ModuleHost {
     let module = DynamicModule::load(path, &self.host_ctx, allow_unsigned, None)?;
     let id = module.id.clone();
     let arc_mod = Arc::new(module);
-    let cfg = {
+    let envelope = {
       let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-      inner.configs.get(&id).cloned()
+      settings_envelope(&inner.settings_doc, &id)
     };
-    if let Some(cfg) = cfg {
-      push_settings_to_module(&arc_mod, &cfg);
-    }
+    push_settings_to_module(&arc_mod, &envelope);
     let replaced = {
       let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
       let replaced: Vec<_> = inner
@@ -1106,6 +1104,34 @@ impl ModuleHost {
     }
     out
   }
+}
+
+/// What module `id` is handed of the settings document: its own
+/// `modules.config.<id>` as `config`, and, for an official module, the
+/// sections the catalog gives it as `sections` (keyed by their dotted path).
+///
+/// This is the whole of a module's view of the settings. A third-party module
+/// gets no sections at all, and no module gets a section the catalog gives
+/// another. Where a section sits in the document does not matter; which
+/// module the catalog names for it does.
+pub(crate) fn settings_envelope(doc: &serde_json::Value, id: &str) -> serde_json::Value {
+  let config = doc
+    .pointer(&format!(
+      "/modules/config/{}",
+      id.replace('~', "~0").replace('/', "~1")
+    ))
+    .cloned()
+    .unwrap_or(serde_json::Value::Null);
+  let mut sections = serde_json::Map::new();
+  if let Some(entry) = find_module(id) {
+    for path in entry.settings_sections {
+      let pointer = format!("/{}", path.replace('.', "/"));
+      if let Some(value) = doc.pointer(&pointer) {
+        sections.insert((*path).to_string(), value.clone());
+      }
+    }
+  }
+  serde_json::json!({ "config": config, "sections": sections })
 }
 
 fn push_settings_to_module(module: &DynamicModule, cfg: &serde_json::Value) {

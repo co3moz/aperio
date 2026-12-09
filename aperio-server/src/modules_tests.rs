@@ -2,6 +2,27 @@
 //! negotiation, and SQLite KV persistence.
 
 use super::*;
+use aperio_config::modules::ModulesSettings;
+
+/// A settings document that differs from the defaults only in its `modules`.
+pub(crate) fn server_with(modules: &ModulesSettings) -> ServerSettings {
+  ServerSettings {
+    modules: modules.clone(),
+    ..Default::default()
+  }
+}
+
+impl ModuleHost {
+  /// `new` for a test that only cares about the `modules` block.
+  pub(crate) fn with_modules(modules: &ModulesSettings, data_dir: &str) -> Arc<Self> {
+    Self::new(&server_with(modules), data_dir)
+  }
+
+  /// `apply_settings` for a test that only cares about the `modules` block.
+  pub(crate) fn apply_modules(&self, modules: &ModulesSettings) {
+    self.apply_settings(&server_with(modules))
+  }
+}
 
 fn temp_data_dir(label: &str) -> String {
   let dir = std::env::temp_dir().join(format!("aperio-modhost-{label}-{}", uuid::Uuid::new_v4()));
@@ -18,7 +39,7 @@ fn explicit_enabled_and_disabled_lists_control_module_states() {
     disabled: vec!["inspector".to_string()],
     ..Default::default()
   };
-  let host = ModuleHost::new(&settings, &dir);
+  let host = ModuleHost::with_modules(&settings, &dir);
   assert!(host.is_active("tunnels"));
   assert!(host.is_active("exposes"));
   assert!(host.is_active("exposes-policy"));
@@ -119,7 +140,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
   };
 
   let dir = temp_data_dir("cdylib-e2e");
-  let host = ModuleHost::new(&ModulesSettings::default(), &dir);
+  let host = ModuleHost::with_modules(&ModulesSettings::default(), &dir);
 
   // 1. Load real compiled `aperio_mod_inbox.{dll,so,dylib}` over C-ABI.
   let loaded_inbox = host
@@ -213,7 +234,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
       ]
     }),
   );
-  host.apply_settings(&ModulesSettings {
+  host.apply_modules(&ModulesSettings {
     enabled: vec!["inbox".to_string(), "alerts".to_string()],
     config: cfg_map,
     ..Default::default()
@@ -266,7 +287,7 @@ fn dynamic_security_codec_and_traffic_modules_work_end_to_end() {
   };
 
   let dir = temp_data_dir("cdylib-suite");
-  let host = ModuleHost::new(&ModulesSettings::default(), &dir);
+  let host = ModuleHost::with_modules(&ModulesSettings::default(), &dir);
 
   for path in [
     &waf_path,
@@ -295,7 +316,7 @@ fn dynamic_security_codec_and_traffic_modules_work_end_to_end() {
     "quotas".to_string(),
     serde_json::json!({ "host_request_limits": { "limited.example.com": 1 } }),
   );
-  host.apply_settings(&ModulesSettings {
+  host.apply_modules(&ModulesSettings {
     enabled: vec![
       "waf".to_string(),
       "compression".to_string(),
@@ -409,7 +430,7 @@ fn inactive_modules_only_appear_in_inventory_and_unload_cleanly_on_disable() {
     disabled: vec!["inbox".to_string(), "waf".to_string()],
     ..Default::default()
   };
-  let host = ModuleHost::new(&initial, &dir);
+  let host = ModuleHost::with_modules(&initial, &dir);
 
   // Capabilities list only Active modules; inactive modules remain catalog
   // references in `inventory()` for the Modules management page only.
@@ -462,7 +483,7 @@ fn inactive_modules_only_appear_in_inventory_and_unload_cleanly_on_disable() {
       disabled: vec!["inbox".to_string()],
       ..Default::default()
     };
-    host.apply_settings(&after_disable);
+    host.apply_modules(&after_disable);
     assert!(!host.is_active("inbox"));
     assert!(!host.has_dynamic_module("inbox"));
     assert!(!host.dynamic_settings_schemas().contains_key("inbox"));
@@ -488,7 +509,7 @@ fn faulted_protection_falls_back_to_the_builtin_instead_of_switching_off() {
     enabled: vec!["waf".to_string(), "rate-limit".to_string()],
     ..Default::default()
   };
-  let host = ModuleHost::new(&settings, &dir);
+  let host = ModuleHost::with_modules(&settings, &dir);
   // No library installed: the built-in implementation runs.
   assert!(host.builtin_should_run("waf"));
 
@@ -499,7 +520,7 @@ fn faulted_protection_falls_back_to_the_builtin_instead_of_switching_off() {
   assert!(host.builtin_should_run("waf"));
 
   // A module the operator switched off stays off, built-in included.
-  host.apply_settings(&ModulesSettings {
+  host.apply_modules(&ModulesSettings {
     disabled: vec!["waf".to_string()],
     ..settings.clone()
   });
@@ -520,7 +541,7 @@ fn faulted_protection_falls_back_to_the_builtin_instead_of_switching_off() {
 #[test]
 fn on_demand_activation_never_pulls_in_a_disabled_dependency() {
   let dir = temp_data_dir("dep-disabled");
-  let host = ModuleHost::new(
+  let host = ModuleHost::with_modules(
     &ModulesSettings {
       on_demand: vec!["exposes-policy".to_string()],
       disabled: vec!["exposes".to_string()],
@@ -536,7 +557,7 @@ fn on_demand_activation_never_pulls_in_a_disabled_dependency() {
   assert!(!host.is_active("exposes-policy"));
 
   // A dependency that is merely not listed comes on with the module.
-  let host = ModuleHost::new(
+  let host = ModuleHost::with_modules(
     &ModulesSettings {
       on_demand: vec!["exposes-policy".to_string()],
       ..Default::default()
@@ -558,13 +579,13 @@ fn on_demand_activation_survives_settings_changes_until_the_operator_revokes_it(
     on_demand: vec!["exposes-policy".to_string()],
     ..Default::default()
   };
-  let host = ModuleHost::new(&settings, &dir);
+  let host = ModuleHost::with_modules(&settings, &dir);
   host
     .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
     .unwrap();
 
   // An unrelated change keeps the module and its dependency active.
-  host.apply_settings(&ModulesSettings {
+  host.apply_modules(&ModulesSettings {
     allow_unsigned: true,
     ..settings.clone()
   });
@@ -572,7 +593,7 @@ fn on_demand_activation_survives_settings_changes_until_the_operator_revokes_it(
   assert!(host.is_active("exposes"));
 
   // Disabling it is the operator's word and ends the activation.
-  host.apply_settings(&ModulesSettings {
+  host.apply_modules(&ModulesSettings {
     on_demand: Vec::new(),
     disabled: vec!["exposes-policy".to_string()],
     ..Default::default()
@@ -580,7 +601,7 @@ fn on_demand_activation_survives_settings_changes_until_the_operator_revokes_it(
   assert!(!host.is_active("exposes-policy"));
 
   // Approving it again does not bring the old activation back.
-  host.apply_settings(&settings);
+  host.apply_modules(&settings);
   assert!(!host.is_active("exposes-policy"));
   let _ = std::fs::remove_dir_all(&dir);
 }
@@ -588,7 +609,7 @@ fn on_demand_activation_survives_settings_changes_until_the_operator_revokes_it(
 #[test]
 fn pending_requests_ignore_malformed_ids_and_stay_bounded() {
   let dir = temp_data_dir("pending-bound");
-  let host = ModuleHost::new(&ModulesSettings::default(), &dir);
+  let host = ModuleHost::with_modules(&ModulesSettings::default(), &dir);
   host.record_missing_request("web-1", "../etc");
   host.record_missing_request("web-1", "NOT-AN-ID");
   assert!(host.inventory().pending_requests.is_empty());
@@ -695,7 +716,7 @@ fn a_loaded_compression_module_encodes_the_tunnel_frames_the_client_can_inflate(
     return;
   };
   let dir = temp_data_dir("codec-wired");
-  let host = ModuleHost::new(&ModulesSettings::default(), &dir);
+  let host = ModuleHost::with_modules(&ModulesSettings::default(), &dir);
   host
     .load_dynamic_file(&path, true)
     .expect("load compression");
@@ -716,4 +737,37 @@ fn a_loaded_compression_module_encodes_the_tunnel_frames_the_client_can_inflate(
   let decoded = host.codec_decode(&builtin, 1 << 20).unwrap().unwrap();
   assert_eq!(decoded, text.as_bytes());
   let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_module_is_handed_only_its_own_config_and_catalog_sections() {
+  let mut server = ServerSettings::default();
+  server
+    .modules
+    .config
+    .insert("acme-thing".to_string(), serde_json::json!({ "x": 1 }));
+  server
+    .modules
+    .config
+    .insert("alerts".to_string(), serde_json::json!({ "y": 2 }));
+  let doc = serde_json::to_value(&server).unwrap();
+
+  // An official module: its own config, and exactly the catalog's sections.
+  let alerts = settings_envelope(&doc, "alerts");
+  assert_eq!(alerts["config"], serde_json::json!({ "y": 2 }));
+  let sections = alerts["sections"].as_object().unwrap();
+  let want: Vec<&str> = find_module("alerts").unwrap().settings_sections.to_vec();
+  assert_eq!(
+    sections.keys().map(String::as_str).collect::<Vec<_>>(),
+    want
+  );
+  assert!(!sections.contains_key("oidc"));
+
+  // A third-party module: its config and nothing of the settings document.
+  let third = settings_envelope(&doc, "acme-thing");
+  assert_eq!(third["config"], serde_json::json!({ "x": 1 }));
+  assert!(third["sections"].as_object().unwrap().is_empty());
+
+  // A module with no config gets null, never another module's.
+  assert!(settings_envelope(&doc, "waf")["config"].is_null());
 }

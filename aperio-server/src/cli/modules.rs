@@ -96,7 +96,7 @@ fn list(data_dir: &str, as_json: bool) -> i32 {
       return 1;
     }
   };
-  let host = crate::modules::ModuleHost::new(&settings.modules, data_dir);
+  let host = crate::modules::ModuleHost::new(&settings, data_dir);
   let inv = host.inventory();
   if as_json {
     println!(

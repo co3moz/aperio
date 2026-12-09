@@ -69,7 +69,8 @@ impl AperioPlugin for QuotasModule {
     }
   }
 
-  fn on_settings(&self, value: serde_json::Value) -> Result<(), String> {
+  fn on_settings(&self, settings: ModuleSettings) -> Result<(), String> {
+    let value = settings.config;
     if value.is_null() {
       return Ok(());
     }

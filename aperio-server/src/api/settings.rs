@@ -222,7 +222,7 @@ pub(crate) async fn apply_settings(
   // since the clients built from it are kept; it is a restart path.
   // Off the runtime: applying may read, hash and open module libraries.
   let modules = state.modules.clone();
-  let module_settings = new.modules.clone();
+  let module_settings = new.clone();
   let _ = tokio::task::spawn_blocking(move || modules.apply_settings(&module_settings)).await;
   crate::live::set(new);
   swap_config(state, config).await;

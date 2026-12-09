@@ -6,11 +6,14 @@ use super::*;
 fn waf_blocks_matching_path_and_allows_clean_requests() {
   let host = Host::from_raw(std::ptr::null());
   let m = WafModule::new(host);
-  m.on_settings(serde_json::json!({
-    "blocked_paths": ["^/wp-admin", "\\.env$"],
-    "blocked_methods": ["TRACE"],
-    "denied_ips": ["198.51.100.4"]
-  }))
+  m.on_settings(
+    serde_json::json!({
+      "blocked_paths": ["^/wp-admin", "\\.env$"],
+      "blocked_methods": ["TRACE"],
+      "denied_ips": ["198.51.100.4"]
+    })
+    .into(),
+  )
   .unwrap();
 
   let ok_req = RequestView {

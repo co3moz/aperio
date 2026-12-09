@@ -21,7 +21,7 @@ fn settings_validation_accepts_partial_config() {
   let host = Host::from_raw(std::ptr::null());
   let module = InboxModule::new(host);
   module
-    .on_settings(serde_json::json!({ "max_entries": 120 }))
+    .on_settings(serde_json::json!({ "max_entries": 120 }).into())
     .expect("valid settings");
   let cfg = module.settings.read().unwrap();
   assert_eq!(cfg.max_entries, 120);

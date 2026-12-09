@@ -25,11 +25,14 @@ fn settings_load_rules_into_state() {
   let host = Host::from_raw(std::ptr::null());
   let module = AlertsModule::new(host);
   module
-    .on_settings(serde_json::json!({
-      "rules": [
-        { "id": "err", "metric": "error_rate_pct", "op": ">", "threshold": 5.0 }
-      ]
-    }))
+    .on_settings(
+      serde_json::json!({
+        "rules": [
+          { "id": "err", "metric": "error_rate_pct", "op": ">", "threshold": 5.0 }
+        ]
+      })
+      .into(),
+    )
     .expect("valid rules");
   let resp = module.handle_api(ApiRequest {
     method: "GET".to_string(),

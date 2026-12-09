@@ -347,3 +347,51 @@ pub struct DispatchResponse {
   #[serde(default)]
   pub body_b64: Option<String>,
 }
+
+/// What the host hands a module of the server's settings, on load and on
+/// every change.
+///
+/// `config` is the module's own `modules.config.<id>` (null when unset).
+/// `sections` holds, for an official module only, the parts of the settings
+/// document the catalog assigns to it, keyed by dotted path (`"alerts"`,
+/// `"security.token_pinning"`). Nothing else of the settings ever reaches a
+/// module.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ModuleSettings {
+  #[serde(default)]
+  pub config: serde_json::Value,
+  #[serde(default)]
+  pub sections: BTreeMap<String, serde_json::Value>,
+}
+
+impl ModuleSettings {
+  /// The section at `path`, deserialized; `Ok(None)` when the host sent none.
+  pub fn section<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<Option<T>, String> {
+    match self.sections.get(path) {
+      None | Some(serde_json::Value::Null) => Ok(None),
+      Some(v) => serde_json::from_value(v.clone())
+        .map(Some)
+        .map_err(|e| format!("invalid `{path}` section: {e}")),
+    }
+  }
+
+  /// The module's own `modules.config.<id>`, deserialized; the type's default
+  /// when it is unset.
+  pub fn config<T: serde::de::DeserializeOwned + Default>(&self) -> Result<T, String> {
+    if self.config.is_null() {
+      return Ok(T::default());
+    }
+    serde_json::from_value(self.config.clone()).map_err(|e| format!("invalid module config: {e}"))
+  }
+}
+
+/// A settings envelope carrying only a `config`, the way a third-party
+/// module receives one; mostly for tests.
+impl From<serde_json::Value> for ModuleSettings {
+  fn from(config: serde_json::Value) -> Self {
+    ModuleSettings {
+      config,
+      sections: BTreeMap::new(),
+    }
+  }
+}
