@@ -53,6 +53,13 @@ jobs:
       - name: Guard, the warm cache builds what the release builds
         run: python3 tools/scripts/check-release-cache.py
 
+      # `cargo test` builds a crate's test harness and its rlib, never the
+      # `cdylib` of the official modules, so the server tests that load a real
+      # module library would find nothing to load. Building the libraries
+      # first is what makes those tests test anything; missing, they fail.
+      - name: Build the official module libraries
+        run: cargo build --workspace --lib
+
       - name: Run automated tests
         run: cargo test --all
 
@@ -107,6 +114,9 @@ jobs:
         run: |
           source <(cargo llvm-cov show-env --sh)
           cargo llvm-cov clean --workspace
+          # The module `cdylib`s the server tests load, which `cargo test`
+          # does not build (see the build job).
+          cargo build --workspace --lib
           # --no-fail-fast so a single failing/flaky test cannot abort the run
           # before later crates' tests emit their profraw (which would silently
           # understate coverage). The real pass/fail gate is the `build` job.

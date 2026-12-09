@@ -104,7 +104,7 @@ fn compiled_cdylib(crate_stem: &str) -> Option<PathBuf> {
     return None;
   }
   panic!(
-    "{crate_stem} is not built: run `cargo build -p {}` (a `cargo test --workspace` builds it), or set APERIO_SKIP_CDYLIB_TESTS=1 to skip",
+    "{crate_stem} is not built: `cargo test` never builds a module's cdylib, run `cargo build --workspace --lib` first (or `cargo build -p {}`), or set APERIO_SKIP_CDYLIB_TESTS=1 to skip",
     crate_stem.replace('_', "-")
   );
 }

@@ -199,7 +199,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Baseline
-        run: cargo test --workspace --no-fail-fast
+        # The module libraries first: `cargo test` does not build a `cdylib`,
+        # and the server tests that load one fail without it.
+        run: |
+          cargo build --workspace --lib
+          cargo test --workspace --no-fail-fast
 
   mutants:
     name: "Mutants: shard ${{ matrix.shard }} of 32"
@@ -240,6 +244,12 @@ jobs:
           tool: cargo-mutants
 
       - name: Mutate
+        # cargo-mutants builds each mutant in a copy of the tree and runs only
+        # `cargo test` there, so the module libraries are never built for it.
+        # Those tests would fail every mutant and count it as caught; skipping
+        # them keeps a kill a kill.
+        env:
+          APERIO_SKIP_CDYLIB_TESTS: "1"
         run: |
           # `--baseline skip` because the `baseline` job above already proved
           # this tree green, and cargo-mutants would otherwise run its own,
