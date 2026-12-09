@@ -571,15 +571,11 @@ On the whole `/aperio/api/` surface the credential is a dashboard session or an 
 | `GET /aperio/api/logs` | Recent proxied requests (bounded ring buffer), optionally filtered by status, method and path. | a dashboard session or admin key (viewer+) |
 | `GET /aperio/api/requests/{id}` | Full captured transaction (headers and possibly-truncated bodies) for the request inspector. | a dashboard session or admin key (viewer+) |
 | `POST /aperio/api/requests/{id}/replay` | Re-dispatches a captured request through the tunnel and returns the fresh response. | a dashboard session or admin key (operator+) |
-| `GET /aperio/api/route-trends` | Per-route status-code trend: one-minute buckets (2xx/3xx/4xx/5xx counts) over the last 30 minutes. | a dashboard session or admin key (viewer+) |
 | `GET /aperio/api/self-health` | Server process/memory/store/cache self-health snapshot. | a dashboard session or admin key, **the server admin** (`*: admin`) |
-| `GET /aperio/api/slow-endpoints` | Slowest endpoints by recent-window p95 latency (host|path, avg/p50/p95/max, request and 5xx counts). | a dashboard session or admin key (viewer+) |
-| `GET /aperio/api/stage-stats` | Rolling per-stage latency statistics (mean/stddev/last, µs) per route, with anomaly verdicts. | a dashboard session or admin key (viewer+) |
 | `GET /aperio/api/stats` | Live statistics snapshot: counters, persistent stats, and the active client connections. | a dashboard session or admin key (viewer+) |
 | `GET /aperio/api/stats/history` | Chronological traffic buckets (requests, success/failed, bytes, latency) for a rolling window (unit=day|week|month|year + count) or a custom day range (from/to, YYYY-MM-DD). | a dashboard session or admin key (viewer+) |
 | `GET /aperio/api/stream` | Server-Sent Events stream: named `traffic` events (one per proxied request), periodic `stats` events, `notification` events (server events, as webhooks receive them), and, for every topic named in `?topics=a,b` (or `?a&b`), that endpoint's document as an event of the same name, on connect and whenever it changes: `tokens`, `users`, `sessions`, `admin_keys`, `webhooks`, `deliveries`, `inbox`, `maintenance`, `scaling`, `orgs`, `subscribers`, `topology`, `stage_stats`, `uptime`, `route_trends`, `slow_endpoints`, `tunnels`, `audit`, `cache_stats`, `self_health`, `session`. | a dashboard session or admin key (viewer+); each topic takes the role its endpoint takes, refused by name otherwise |
 | `GET /aperio/api/topology` | The routing map: routes, tunnel clients and backends, plus the routing the server owns with no client behind it (the sites that answer by themselves, public expose ports, offline token-granted binds) and the client-to-client dependencies of bound tunnels. | a dashboard session or admin key (viewer+) |
-| `GET /aperio/api/uptime` | Uptime/SLA summary per service entity: current status, uptime percentages for today / 7 days / 30 days of observed time, and the last 30 daily buckets (seconds up/degraded/down). | a dashboard session or admin key (viewer+) |
 
 ### Tokens
 

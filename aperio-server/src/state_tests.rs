@@ -193,49 +193,27 @@ fn test_request_timeline_assembly() {
 }
 
 #[test]
-fn test_stage_window_stats_and_anomaly() {
-  use crate::state::{RequestTimeline, StageStats};
-
-  let tl = |queue: u64, backend: u64| {
-    RequestTimeline::assemble(
-      queue,
-      queue + 2_000 + backend,
-      queue + 2_100 + backend,
-      Some(crate::protocol::ClientTimings {
-        backend_sent_us: 100,
-        backend_first_byte_us: 100 + backend,
-        backend_done_us: Some(150 + backend),
-        respond_us: 200 + backend,
-      }),
-    )
-  };
-
-  let mut stats = StageStats::default();
-  // A steady baseline: 30 requests with ~identical stage durations.
-  for _ in 0..30 {
-    stats.record(Some("app.local"), None, &tl(100, 5_000));
-  }
-  let window = stats.routes.get("app.local").expect("route window");
-  let rows = window.stats();
-  let backend_wait = rows.iter().find(|r| r.stage == "backend_wait").unwrap();
-  assert_eq!(backend_wait.count, 30);
-  assert!(
-    (backend_wait.mean - 5_000.0).abs() < 1.0,
-    "mean {}",
-    backend_wait.mean
+fn a_timeline_becomes_the_stage_sample_the_analytics_module_reads() {
+  use crate::state::RequestTimeline;
+  let tl = RequestTimeline::assemble(
+    100,
+    7_100,
+    7_200,
+    Some(crate::protocol::ClientTimings {
+      backend_sent_us: 100,
+      backend_first_byte_us: 5_100,
+      backend_done_us: Some(5_150),
+      respond_us: 5_200,
+    }),
   );
-  assert!(
-    !backend_wait.anomalous,
-    "steady traffic must not be anomalous"
-  );
-
-  // One wild outlier in backend_wait flips only that stage's verdict.
-  stats.record(Some("app.local"), None, &tl(100, 80_000));
-  let rows = stats.routes.get("app.local").unwrap().stats();
-  let backend_wait = rows.iter().find(|r| r.stage == "backend_wait").unwrap();
-  assert!(backend_wait.anomalous, "outlier must be flagged");
-  let queue = rows.iter().find(|r| r.stage == "queue").unwrap();
-  assert!(!queue.anomalous, "an unrelated stage must stay quiet");
+  let sample = tl.stage_sample();
+  assert_eq!(sample.len(), aperio_sdk::STAGE_KEYS.len());
+  assert_eq!(sample[0], Some(100), "queue: until dispatch");
+  assert_eq!(sample[3], Some(5_000), "backend_wait: sent to first byte");
+  assert_eq!(sample[6], Some(100), "serve: response to finish");
+  // Without client timings the client-side stages are unknown, not zero.
+  let bare = RequestTimeline::assemble(100, 10_000, 10_200, None).stage_sample();
+  assert_eq!(bare[3], None);
 }
 
 #[test]
@@ -291,39 +269,6 @@ fn test_token_map_gc() {
   assert!(daily.contains_key("t1"), "today's entry survives");
   assert!(!daily.contains_key("t0"), "yesterday's entry dropped");
   assert!(daily.values().all(|(d, _)| d == "2026-07-19"));
-}
-
-#[test]
-fn test_stage_stats_route_cap_evicts_lru() {
-  use crate::state::{RequestTimeline, STAGE_ROUTE_CAP, StageStats};
-
-  let tl = RequestTimeline::assemble(100, 10_000, 10_200, None);
-  let cap = STAGE_ROUTE_CAP;
-  let mut stats = StageStats::default();
-
-  // Fill exactly to the cap with distinct hostnames, oldest first.
-  for i in 0..cap {
-    stats.record(Some(&format!("h{i}.local")), None, &tl);
-  }
-  assert_eq!(stats.routes.len(), cap);
-  assert!(stats.routes.contains_key("h0.local"));
-
-  // Touch h0 so it is no longer the least-recently-used route.
-  stats.record(Some("h0.local"), None, &tl);
-
-  // A brand-new route past the cap evicts the LRU route (h1, the oldest
-  // untouched one), never growing beyond the cap.
-  stats.record(Some("new.local"), None, &tl);
-  assert_eq!(stats.routes.len(), cap);
-  assert!(stats.routes.contains_key("new.local"));
-  assert!(
-    stats.routes.contains_key("h0.local"),
-    "recently-touched route survives"
-  );
-  assert!(
-    !stats.routes.contains_key("h1.local"),
-    "the LRU route was evicted"
-  );
 }
 
 // ----- AppState: config, request slots -----

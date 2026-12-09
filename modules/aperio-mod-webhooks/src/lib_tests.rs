@@ -61,19 +61,6 @@ fn attempts_follow_the_schedule_and_stop_at_success_or_a_permanent_refusal() {
 }
 
 #[test]
-fn stopping_wakes_a_sleeping_retry_and_joins_it() {
-  let workers = Arc::new(Workers::default());
-  let w = workers.clone();
-  let started = std::time::Instant::now();
-  workers.spawn(move || {
-    assert!(!w.sleep(Duration::from_secs(60)));
-  });
-  workers.stop_and_join();
-  assert!(started.elapsed() < Duration::from_secs(10));
-  assert!(!workers.sleep(Duration::from_secs(60)), "stays stopped");
-}
-
-#[test]
 fn a_new_webhook_is_validated_and_belongs_to_the_callers_org() {
   let hook = validate(
     create(" ops ", " https://example.com/h ", None, Some("SLACK")),

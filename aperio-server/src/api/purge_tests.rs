@@ -384,11 +384,27 @@ async fn purge_by_hostname_clears_all_surfaces() {
     Some("a.com"),
     None,
   );
-  state
-    .stage_stats
-    .lock()
-    .await
-    .record(Some("a.com"), None, &timeline());
+  state.modules.attach_state(&state);
+  if !crate::test_support::ensure_analytics_module(&state) {
+    return;
+  }
+  state.modules.run_request_post(&aperio_sdk::types::TxView {
+    id: "r1".to_string(),
+    timestamp: String::new(),
+    method: "GET".to_string(),
+    host: Some("a.com".to_string()),
+    uri: "/x".to_string(),
+    status: 200,
+    duration_ms: 1,
+    caller_ip: "127.0.0.1".to_string(),
+    org_id: None,
+    service: None,
+    webhook_inbox: false,
+    request_headers: Vec::new(),
+    request_body_b64: None,
+    body_truncated: false,
+    stages: timeline().stage_sample(),
+  });
   cache_insert(&state, "a.com|/x", vec![]).await;
   cache_insert(&state, "a.com|/y", vec![]).await;
   cache_insert(&state, "b.com|/z", vec![]).await;

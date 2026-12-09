@@ -287,7 +287,6 @@ async fn shutdown_signal(state: Arc<AppState>) {
     tokio::time::sleep(Duration::from_secs(timeout)).await;
     warn!("Graceful shutdown timed out after {timeout}s; forcing exit");
     fallback.persistent_stats.lock().await.save_if_dirty();
-    fallback.uptime.lock().await.save_if_dirty();
     fallback.activity.lock().await.save_if_dirty();
     std::process::exit(0);
   });

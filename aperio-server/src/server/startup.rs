@@ -211,7 +211,6 @@ pub(crate) async fn async_main() {
 
   // Final stats flush so nothing recorded since the last tick is lost.
   state.persistent_stats.lock().await.save_if_dirty();
-  state.uptime.lock().await.save_if_dirty();
   state.activity.lock().await.save_if_dirty();
 
   // Flush any buffered OTLP spans before exit.

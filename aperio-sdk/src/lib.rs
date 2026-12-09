@@ -7,10 +7,12 @@
 
 pub mod host;
 pub mod types;
+pub mod workers;
 
 pub use aperio_abi as abi;
 pub use host::Host;
 pub use types::*;
+pub use workers::Workers;
 
 /// Commonly used imports for module implementations.
 pub mod prelude {
@@ -23,6 +25,7 @@ pub mod prelude {
   };
   pub use crate::host::Host;
   pub use crate::types::*;
+  pub use crate::workers::Workers;
   pub use crate::{AperioPlugin, aperio_export_module};
 }
 

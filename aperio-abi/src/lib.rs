@@ -339,6 +339,11 @@ pub struct AperioHostApi {
   /// never completed. Redirects are not followed. Blocks until it is done, so
   /// a module calls it from a thread of its own, not from a request hook.
   pub http_request: extern "C" fn(host: *const c_void, req_json: AperioSlice) -> AperioResult,
+
+  /// Every service entity's availability right now, observed when called,
+  /// as a JSON array of `ServiceAvailability`. Blocks briefly; call it from a
+  /// thread of the module's own.
+  pub service_availability: extern "C" fn(host: *const c_void) -> AperioResult,
 }
 
 // Safety: `AperioHostApi` is an immutable vtable of thread-safe C functions

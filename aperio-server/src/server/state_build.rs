@@ -63,6 +63,11 @@ pub(crate) async fn build_state(
       );
     }
   }
+  // The availability history an older release kept in the `stats` table
+  // goes to the `analytics` module that keeps it now, once.
+  if let Some(history) = crate::store::uptime::take_legacy_history(&data_dir) {
+    modules.adopt_kv("analytics", "uptime", &history);
+  }
   // Webhooks and their delivery log an older release kept in the server's
   // own tables go to the `webhooks` module that owns them now, once.
   for (key, json) in crate::store::webhooks::take_legacy_rows(&data_dir) {
@@ -213,7 +218,6 @@ pub(crate) async fn build_state(
     org_store: Mutex::new(crate::store::orgs::OrgStore::load(&data_dir)),
     webauthn: crate::webauthn::build_webauthn(),
     webauthn_ceremonies: Mutex::new(crate::webauthn::WebauthnCeremonies::default()),
-    uptime: Mutex::new(crate::store::uptime::UptimeStore::load(&data_dir)),
     oidc: oidc_runtime,
     org_oidc: Mutex::new(HashMap::new()),
     oidc_states: Mutex::new(HashMap::new()),
@@ -223,13 +227,10 @@ pub(crate) async fn build_state(
     udp_streams: Mutex::new(HashMap::new()),
     response_cache: Mutex::new(response_cache),
     cache_inflight: std::sync::Mutex::new(std::collections::HashMap::new()),
-    endpoint_stats: Mutex::new(crate::state::EndpointStats::default()),
-    route_trends: Mutex::new(crate::state::RouteTrends::default()),
     activity: Mutex::new(crate::state::Activity::load(
       &data_dir,
       crate::store::tokens::now_secs(),
     )),
-    stage_stats: Mutex::new(crate::state::StageStats::default()),
     access_log,
     duration_histogram: DurationHistogram::default(),
     limit_counters: Default::default(),

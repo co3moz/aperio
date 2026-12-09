@@ -359,15 +359,15 @@ pub(crate) fn build_call(
       .query("count", a.count)
       .query("from", a.from.clone())
       .query("to", a.to.clone()),
-    ApiCommand::Uptime => Call::get("/aperio/api/uptime"),
+    ApiCommand::Uptime => Call::get("/aperio/api/modules/analytics/uptime"),
     ApiCommand::Logs => Call::get("/aperio/api/logs"),
     ApiCommand::Topology => Call::get("/aperio/api/topology"),
-    ApiCommand::SlowEndpoints => Call::get("/aperio/api/slow-endpoints"),
+    ApiCommand::SlowEndpoints => Call::get("/aperio/api/modules/analytics/slow-endpoints"),
     ApiCommand::Bandwidth(a) => Call::get("/aperio/api/bandwidth")
       .query("unit", a.unit.clone())
       .query("count", a.count),
-    ApiCommand::RouteTrends => Call::get("/aperio/api/route-trends"),
-    ApiCommand::StageStats => Call::get("/aperio/api/stage-stats"),
+    ApiCommand::RouteTrends => Call::get("/aperio/api/modules/analytics/route-trends"),
+    ApiCommand::StageStats => Call::get("/aperio/api/modules/analytics/stage-stats"),
     ApiCommand::SelfHealth => Call::get("/aperio/api/self-health"),
     ApiCommand::Health => Call::get("/aperio/health"),
     ApiCommand::TrafficCsv(a) => Call::get("/aperio/api/export/traffic.csv")

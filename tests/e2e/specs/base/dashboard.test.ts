@@ -73,13 +73,13 @@ export class DashboardApiSpec extends Test({
   async theUptimeHistoryReportsTheConnectedClient() {
     await waitFor(
       async () => {
-        const rows = await this.server._api<{ status: string }[]>('/aperio/api/uptime')
+        const rows = await this.server._api<{ status: string }[]>('/aperio/api/modules/analytics/uptime')
         return rows.some((r) => r.status === 'up')
       },
       { label: 'the client to be reported up' },
     )
     const rows = await this.server._api<{ pct_today: unknown; days: unknown[] }[]>(
-      '/aperio/api/uptime',
+      '/aperio/api/modules/analytics/uptime',
     )
     // `pct_today` is null until a day has something in it, so the claim is
     // that the field is there, not that it already has a number in it.

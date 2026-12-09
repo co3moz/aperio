@@ -728,9 +728,13 @@ function AppShell() {
                     <BandwidthSection />
                   </TabsContent>
                   <TabsContent value="routes" className="flex flex-col gap-6">
-                    <RouteTrendsSection />
-                    <SlowEndpointsSection />
-                    <StageStatsSection />
+                    {isActive('analytics') && (
+                      <>
+                        <RouteTrendsSection />
+                        <SlowEndpointsSection />
+                        <StageStatsSection />
+                      </>
+                    )}
                   </TabsContent>
                 </Tabs>
               )}

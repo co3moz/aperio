@@ -991,10 +991,10 @@ export const api = {
   inboxDelete: (id: string) =>
     mutate(`/modules/inbox/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   inboxClear: () => mutate('/modules/inbox', { method: 'DELETE' }),
-  uptime: () => request<UptimeEntry[]>('/uptime'),
+  uptime: () => request<UptimeEntry[]>('/modules/analytics/uptime'),
   topology: () => request<TopologyGraph>('/topology'),
-  routeTrends: () => request<unknown[]>('/route-trends'),
-  slowEndpoints: () => request<unknown[]>('/slow-endpoints'),
+  routeTrends: () => request<unknown[]>('/modules/analytics/route-trends'),
+  slowEndpoints: () => request<unknown[]>('/modules/analytics/slow-endpoints'),
   statsHistory: (q: { unit?: string; count?: number; from?: string; to?: string }) => {
     const params = new URLSearchParams()
     if (q.from) {
@@ -1015,7 +1015,7 @@ export const api = {
   logs: () => request<RequestLog[]>('/logs'),
   session: () => request<SessionInfo>('/session'),
   users: () => request<DashboardUser[]>('/users'),
-  stageStats: () => request<RouteStageStats[]>('/stage-stats'),
+  stageStats: () => request<RouteStageStats[]>('/modules/analytics/stage-stats'),
   sessions: () => request<LiveSession[]>('/sessions'),
   revokeSession: (id: string) => mutate(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   clearSessions: () => request<{ ended: number }>('/sessions', { method: 'DELETE' }),

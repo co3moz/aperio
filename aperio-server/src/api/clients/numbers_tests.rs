@@ -4,10 +4,8 @@
 
 use super::super::clients_tests::*;
 use super::*;
-use crate::store::uptime::Availability;
 use crate::test_support::*;
 use axum::extract::{Query, State};
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -136,55 +134,6 @@ async fn stats_filtered_and_scoped_by_org() {
   assert_eq!(clients.len(), 1);
   assert_eq!(clients[0]["id"], "mine");
   assert_eq!(body["connected_clients_count"], 1);
-}
-
-#[tokio::test]
-async fn uptime_summary_scoped_to_org_with_percentages() {
-  let state = Arc::new(test_state());
-  let now = crate::store::sessions::now_secs();
-  // Seed two entities via two ticks 100s apart: elapsed time accrues under the
-  // "up" status into today's bucket, giving non-null percentages.
-  {
-    let mut up = state.uptime.lock().await;
-    let mut live: HashMap<String, (Availability, Option<String>)> = HashMap::new();
-    live.insert("mine".to_string(), (Availability::Up, None));
-    live.insert(
-      "theirs".to_string(),
-      (Availability::Up, Some("acme".to_string())),
-    );
-    up.tick(now - 100, live.clone());
-    up.tick(now, live);
-  }
-
-  let headers = admin_headers(&state).await;
-  let resp = uptime_handler(State(state.clone()), headers).await;
-  let entries = resp.0;
-  assert_eq!(entries.len(), 1, "only the master-org entity is visible");
-  let e = &entries[0];
-  assert_eq!(e.name, "mine");
-  assert_eq!(e.status, Availability::Up);
-  assert!(e.pct_today.unwrap() > 99.0);
-  assert!(e.pct_7d.is_some());
-  assert!(e.pct_30d.is_some());
-  assert!(!e.days.is_empty(), "today's bucket present");
-}
-
-#[tokio::test]
-async fn uptime_pct_is_none_without_observations() {
-  let state = Arc::new(test_state());
-  // A single tick records status but accrues no elapsed time (no previous
-  // tick), so there are no observed seconds and percentages are null.
-  {
-    let mut up = state.uptime.lock().await;
-    let mut live: HashMap<String, (Availability, Option<String>)> = HashMap::new();
-    live.insert("fresh".to_string(), (Availability::Up, None));
-    up.tick(crate::store::sessions::now_secs(), live);
-  }
-  let headers = admin_headers(&state).await;
-  let resp = uptime_handler(State(state.clone()), headers).await;
-  let e = &resp.0[0];
-  assert!(e.pct_today.is_none());
-  assert!(e.days.is_empty());
 }
 
 fn hquery(

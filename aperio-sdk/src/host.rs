@@ -234,6 +234,24 @@ impl Host {
       .map(|_| ())
   }
 
+  /// Every service entity's availability, observed now. Empty without a
+  /// host. Blocks briefly: call it from a thread of the module's own.
+  pub fn service_availability(&self) -> Vec<crate::types::ServiceAvailability> {
+    let Some(api) = self.api() else {
+      return Vec::new();
+    };
+    let res = (api.service_availability)(api.host_ctx);
+    if !res.is_ok() {
+      return Vec::new();
+    }
+    res
+      .payload
+      .into_local_string()
+      .ok()
+      .and_then(|s| serde_json::from_str(&s).ok())
+      .unwrap_or_default()
+  }
+
   /// Reads a live metrics snapshot from the host server.
   pub fn read_metrics(&self) -> Option<MetricsSnapshot> {
     let api = self.api()?;

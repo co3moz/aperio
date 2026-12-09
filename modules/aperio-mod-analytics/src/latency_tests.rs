@@ -8,7 +8,6 @@ use super::*;
 
 #[test]
 fn test_endpoint_stats_record_summary_and_overflow() {
-  use crate::state::{ENDPOINT_MIN_SAMPLES, EndpointStats};
   let mut stats = EndpointStats::default();
   // A spread of durations plus one 5xx to bump the error counter.
   for ms in [10u64, 20, 30, 40, 500] {
@@ -31,7 +30,6 @@ fn test_endpoint_stats_record_summary_and_overflow() {
 
 #[test]
 fn test_endpoint_stats_key_cap_folds_into_other() {
-  use crate::state::EndpointStats;
   let mut stats = EndpointStats::default();
   // Overflow the distinct-endpoint cap; extra keys fold into __other.
   for i in 0..400 {
@@ -88,4 +86,78 @@ fn test_route_trends_cap_ignores_overflow() {
   trends.record(Some("overflow.local"), 200, None, 0);
   assert_eq!(trends.routes.len(), len);
   assert!(!trends.routes.contains_key("overflow.local"));
+}
+
+#[test]
+fn a_stage_window_reports_each_stage_and_flags_an_outlier() {
+  let mut stats = StageStats::default();
+  for _ in 0..30 {
+    stats.record(Some("a.local"), None, &[Some(100), Some(200), None]);
+  }
+  stats.record(Some("a.local"), None, &[Some(100_000), Some(200), None]);
+  let report = stage_report(&stats, None);
+  let stages = report[0]["stages"].as_array().unwrap();
+  assert_eq!(stages.len(), STAGE_KEYS.len());
+  assert_eq!(stages[0]["stage"], "queue");
+  assert_eq!(stages[0]["anomalous"], true, "{stages:?}");
+  assert_eq!(stages[1]["anomalous"], false);
+  assert_eq!(stages[2]["count"], 0, "a stage nobody reported");
+  assert!(
+    stage_report(&stats, Some("acme")).is_empty(),
+    "another org's route"
+  );
+}
+
+#[test]
+fn the_reports_keep_to_their_org_and_their_thresholds() {
+  let mut endpoints = EndpointStats::default();
+  for ms in [5u64, 10, 15, 20] {
+    endpoints.record(Some("a.local"), "/few", 200, ms, None);
+  }
+  for ms in [5u64, 10, 15, 20, 900] {
+    endpoints.record(Some("a.local"), "/slow", 200, ms, None);
+  }
+  let rows = slow_report(&endpoints, None);
+  assert_eq!(rows.len(), 1, "too few samples are left out: {rows:?}");
+  assert_eq!(rows[0]["path"], "/slow");
+  assert!(slow_report(&endpoints, Some("acme")).is_empty());
+
+  let mut trends = RouteTrends::default();
+  trends.record(Some("a.local"), 500, None, 600);
+  trends.record(Some("a.local"), 200, None, 600);
+  let rows = trend_report(&trends, None, 10);
+  assert_eq!(rows[0]["total"], 2);
+  assert_eq!(rows[0]["error_rate"], 0.5);
+  assert!(
+    trend_report(&trends, None, 10_000).is_empty(),
+    "nothing in the window"
+  );
+}
+
+#[test]
+fn the_stage_route_cap_evicts_the_least_recently_used_route() {
+  let sample = [Some(100), None];
+  let mut stats = StageStats::default();
+  for i in 0..STAGE_ROUTE_CAP {
+    stats.record(Some(&format!("h{i}.local")), None, &sample);
+    std::thread::sleep(std::time::Duration::from_micros(10));
+  }
+  stats.record(Some("h0.local"), None, &sample);
+  stats.record(Some("new.local"), None, &sample);
+  assert_eq!(stats.routes.len(), STAGE_ROUTE_CAP);
+  assert!(stats.routes.contains_key("new.local"));
+  assert!(stats.routes.contains_key("h0.local"), "recently touched");
+  assert!(!stats.routes.contains_key("h1.local"), "the LRU route went");
+}
+
+#[test]
+fn trend_gaps_are_zero_filled_and_hostless_traffic_lands_on_star() {
+  let mut trends = RouteTrends::default();
+  let t0 = 6000u64;
+  trends.record(Some("a.example.com"), 200, None, t0);
+  trends.record(None, 200, None, t0);
+  let padded = trends.routes["a.example.com"].series(5, t0 / 60 + 3);
+  assert_eq!(padded.len(), 5);
+  assert_eq!(padded[4].total, 0);
+  assert!(trends.routes.contains_key("*"));
 }

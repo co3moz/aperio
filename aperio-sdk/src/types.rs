@@ -187,7 +187,24 @@ pub struct TxView {
   pub request_body_b64: Option<String>,
   #[serde(default)]
   pub body_truncated: bool,
+  /// Microseconds the request spent in each stage, in [`STAGE_KEYS`] order;
+  /// `None` for a stage the client did not report. Empty when unknown.
+  #[serde(default)]
+  pub stages: Vec<Option<u64>>,
 }
+
+/// The stages of [`TxView::stages`], in order: before dispatch, to the
+/// client, inside the client, waiting on the backend, the backend's body,
+/// back from the client, and serving the visitor.
+pub const STAGE_KEYS: [&str; 7] = [
+  "queue",
+  "transit_out",
+  "client_processing",
+  "backend_wait",
+  "backend_body",
+  "transit_back",
+  "serve",
+];
 
 /// Client service declaration passed to policy modules (`CAP_CLIENT_DECLARE`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -379,6 +396,18 @@ pub struct MetricsSnapshot {
   /// keyed by service name (or stable client id), the way uptime keys them.
   #[serde(default)]
   pub services: BTreeMap<String, String>,
+}
+
+/// One service entity's availability right now ([`crate::Host::service_availability`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ServiceAvailability {
+  /// Service name, or the stable client id when the client names none.
+  pub name: String,
+  /// `"up"`, `"degraded"` or `"down"`.
+  pub status: String,
+  /// Organization serving it (`None` = master).
+  #[serde(default)]
+  pub org_id: Option<String>,
 }
 
 /// Request sent through a connected client tunnel via [`crate::Host::dispatch_request`].

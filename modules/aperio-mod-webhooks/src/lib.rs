@@ -16,8 +16,7 @@
 //! `DELETE /{id}`, `POST /{id}/test`, `GET /deliveries` and
 //! `POST /deliveries/{id}/redeliver`.
 
-use std::sync::{Arc, Condvar, Mutex, RwLock};
-use std::thread::JoinHandle;
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use aperio_config::server_settings::Webhooks;
@@ -288,54 +287,6 @@ impl Store {
   }
 }
 
-/// The module's delivery threads. They run code of this library, so the
-/// library must not be unloaded under them: dropping the module stops their
-/// retries and joins every one before `destroy` returns.
-#[derive(Default)]
-struct Workers {
-  stopping: Mutex<bool>,
-  wake: Condvar,
-  handles: Mutex<Vec<JoinHandle<()>>>,
-}
-
-impl Workers {
-  /// Waits `delay`, or less if the module stops; `false` when it is stopping.
-  fn sleep(&self, delay: Duration) -> bool {
-    let Ok(guard) = self.stopping.lock() else {
-      return false;
-    };
-    match self
-      .wake
-      .wait_timeout_while(guard, delay, |stopping| !*stopping)
-    {
-      Ok((guard, _)) => !*guard,
-      Err(_) => false,
-    }
-  }
-
-  fn spawn(&self, work: impl FnOnce() + Send + 'static) {
-    if let Ok(mut handles) = self.handles.lock() {
-      handles.retain(|h| !h.is_finished());
-      handles.push(std::thread::spawn(work));
-    }
-  }
-
-  fn stop_and_join(&self) {
-    if let Ok(mut stopping) = self.stopping.lock() {
-      *stopping = true;
-    }
-    self.wake.notify_all();
-    let handles = self
-      .handles
-      .lock()
-      .map(|mut h| std::mem::take(&mut *h))
-      .unwrap_or_default();
-    for handle in handles {
-      let _ = handle.join();
-    }
-  }
-}
-
 /// Payload for creating a webhook.
 #[derive(Deserialize)]
 struct CreateRequest {
@@ -396,6 +347,8 @@ fn validate(req: CreateRequest, org: Option<String>) -> Result<Webhook, String> 
 pub struct WebhooksModule {
   store: Store,
   retry: RwLock<Vec<Duration>>,
+  /// Delivery threads, stopped and joined when the module is dropped, so the
+  /// library is never unloaded under one.
   workers: Arc<Workers>,
 }
 

@@ -75,7 +75,7 @@ function Sparkline({ buckets }: { buckets: TrendBucket[] }) {
 /**
  * Per-route status trends: one bar per minute over the last 30 minutes,
  * colored by the worst status class seen in that minute, a glanceable
- * "which route started erroring, and when". Fed by `/aperio/api/route-trends`.
+ * "which route started erroring, and when". Fed by `/aperio/api/modules/analytics/route-trends`.
  */
 export function RouteTrendsSection() {
   const { t } = useI18n()

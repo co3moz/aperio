@@ -5,10 +5,7 @@
 use super::*;
 
 use crate::settings::{FailoverMode, LbStrategy, ServerConfig};
-use crate::state::{
-  ClientHandle, ClientPerms, ConnectionState, DurationHistogram, EndpointStats, RequestTimeline,
-  RouteTrends, ServerStats, StageStats,
-};
+use crate::state::{ClientHandle, ClientPerms, ConnectionState, DurationHistogram, ServerStats};
 use axum::extract::ws::Message;
 use axum::http::{HeaderMap, HeaderValue};
 use std::collections::VecDeque;
@@ -187,7 +184,6 @@ fn build_state(config: ServerConfig) -> Arc<AppState> {
     scaling_runtime: Mutex::new(crate::scaling::ScalingRuntime::default()),
     scaling_calls: crate::scaling::call_semaphore(),
     org_store: Mutex::new(crate::store::orgs::OrgStore::load(&tmp_dir("orgs"))),
-    uptime: Mutex::new(crate::store::uptime::UptimeStore::load(&tmp_dir("uptime"))),
     webauthn: None,
     webauthn_ceremonies: Mutex::new(crate::webauthn::WebauthnCeremonies::default()),
     oidc: None,
@@ -199,9 +195,6 @@ fn build_state(config: ServerConfig) -> Arc<AppState> {
     udp_streams: Mutex::new(HashMap::new()),
     response_cache: Mutex::new(crate::cache::ResponseCache::default()),
     cache_inflight: std::sync::Mutex::new(std::collections::HashMap::new()),
-    stage_stats: Mutex::new(StageStats::default()),
-    endpoint_stats: Mutex::new(EndpointStats::default()),
-    route_trends: Mutex::new(RouteTrends::default()),
     activity: Mutex::new(crate::state::Activity::default()),
     access_log: None,
     duration_histogram: DurationHistogram::default(),
@@ -288,12 +281,6 @@ fn mock_client() -> ClientHandle {
       ejected_until: None,
     }],
   }
-}
-
-/// A timeline with only server-measured stages (queue + serve populated),
-/// enough to register a route in the stage/endpoint windows.
-fn timeline(dispatched_us: u64, total_us: u64) -> RequestTimeline {
-  RequestTimeline::assemble(dispatched_us, total_us, total_us + 500, None)
 }
 
 async fn body_string(resp: Response) -> String {
@@ -403,97 +390,6 @@ async fn metrics_token_via_query_param() {
   query.insert("token".to_string(), "m".to_string());
   let resp = metrics_handler(State(state), axum::extract::Query(query), HeaderMap::new()).await;
   assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// ---- stage_stats_handler ----------------------------------------------------
-
-#[tokio::test]
-async fn stage_stats_empty_is_array() {
-  let state = build_state(test_config(None));
-  let Json(rows) = stage_stats_handler(State(state), HeaderMap::new()).await;
-  assert!(rows.is_empty());
-}
-
-#[tokio::test]
-async fn stage_stats_filters_by_org() {
-  let state = build_state(test_config(None));
-  {
-    let mut s = state.stage_stats.lock().await;
-    s.record(Some("mine.example.com"), None, &timeline(100, 5000));
-    // A route for a different org must not appear for the org-None caller.
-    s.record(
-      Some("other.example.com"),
-      Some("org-b"),
-      &timeline(200, 8000),
-    );
-  }
-  let Json(rows) = stage_stats_handler(State(state), HeaderMap::new()).await;
-  assert_eq!(rows.len(), 1);
-  assert_eq!(rows[0]["host"], "mine.example.com");
-  // Each route carries the seven stage rows.
-  assert_eq!(rows[0]["stages"].as_array().unwrap().len(), 7);
-}
-
-// ---- slow_endpoints_handler -------------------------------------------------
-
-#[tokio::test]
-async fn slow_endpoints_empty_is_array() {
-  let state = build_state(test_config(None));
-  let Json(rows) = slow_endpoints_handler(State(state), HeaderMap::new()).await;
-  assert!(rows.is_empty());
-}
-
-#[tokio::test]
-async fn slow_endpoints_filters_by_org_and_min_samples() {
-  let state = build_state(test_config(None));
-  {
-    let mut e = state.endpoint_stats.lock().await;
-    // Enough samples (>= ENDPOINT_MIN_SAMPLES) to be reported for org None.
-    for i in 0..crate::state::ENDPOINT_MIN_SAMPLES {
-      e.record(Some("mine.example.com"), "/api", 200, 10 + i as u64, None);
-    }
-    // One 5xx to bump the error count.
-    e.record(Some("mine.example.com"), "/api", 500, 999, None);
-    // A different org's endpoint (also enough samples) must be excluded.
-    for _ in 0..crate::state::ENDPOINT_MIN_SAMPLES {
-      e.record(Some("other.example.com"), "/x", 200, 5, Some("org-b"));
-    }
-    // Too few samples for org None: excluded despite matching org.
-    e.record(Some("sparse.example.com"), "/y", 200, 1, None);
-  }
-  let Json(rows) = slow_endpoints_handler(State(state), HeaderMap::new()).await;
-  assert_eq!(rows.len(), 1);
-  assert_eq!(rows[0]["host"], "mine.example.com");
-  assert_eq!(rows[0]["path"], "/api");
-  assert_eq!(rows[0]["errors"].as_u64().unwrap(), 1);
-}
-
-// ---- route_trends_handler ---------------------------------------------------
-
-#[tokio::test]
-async fn route_trends_empty_is_array() {
-  let state = build_state(test_config(None));
-  let Json(rows) = route_trends_handler(State(state), HeaderMap::new()).await;
-  assert!(rows.is_empty());
-}
-
-#[tokio::test]
-async fn route_trends_filters_by_org() {
-  let state = build_state(test_config(None));
-  let now = crate::store::tokens::now_secs();
-  {
-    let mut t = state.route_trends.lock().await;
-    t.record(Some("mine.example.com"), 200, None, now);
-    t.record(Some("mine.example.com"), 503, None, now);
-    // Different org, excluded from the org-None view.
-    t.record(Some("other.example.com"), 200, Some("org-b"), now);
-  }
-  let Json(rows) = route_trends_handler(State(state), HeaderMap::new()).await;
-  assert_eq!(rows.len(), 1);
-  assert_eq!(rows[0]["host"], "mine.example.com");
-  assert_eq!(rows[0]["total"].as_u64().unwrap(), 2);
-  // One 5xx of two requests → error_rate 0.5.
-  assert_eq!(rows[0]["error_rate"].as_f64().unwrap(), 0.5);
 }
 
 // ---- bandwidth_handler ------------------------------------------------------

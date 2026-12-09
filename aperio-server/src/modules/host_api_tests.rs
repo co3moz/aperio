@@ -281,3 +281,84 @@ async fn the_webhooks_module_refuses_bad_input_and_fenced_destinations() {
     assert!(text.contains(why), "{text}");
   }
 }
+
+/// Calls a module's API off the runtime.
+async fn call_module(state: &Arc<AppState>, id: &str, req: ApiRequest) -> serde_json::Value {
+  let modules = state.modules.clone();
+  let id = id.to_string();
+  let resp = tokio::task::spawn_blocking(move || {
+    modules.handle_api(&id, req, std::time::Duration::from_secs(30))
+  })
+  .await
+  .unwrap()
+  .expect("the module answers");
+  serde_json::from_str(&resp.body).unwrap_or(serde_json::Value::Null)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_analytics_module_reports_requests_and_observed_availability() {
+  let state = Arc::new(test_state());
+  state.modules.attach_state(&state);
+  if !ensure_analytics_module(&state) {
+    return;
+  }
+  let mut settings = aperio_config::server_settings::ServerSettings::default();
+  settings.uptime.tick = aperio_config::units::Span::secs(1);
+  state.modules.apply_settings(&settings);
+  state
+    .clients
+    .write()
+    .await
+    .insert("c1".to_string(), mock_client(Some("app.example.com"), None));
+
+  for status in [200u16, 200, 200, 200, 503] {
+    state.modules.run_request_post(&aperio_sdk::types::TxView {
+      id: "r".to_string(),
+      timestamp: String::new(),
+      method: "GET".to_string(),
+      host: Some("app.example.com".to_string()),
+      uri: "/api?x=1".to_string(),
+      status,
+      duration_ms: 12,
+      caller_ip: "127.0.0.1".to_string(),
+      org_id: None,
+      service: None,
+      webhook_inbox: false,
+      request_headers: Vec::new(),
+      request_body_b64: None,
+      body_truncated: false,
+      stages: vec![Some(10), Some(20)],
+    });
+  }
+  let slow = call_module(
+    &state,
+    "analytics",
+    api("GET", "/slow-endpoints", None, None),
+  )
+  .await;
+  assert_eq!(slow[0]["path"], "/api", "{slow}");
+  assert_eq!(slow[0]["errors"], 1);
+  let trends = call_module(&state, "analytics", api("GET", "/route-trends", None, None)).await;
+  assert_eq!(trends[0]["total"], 5);
+  let stages = call_module(&state, "analytics", api("GET", "/stage-stats", None, None)).await;
+  assert_eq!(stages[0]["host"], "app.example.com");
+  let other = call_module(
+    &state,
+    "analytics",
+    api("GET", "/stage-stats", Some("acme"), None),
+  )
+  .await;
+  assert_eq!(other, serde_json::json!([]));
+
+  // The ticker observes the connected client through the host.
+  let mut uptime = serde_json::json!([]);
+  for _ in 0..60 {
+    uptime = call_module(&state, "analytics", api("GET", "/uptime", None, None)).await;
+    if uptime.as_array().is_some_and(|rows| !rows.is_empty()) {
+      break;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+  }
+  assert_eq!(uptime[0]["name"], "c1", "{uptime}");
+  assert_eq!(uptime[0]["status"], "up");
+}

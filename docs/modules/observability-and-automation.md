@@ -6,7 +6,7 @@ Optional modules for deep analytics, audit/access logs, OpenTelemetry, alerts, w
 
 ## `analytics`
 
-**What it does:** Adds per-stage latency breakdowns, anomaly detection, slowest p95 endpoints, 30-minute route status trends, bandwidth attribution, and 30-day uptime SLA tracking to the dashboard **Breakdown** page.
+**What it does:** Adds per-stage latency breakdowns, anomaly detection, slowest p95 endpoints, 30-minute route status trends, and 30-day uptime SLA tracking to the dashboard **Breakdown** page. It builds them from the requests clients answer (stage timings need the inspector's capture on, as before) and from the server's service availability every `uptime.tick`, keeping the uptime history in its own storage. The API lives under `/aperio/api/modules/analytics` (`GET /stage-stats`, `/slow-endpoints`, `/route-trends`, `/uptime`). Bandwidth per token and hostname is part of the built-in statistics (`/aperio/api/bandwidth`) and needs no module.
 
 **Enable:** `aperio-server module enable analytics`
 

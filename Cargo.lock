@@ -176,6 +176,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperio-mod-analytics"
+version = "0.13.1"
+dependencies = [
+ "aperio-config",
+ "aperio-sdk",
+ "chrono",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aperio-mod-compression"
 version = "0.13.1"
 dependencies = [

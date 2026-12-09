@@ -72,7 +72,7 @@ export class InspectorSpec extends Test({
   async theStageStatisticsAccumulatePerRoute() {
     const routes = await this.server._api<
       { host: string; stages: { stage: string; count: number }[] }[]
-    >('/aperio/api/stage-stats')
+    >('/aperio/api/modules/analytics/stage-stats')
     const row = routes.find((r) => r.host === HOST)
     assert.ok(row, `no per-route row for ${HOST} in ${JSON.stringify(routes)}`)
     const counts = Object.fromEntries(row.stages.map((s) => [s.stage, s.count]))

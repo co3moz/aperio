@@ -48,20 +48,7 @@ pub(crate) fn sanitize_uri(uri: &str) -> &str {
 /// no collector runs (unit tests), so behavior is identical either way, only
 /// who pays the lock waits differs.
 pub(crate) async fn record_telemetry(state: &AppState, ev: crate::state::TelemetryEvent) {
-  let host = ev.log.host.as_deref();
   let org = ev.log.org_id.as_deref();
-  if ev.success {
-    state
-      .endpoint_stats
-      .lock()
-      .await
-      .record(host, &ev.log.uri, ev.status, ev.duration_ms, org);
-    state
-      .route_trends
-      .lock()
-      .await
-      .record(host, ev.status, org, ev.now_secs);
-  }
   state
     .activity
     .lock()
@@ -283,7 +270,6 @@ pub(crate) async fn log_request_success(
         org_id: org,
       },
       status,
-      duration_ms: duration.as_millis() as u64,
       success: true,
       now_secs: crate::store::tokens::now_secs(),
     },
@@ -369,7 +355,6 @@ pub(crate) async fn log_request_failure(
         org_id: org,
       },
       status,
-      duration_ms: duration.as_millis() as u64,
       success: false,
       now_secs: crate::store::tokens::now_secs(),
     },

@@ -301,7 +301,7 @@ fn test_read_only_reports_use_get_with_query_parameters() {
   for (args, path) in [
     (vec!["stats"], "/aperio/api/stats"),
     (vec!["logs"], "/aperio/api/logs"),
-    (vec!["uptime"], "/aperio/api/uptime"),
+    (vec!["uptime"], "/aperio/api/modules/analytics/uptime"),
     (vec!["topology"], "/aperio/api/topology"),
     (vec!["self-health"], "/aperio/api/self-health"),
     (vec!["health"], "/aperio/health"),
@@ -505,8 +505,16 @@ fn every_command_family_builds_its_call() {
     ),
     (vec!["request", "show", "r-1"], "GET", "/requests/r-1"),
     (vec!["settings", "get"], "GET", "/aperio/api/settings"),
-    (vec!["slow-endpoints"], "GET", "/slow-endpoints"),
-    (vec!["route-trends"], "GET", "/route-trends"),
+    (
+      vec!["slow-endpoints"],
+      "GET",
+      "/modules/analytics/slow-endpoints",
+    ),
+    (
+      vec!["route-trends"],
+      "GET",
+      "/modules/analytics/route-trends",
+    ),
     (vec!["traffic-csv"], "GET", "/export/traffic.csv"),
     (vec!["export"], "GET", "/aperio/api/export"),
   ] {

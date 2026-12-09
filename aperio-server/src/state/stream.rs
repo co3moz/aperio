@@ -93,6 +93,26 @@ pub(crate) struct RequestTimeline {
 impl RequestTimeline {
   /// Assembles the timeline from the server's own measurements and the
   /// client-reported stage durations (when present).
+  /// Microseconds spent in each stage, in `aperio_sdk::STAGE_KEYS` order,
+  /// for the `analytics` module; `None` where the client reported nothing.
+  pub(crate) fn stage_sample(&self) -> Vec<Option<u64>> {
+    let diff = |a: Option<u64>, b: Option<u64>| -> Option<u64> {
+      match (a, b) {
+        (Some(a), Some(b)) => Some(b.saturating_sub(a)),
+        _ => None,
+      }
+    };
+    vec![
+      Some(self.dispatched_us),
+      diff(Some(self.dispatched_us), self.client_received_us),
+      diff(self.client_received_us, self.backend_sent_us),
+      diff(self.backend_sent_us, self.backend_first_byte_us),
+      diff(self.backend_first_byte_us, self.backend_done_us),
+      diff(self.client_responded_us, Some(self.response_received_us)),
+      Some(self.finished_us.saturating_sub(self.response_received_us)),
+    ]
+  }
+
   pub(crate) fn assemble(
     dispatched_us: u64,
     response_received_us: u64,

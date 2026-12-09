@@ -351,11 +351,21 @@ pub(crate) async fn export_handler(
     );
   }
   if wants(Section::Uptime) {
-    let rows: std::collections::HashMap<_, _> = state
-      .uptime
-      .lock()
-      .await
-      .snapshot()
+    // The `analytics` module's history; none without the module.
+    let rows: std::collections::HashMap<String, crate::store::uptime::EntityUptime> = state
+      .modules
+      .query(
+        "analytics",
+        "analytics.uptime_export",
+        &serde_json::Value::Null,
+      )
+      .and_then(|v| {
+        serde_json::from_value::<
+          std::collections::HashMap<String, crate::store::uptime::EntityUptime>,
+        >(v)
+        .ok()
+      })
+      .unwrap_or_default()
       .into_iter()
       .filter(|(_, e)| keep(&e.org_id))
       .collect();
@@ -797,7 +807,19 @@ pub(crate) async fn apply_document(
     counts.insert("activity".into(), n.into());
   }
   if let Some(uptime) = dump.uptime {
-    let n = imported!("uptime", state.uptime.lock().await.import(uptime));
+    // Handed to the `analytics` module, which writes it at once.
+    let answer = state.modules.query(
+      "analytics",
+      "analytics.uptime_import",
+      &serde_json::to_value(&uptime).unwrap_or_default(),
+    );
+    let n = imported!(
+      "uptime",
+      match answer.and_then(|v| v.get("imported").and_then(|n| n.as_u64())) {
+        Some(n) => Ok(n as usize),
+        None => Err(crate::store::NotWritten::NotPersisted),
+      }
+    );
     counts.insert("uptime".into(), n.into());
   }
   if let Some(mut inbox) = dump.inbox {

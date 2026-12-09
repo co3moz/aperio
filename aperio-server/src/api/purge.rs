@@ -305,13 +305,14 @@ pub(crate) async fn purge_handler(
   let mut cache_removed = 0usize;
   if let Some(host) = hostname.as_deref() {
     stage_removed = state
-      .stage_stats
-      .lock()
-      .await
-      .routes
-      .remove(host)
-      .map(|_| 1)
-      .unwrap_or(0);
+      .modules
+      .query(
+        "analytics",
+        "analytics.forget_host",
+        &serde_json::json!({ "host": host }),
+      )
+      .and_then(|v| v.get("removed").and_then(|n| n.as_u64()))
+      .unwrap_or(0) as usize;
     cache_removed = state.response_cache.lock().await.purge_host(host);
   }
 

@@ -7,7 +7,6 @@
 use crate::api::audit::{audit_handler, audit_verify_handler};
 use crate::api::clients::{
   client_enabled_handler, live_stream_handler, logs_handler, stats_handler, stats_history_handler,
-  uptime_handler,
 };
 use crate::api::inspector::{request_detail_handler, request_replay_handler};
 use crate::api::metrics::metrics_handler;
@@ -57,7 +56,6 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
       .route("/", get(dashboard_handler))
       .route("/api/stats", get(stats_handler))
       .route("/api/stats/history", get(stats_history_handler))
-      .route("/api/uptime", get(uptime_handler))
       .route("/api/topology", get(crate::api::topology::topology_handler))
       .route("/api/logs", get(logs_handler))
       .route("/api/stream", get(live_stream_handler))
@@ -140,16 +138,8 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
         axum::routing::post(crate::api::purge::purge_handler),
       )
       .route(
-        "/api/slow-endpoints",
-        get(crate::api::metrics::slow_endpoints_handler),
-      )
-      .route(
         "/api/bandwidth",
         get(crate::api::metrics::bandwidth_handler),
-      )
-      .route(
-        "/api/route-trends",
-        get(crate::api::metrics::route_trends_handler),
       )
       .route("/api/activity", get(crate::api::metrics::activity_handler))
       .route(
@@ -214,10 +204,6 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
       .route(
         "/api/config/schema/{kind}",
         get(crate::api::config_schema::config_schema_handler),
-      )
-      .route(
-        "/api/stage-stats",
-        get(crate::api::metrics::stage_stats_handler),
       )
       .route(
         "/api/orgs",

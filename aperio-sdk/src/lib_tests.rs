@@ -118,7 +118,12 @@ fn dummy_host_api() -> abi::AperioHostApi {
     scope_allows: noop_scope,
     served_hostnames: noop_hostnames,
     http_request: noop_http,
+    service_availability: noop_availability,
   }
+}
+
+extern "C" fn noop_availability(_host: *const c_void) -> abi::AperioResult {
+  abi::AperioResult::ok_string("[]".to_string())
 }
 
 extern "C" fn noop_http(_host: *const c_void, _req: abi::AperioSlice) -> abi::AperioResult {

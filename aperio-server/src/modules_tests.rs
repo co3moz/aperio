@@ -221,6 +221,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
     request_headers: vec![("content-type".to_string(), "application/json".to_string())],
     request_body_b64: Some("eyJvayI6dHJ1ZX0=".to_string()),
     body_truncated: false,
+    stages: Vec::new(),
   });
 
   // Query the dynamic module's own HTTP API across FFI.

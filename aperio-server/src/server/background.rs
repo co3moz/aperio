@@ -1,5 +1,5 @@
 //! Every loop the server runs behind the request path: statistics flushing,
-//! uptime sampling, config hot-reload, token expiry, alerting and the stores'
+//! config hot-reload, token expiry, alerting and the stores'
 //! own housekeeping.
 //!
 //! Each tick is also a `*_tick_once` function, which is what lets a test drive
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 /// Spawns every background loop the server runs: the stats flush, the
-/// autoscaling sampler and sweep, the uptime ticker, config hot-reload,
+/// autoscaling sampler and sweep, config hot-reload,
 /// alerting, token-expiry warnings, the public expose listeners, retention,
 /// backups, and the QoS 1 ack sweeper. Side effects only; the caller keeps
 /// the state.
@@ -40,23 +40,8 @@ pub(crate) fn spawn_background(state: &Arc<AppState>) {
     info!("Autoscaling enabled: client `scaling:` declarations are honored");
   }
 
-  // Availability ticker: observe every service entity and accrue elapsed
-  // time into the uptime history (`uptime.tick`, default 10s, read each
-  // beat).
-  let uptime_state = state.clone();
-  // The one loop that ticks before it sleeps, which is why it is written out
-  // rather than using `spawn_ticker`: uptime accrues from the moment the
-  // server is up, and skipping the first interval would lose it.
-  crate::supervise::spawn_supervised("uptime", move || {
-    let state = uptime_state.clone();
-    async move {
-      loop {
-        uptime_tick_once(&state).await;
-        let tick = crate::live::current().uptime.tick.as_secs().max(1);
-        tokio::time::sleep(Duration::from_secs(tick)).await;
-      }
-    }
-  });
+  // The availability history is the `analytics` module's: it observes on
+  // its own ticker, from the metrics snapshot the module tick refreshes.
   // Threshold alerting (`alerts`) is the `alerts` module's: it evaluates on
   // the module tick below, from the metrics snapshot refreshed before it.
 
@@ -181,19 +166,7 @@ pub(crate) async fn cache_sweep_tick_once(state: &Arc<AppState>) -> usize {
 /// One beat of the stats flush loop: writes whatever is dirty.
 pub(crate) async fn flush_stats_once(state: &Arc<AppState>) {
   state.persistent_stats.lock().await.save_if_dirty();
-  state.uptime.lock().await.save_if_dirty();
   state.activity.lock().await.save_if_dirty();
-}
-
-/// One beat of the availability ticker: observe every service entity and
-/// accrue the elapsed time into the uptime history.
-pub(crate) async fn uptime_tick_once(state: &Arc<AppState>) {
-  let live = observe_service_availability(state).await;
-  let now = std::time::SystemTime::now()
-    .duration_since(std::time::UNIX_EPOCH)
-    .map(|d| d.as_secs())
-    .unwrap_or(0);
-  state.uptime.lock().await.tick(now, live);
 }
 
 /// One beat of the token-expiry warning ticker: warns (once per token per

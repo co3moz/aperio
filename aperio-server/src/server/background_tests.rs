@@ -9,21 +9,21 @@ use crate::test_support::*;
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn one_uptime_tick_observes_and_accrues() {
-  use crate::{flush_stats_once, uptime_tick_once};
+async fn the_availability_the_host_observes_carries_each_entitys_org() {
+  // What the `analytics` module's uptime history is built from.
   let state = std::sync::Arc::new(test_state());
   state.clients.write().await.insert(
     "c1".to_string(),
     crate::test_support::mock_client(Some("up.example.com"), None),
   );
-  uptime_tick_once(&state).await;
-  let snap = state.uptime.lock().await.snapshot();
+  let seen = crate::observe_service_availability(&state).await;
   // The entity key is the service name / instance id / connection id, in
   // that order of preference; the mock declares none, so its connection id.
-  let entity = snap.get("c1").expect("the tick recorded the live service");
-  assert_eq!(entity.status, crate::store::uptime::Availability::Up);
-  // And the flush beat writes it out without complaint.
-  flush_stats_once(&state).await;
+  let (status, org) = seen.get("c1").expect("the live service is observed");
+  assert_eq!(*status, crate::store::uptime::Availability::Up);
+  assert_eq!(*org, None);
+  // And the flush beat writes what is dirty without complaint.
+  crate::flush_stats_once(&state).await;
 }
 
 #[tokio::test]

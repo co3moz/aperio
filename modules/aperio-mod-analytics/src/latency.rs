@@ -1,31 +1,23 @@
-use super::stream::RequestTimeline;
+//! The rolling per-route windows behind the latency views: stage timings
+//! with an anomaly verdict, the slowest endpoints by p95, and minute-bucketed
+//! status trends. In memory only, bounded by caps so a churn of hostnames
+//! cannot grow them on a long-lived server.
+
+use aperio_sdk::STAGE_KEYS;
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
-/// Names of the per-request stages tracked for latency statistics, in
-/// timeline order. `queue` and `serve` come from server measurements alone;
-/// the middle stages exist only for timing-aware clients.
-pub(crate) const STAGE_KEYS: [&str; 7] = [
-  "queue",
-  "transit_out",
-  "client_processing",
-  "backend_wait",
-  "backend_body",
-  "transit_back",
-  "serve",
-];
-
 /// Rolling per-stage latency window for one route (hostname), feeding the
 /// stage-statistics API: mean and standard deviation per stage plus an
 /// anomaly verdict for the most recent sample. In-memory only.
-pub(crate) struct StageWindow {
+pub struct StageWindow {
   /// Recent samples, one array of per-stage µs durations each (None =
   /// stage not measured for that request).
   samples: std::collections::VecDeque<[Option<u64>; 7]>,
   /// Organization serving this route (`None` = master); the dashboard filters
   /// the per-stage view to the caller's org.
-  pub(crate) org_id: Option<String>,
+  pub org_id: Option<String>,
   /// When a sample was last recorded for this route, used to evict the
   /// least-recently-used route when the route cap is hit (bounds memory
   /// under hostname churn, e.g. random preview subdomains).
@@ -38,7 +30,7 @@ const STAGE_WINDOW_CAP: usize = 500;
 const STAGE_MIN_SAMPLES: usize = 20;
 /// Distinct routes tracked; the least-recently-used route is evicted past
 /// this so a churn of hostnames cannot grow the map without bound.
-pub(crate) const STAGE_ROUTE_CAP: usize = 256;
+pub const STAGE_ROUTE_CAP: usize = 256;
 
 impl StageWindow {
   fn new(org_id: Option<String>) -> Self {
@@ -50,22 +42,12 @@ impl StageWindow {
   }
 
   /// Extracts per-stage durations from a timeline and records them.
-  pub(crate) fn record(&mut self, tl: &RequestTimeline) {
-    let diff = |a: Option<u64>, b: Option<u64>| -> Option<u64> {
-      match (a, b) {
-        (Some(a), Some(b)) => Some(b.saturating_sub(a)),
-        _ => None,
-      }
-    };
-    let sample: [Option<u64>; 7] = [
-      Some(tl.dispatched_us),
-      diff(Some(tl.dispatched_us), tl.client_received_us),
-      diff(tl.client_received_us, tl.backend_sent_us),
-      diff(tl.backend_sent_us, tl.backend_first_byte_us),
-      diff(tl.backend_first_byte_us, tl.backend_done_us),
-      diff(tl.client_responded_us, Some(tl.response_received_us)),
-      Some(tl.finished_us.saturating_sub(tl.response_received_us)),
-    ];
+  /// Adds one request's stage durations (µs, [`STAGE_KEYS`] order).
+  pub fn record(&mut self, stages: &[Option<u64>]) {
+    let mut sample = [None; 7];
+    for (slot, value) in sample.iter_mut().zip(stages) {
+      *slot = *value;
+    }
     if self.samples.len() >= STAGE_WINDOW_CAP {
       self.samples.pop_front();
     }
@@ -76,7 +58,7 @@ impl StageWindow {
   /// Per-stage statistics of the window. A stage's latest sample is
   /// anomalous when it sits more than three standard deviations above the
   /// mean of a big-enough window.
-  pub(crate) fn stats(&self) -> Vec<StageRow> {
+  pub fn stats(&self) -> Vec<StageRow> {
     (0..STAGE_KEYS.len())
       .map(|i| {
         let values: Vec<u64> = self.samples.iter().filter_map(|s| s[i]).collect();
@@ -118,23 +100,23 @@ impl StageWindow {
 }
 
 /// One stage's statistics over the rolling window.
-pub(crate) struct StageRow {
-  pub(crate) stage: &'static str,
-  pub(crate) count: usize,
-  pub(crate) mean: f64,
-  pub(crate) stddev: f64,
-  pub(crate) last: Option<u64>,
-  pub(crate) anomalous: bool,
+pub struct StageRow {
+  pub stage: &'static str,
+  pub count: usize,
+  pub mean: f64,
+  pub stddev: f64,
+  pub last: Option<u64>,
+  pub anomalous: bool,
 }
 
 /// All routes' stage windows, keyed by request hostname (or `*`).
 #[derive(Default)]
-pub(crate) struct StageStats {
-  pub(crate) routes: std::collections::HashMap<String, StageWindow>,
+pub struct StageStats {
+  pub routes: std::collections::HashMap<String, StageWindow>,
 }
 
 impl StageStats {
-  pub(crate) fn record(&mut self, host: Option<&str>, org: Option<&str>, tl: &RequestTimeline) {
+  pub fn record(&mut self, host: Option<&str>, org: Option<&str>, stages: &[Option<u64>]) {
     let key = host.unwrap_or("*").to_string();
     // Bound the number of tracked routes: evict the least-recently-used one
     // before admitting a new route past the cap, so a churn of distinct
@@ -156,21 +138,21 @@ impl StageStats {
       .or_insert_with(|| StageWindow::new(org.map(str::to_string)));
     // A route is served by one org; keep its label current.
     window.org_id = org.map(str::to_string);
-    window.record(tl);
+    window.record(stages);
   }
 }
 
 /// Rolling latency window for one endpoint (`host|path`), feeding the
 /// slowest-endpoints report. In-memory only, like the stage windows.
-pub(crate) struct EndpointWindow {
+pub struct EndpointWindow {
   /// Durations (ms) of the most recent requests, insertion order.
   durations: std::collections::VecDeque<u64>,
   /// Lifetime request count for this endpoint since server start.
-  pub(crate) count: u64,
+  pub count: u64,
   /// Lifetime 5xx/error count since server start.
-  pub(crate) errors: u64,
+  pub errors: u64,
   /// Organization serving this endpoint (`None` = master).
-  pub(crate) org_id: Option<String>,
+  pub org_id: Option<String>,
 }
 
 /// Samples kept per endpoint.
@@ -178,11 +160,11 @@ const ENDPOINT_WINDOW_CAP: usize = 200;
 /// Distinct endpoints tracked; overflow folds into `__other`.
 const ENDPOINT_KEY_CAP: usize = 300;
 /// Endpoints with fewer recent samples than this are left out of the report.
-pub(crate) const ENDPOINT_MIN_SAMPLES: usize = 5;
+pub const ENDPOINT_MIN_SAMPLES: usize = 5;
 
 impl EndpointWindow {
   /// Latency summary over the recent window: (avg, p50, p95, max) in ms.
-  pub(crate) fn summary(&self) -> (f64, u64, u64, u64) {
+  pub fn summary(&self) -> (f64, u64, u64, u64) {
     if self.durations.is_empty() {
       return (0.0, 0, 0, 0);
     }
@@ -195,20 +177,20 @@ impl EndpointWindow {
   }
 
   /// Recent samples in the window.
-  pub(crate) fn samples(&self) -> usize {
+  pub fn samples(&self) -> usize {
     self.durations.len()
   }
 }
 
 /// All endpoints' latency windows, keyed `host|path` (path without query).
 #[derive(Default)]
-pub(crate) struct EndpointStats {
-  pub(crate) endpoints: std::collections::HashMap<String, EndpointWindow>,
+pub struct EndpointStats {
+  pub endpoints: std::collections::HashMap<String, EndpointWindow>,
 }
 
 impl EndpointStats {
   /// Records one served request for the slowest-endpoints report.
-  pub(crate) fn record(
+  pub fn record(
     &mut self,
     host: Option<&str>,
     path: &str,
@@ -243,21 +225,21 @@ impl EndpointStats {
 
 /// One one-minute status-class bucket of a route's traffic.
 #[derive(Clone, Copy, Default, Serialize)]
-pub(crate) struct RouteTrendBucket {
+pub struct RouteTrendBucket {
   /// Minute index (unix seconds / 60) this bucket covers.
-  pub(crate) minute: u64,
-  pub(crate) total: u32,
-  pub(crate) s2xx: u32,
-  pub(crate) s3xx: u32,
-  pub(crate) s4xx: u32,
-  pub(crate) s5xx: u32,
+  pub minute: u64,
+  pub total: u32,
+  pub s2xx: u32,
+  pub s3xx: u32,
+  pub s4xx: u32,
+  pub s5xx: u32,
 }
 
 /// Rolling minute-bucketed status trend for one route (hostname).
-pub(crate) struct RouteTrend {
+pub struct RouteTrend {
   buckets: VecDeque<RouteTrendBucket>,
   /// Organization serving this route (`None` = master).
-  pub(crate) org_id: Option<String>,
+  pub org_id: Option<String>,
 }
 
 /// Minute buckets kept per route.
@@ -268,7 +250,7 @@ const ROUTE_TREND_CAP: usize = 100;
 impl RouteTrend {
   /// The last `minutes` buckets ending at `now_minute`, gaps zero-filled,
   /// chronological. Feeds the dashboard sparklines directly.
-  pub(crate) fn series(&self, minutes: usize, now_minute: u64) -> Vec<RouteTrendBucket> {
+  pub fn series(&self, minutes: usize, now_minute: u64) -> Vec<RouteTrendBucket> {
     // Defensive: never let a large `minutes` underflow the start minute (a
     // debug panic / release wrap). The window can't extend before minute 0.
     let start = (now_minute + 1).saturating_sub(minutes as u64);
@@ -291,13 +273,13 @@ impl RouteTrend {
 
 /// All routes' status trends, keyed by request hostname (or `*`).
 #[derive(Default)]
-pub(crate) struct RouteTrends {
-  pub(crate) routes: HashMap<String, RouteTrend>,
+pub struct RouteTrends {
+  pub routes: HashMap<String, RouteTrend>,
 }
 
 impl RouteTrends {
   /// Records one served request into its route's current minute bucket.
-  pub(crate) fn record(&mut self, host: Option<&str>, status: u16, org: Option<&str>, now: u64) {
+  pub fn record(&mut self, host: Option<&str>, status: u16, org: Option<&str>, now: u64) {
     let key = host.unwrap_or("*").to_string();
     if !self.routes.contains_key(&key) && self.routes.len() >= ROUTE_TREND_CAP {
       return;
@@ -326,6 +308,113 @@ impl RouteTrends {
       _ => b.s5xx += 1,
     }
   }
+}
+
+/// The stage report for `org`: one row per route, sorted by host.
+pub fn stage_report(stats: &StageStats, org: Option<&str>) -> Vec<serde_json::Value> {
+  let mut routes: Vec<serde_json::Value> = stats
+    .routes
+    .iter()
+    .filter(|(_, window)| window.org_id.as_deref() == org)
+    .map(|(host, window)| {
+      let stages: Vec<serde_json::Value> = window
+        .stats()
+        .into_iter()
+        .map(|row| {
+          serde_json::json!({
+            "stage": row.stage,
+            "count": row.count,
+            "mean_us": row.mean.round() as u64,
+            "stddev_us": row.stddev.round() as u64,
+            "last_us": row.last,
+            "anomalous": row.anomalous,
+          })
+        })
+        .collect();
+      serde_json::json!({ "host": host, "stages": stages })
+    })
+    .collect();
+  routes.sort_by(|a, b| a["host"].as_str().cmp(&b["host"].as_str()));
+  routes
+}
+
+/// The slowest endpoints of `org` by p95, worst first, at most 20.
+pub fn slow_report(stats: &EndpointStats, org: Option<&str>) -> Vec<serde_json::Value> {
+  const TOP_N: usize = 20;
+  let mut rows: Vec<serde_json::Value> = stats
+    .endpoints
+    .iter()
+    .filter(|(_, w)| w.org_id.as_deref() == org && w.samples() >= ENDPOINT_MIN_SAMPLES)
+    .map(|(key, w)| {
+      let (host, path) = key.split_once('|').unwrap_or(("*", key));
+      let (avg, p50, p95, max) = w.summary();
+      serde_json::json!({
+        "host": host,
+        "path": path,
+        "samples": w.samples(),
+        "count": w.count,
+        "errors": w.errors,
+        "avg_ms": avg.round() as u64,
+        "p50_ms": p50,
+        "p95_ms": p95,
+        "max_ms": max,
+      })
+    })
+    .collect();
+  rows.sort_by(|a, b| {
+    b["p95_ms"]
+      .as_u64()
+      .cmp(&a["p95_ms"].as_u64())
+      .then(b["avg_ms"].as_u64().cmp(&a["avg_ms"].as_u64()))
+  });
+  rows.truncate(TOP_N);
+  rows
+}
+
+/// Every route of `org` with traffic in the last 30 minutes, busiest first.
+pub fn trend_report(
+  trends: &RouteTrends,
+  org: Option<&str>,
+  now_minute: u64,
+) -> Vec<serde_json::Value> {
+  const WINDOW_MINUTES: usize = 30;
+  let mut routes: Vec<serde_json::Value> = trends
+    .routes
+    .iter()
+    .filter(|(_, t)| t.org_id.as_deref() == org)
+    .map(|(host, trend)| {
+      let series = trend.series(WINDOW_MINUTES, now_minute);
+      let (mut total, mut errors) = (0u64, 0u64);
+      let buckets: Vec<serde_json::Value> = series
+        .iter()
+        .map(|b| {
+          total += b.total as u64;
+          errors += b.s5xx as u64;
+          serde_json::json!({
+            "total": b.total,
+            "s2xx": b.s2xx,
+            "s3xx": b.s3xx,
+            "s4xx": b.s4xx,
+            "s5xx": b.s5xx,
+          })
+        })
+        .collect();
+      let error_rate = if total > 0 {
+        errors as f64 / total as f64
+      } else {
+        0.0
+      };
+      serde_json::json!({
+        "host": host,
+        "total": total,
+        "error_rate": (error_rate * 1000.0).round() / 1000.0,
+        "buckets": buckets,
+      })
+    })
+    .filter(|r| r["total"].as_u64().unwrap_or(0) > 0)
+    .collect();
+  routes.sort_by(|a, b| b["total"].as_u64().cmp(&a["total"].as_u64()));
+  routes
 }
 
 #[cfg(test)]

@@ -28,14 +28,12 @@ pub(crate) mod activity;
 pub(crate) mod admission;
 pub(crate) mod capture;
 pub(crate) mod client;
-pub(crate) mod latency;
 pub(crate) mod limits;
 pub(crate) mod stream;
 
 pub(crate) use activity::*;
 pub(crate) use capture::*;
 pub(crate) use client::*;
-pub(crate) use latency::*;
 pub(crate) use limits::*;
 pub(crate) use stream::*;
 
@@ -269,13 +267,11 @@ pub(crate) struct ConnectionState {
 /// collector task instead of being written under four global locks on the
 /// request's own back.
 pub(crate) struct TelemetryEvent {
-  /// The dashboard log entry; its fields (host, uri, org) also feed the
-  /// per-endpoint and per-route records.
+  /// The dashboard log entry.
   pub(crate) log: RequestLog,
   pub(crate) status: u16,
-  pub(crate) duration_ms: u64,
-  /// True for a served request (feeds the endpoint/trend records); false for
-  /// a refusal, which only the activity ring counts, as a failure.
+  /// True for a served request; false for a refusal, which the activity
+  /// ring counts as a failure.
   pub(crate) success: bool,
   pub(crate) now_secs: u64,
 }
@@ -315,7 +311,7 @@ pub(crate) struct AppState {
   /// the topology view.
   pub(crate) consumers: tokio::sync::Mutex<crate::consumers::Consumers>,
   /// Queue into the telemetry collector task, which owns the writes to
-  /// `endpoint_stats`/`route_trends`/`activity`/`recent_logs`. The request
+  /// `activity`/`recent_logs`. The request
   /// path try_sends one event; a full or absent queue falls back to writing
   /// inline, so nothing is ever lost, only contended for the old way.
   pub(crate) telemetry_tx: tokio::sync::mpsc::Sender<TelemetryEvent>,
@@ -454,8 +450,6 @@ pub(crate) struct AppState {
   pub(crate) webauthn: Option<webauthn_rs::Webauthn>,
   /// In-flight WebAuthn registration/authentication ceremonies.
   pub(crate) webauthn_ceremonies: Mutex<crate::webauthn::WebauthnCeremonies>,
-  /// Per-service availability history (uptime/SLA reporting).
-  pub(crate) uptime: Mutex<crate::store::uptime::UptimeStore>,
   /// OIDC SSO runtime config (None = feature disabled).
   pub(crate) oidc: Option<oidc::OidcRuntime>,
   /// Per-organization OIDC runtimes, built lazily from each org's stored
@@ -483,12 +477,6 @@ pub(crate) struct AppState {
   /// (single-flight coalescing). Sync mutex: only held for map ops.
   pub(crate) cache_inflight:
     std::sync::Mutex<std::collections::HashMap<String, tokio::sync::watch::Receiver<bool>>>,
-  /// Rolling per-stage latency statistics per route (in-memory).
-  pub(crate) stage_stats: Mutex<StageStats>,
-  /// Rolling per-endpoint latency windows (slowest-endpoints report).
-  pub(crate) endpoint_stats: Mutex<EndpointStats>,
-  /// Rolling per-route minute-bucketed status trends (dashboard sparklines).
-  pub(crate) route_trends: Mutex<RouteTrends>,
   /// Request volume in five-second slices over the last quarter hour, per
   /// organization: the long view of the dashboard's live activity chart, kept
   /// here so it survives a reload and is the same for everyone looking.

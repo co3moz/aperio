@@ -573,6 +573,10 @@ async fn the_history_sections_travel_and_stay_org_fenced() {
   // inbox and admin keys. Each carries an org_id, so leaving organizations
   // out of the dump must drop the tenant rows, not orphan them.
   let state = Arc::new(test_state());
+  state.modules.attach_state(&state);
+  if !crate::test_support::ensure_analytics_module(&state) {
+    return;
+  }
   let headers = admin_headers(&state).await;
   let org = state
     .org_store
@@ -591,11 +595,22 @@ async fn the_history_sections_travel_and_stay_org_fenced() {
       "host:acme.example".to_string(),
       (crate::store::uptime::Availability::Up, Some(org.clone())),
     );
-    state
-      .uptime
-      .lock()
-      .await
-      .tick(crate::store::tokens::now_secs(), live);
+    let entities: std::collections::HashMap<String, serde_json::Value> = live
+      .into_iter()
+      .map(
+        |(name, (_, org)): (String, (crate::store::uptime::Availability, Option<String>))| {
+          (
+            name,
+            serde_json::json!({"status": "up", "last_seen": 1, "org_id": org, "days": {}}),
+          )
+        },
+      )
+      .collect();
+    state.modules.query(
+      "analytics",
+      "analytics.uptime_import",
+      &serde_json::to_value(entities).unwrap(),
+    );
   }
   {
     // The inbox is the `inbox` module's storage; a dump reads it from there.
@@ -662,6 +677,8 @@ async fn the_history_sections_travel_and_stay_org_fenced() {
 
   // And a fresh server imports the full dump back, every section applied.
   let target = Arc::new(test_state());
+  target.modules.attach_state(&target);
+  assert!(crate::test_support::ensure_analytics_module(&target));
   let target_headers = admin_headers(&target).await;
   let dump: ImportDump = serde_json::from_value(full).unwrap();
   let resp = import_handler(
@@ -672,7 +689,15 @@ async fn the_history_sections_travel_and_stay_org_fenced() {
   )
   .await;
   assert_eq!(resp.status(), StatusCode::OK);
-  assert_eq!(target.uptime.lock().await.snapshot().len(), 2);
+  let restored = target
+    .modules
+    .query(
+      "analytics",
+      "analytics.uptime_export",
+      &serde_json::Value::Null,
+    )
+    .unwrap();
+  assert_eq!(restored.as_object().unwrap().len(), 2);
   assert_eq!(target.modules.module_kv_list("inbox", "e:").len(), 2);
   assert_eq!(target.admin_key_store.lock().await.list().len(), 2);
 }

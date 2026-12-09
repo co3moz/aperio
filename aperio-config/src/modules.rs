@@ -134,7 +134,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     category: "observability",
     tier: ModuleTier::Optional,
     requires: &[],
-    description: "Stage latency stats, slow endpoints, route trends, bandwidth breakdown, and uptime SLA",
+    description: "Stage latency stats, slow endpoints, route trends, and uptime SLA",
     settings_sections: &["uptime"],
     reads: &[],
   },

@@ -272,6 +272,7 @@ pub(crate) fn build_module_api(shared: &Arc<HostContext>, module_id: &str) -> Mo
     scope_allows: host_scope_allows,
     served_hostnames: host_served_hostnames,
     http_request: host_http_request,
+    service_availability: host_service_availability,
   });
   ModuleHostApi { _ctx: ctx, api }
 }
@@ -497,6 +498,41 @@ pub(crate) async fn served_hostnames(state: &AppState, include_offline: bool) ->
   hosts.sort();
   hosts.dedup();
   hosts
+}
+
+extern "C" fn host_service_availability(host: *const c_void) -> AperioResult {
+  let Some(ctx) = (unsafe { ctx_ref(host) }) else {
+    return AperioResult::err(APERIO_ERR, "null host context");
+  };
+  let Some((state, rt)) = ctx.shared.upgrade_state() else {
+    return AperioResult::ok_string("[]".to_string());
+  };
+  // Observed now, on the runtime, from the module's own thread.
+  let observed = std::thread::scope(|s| {
+    s.spawn(|| rt.block_on(crate::observe_service_availability(&state)))
+      .join()
+      .unwrap_or_default()
+  });
+  let rows: Vec<aperio_sdk::types::ServiceAvailability> = observed
+    .into_iter()
+    .map(|(name, (status, org_id))| {
+      use crate::store::uptime::Availability;
+      let status = match status {
+        Availability::Up => "up",
+        Availability::Degraded => "degraded",
+        Availability::Down => "down",
+      };
+      aperio_sdk::types::ServiceAvailability {
+        name,
+        status: status.to_string(),
+        org_id,
+      }
+    })
+    .collect();
+  match serde_json::to_string(&rows) {
+    Ok(json) => AperioResult::ok_string(json),
+    Err(e) => AperioResult::err(APERIO_ERR, format!("availability json error: {e}")),
+  }
 }
 
 extern "C" fn host_http_request(host: *const c_void, req_json: AperioSlice) -> AperioResult {

@@ -161,10 +161,10 @@ impl Topic {
       Topic::Orgs => "/api/orgs",
       Topic::Subscribers => "/api/subscribers",
       Topic::Topology => "/api/topology",
-      Topic::StageStats => "/api/stage-stats",
-      Topic::Uptime => "/api/uptime",
-      Topic::RouteTrends => "/api/route-trends",
-      Topic::SlowEndpoints => "/api/slow-endpoints",
+      Topic::StageStats => "/api/modules/analytics/stage-stats",
+      Topic::Uptime => "/api/modules/analytics/uptime",
+      Topic::RouteTrends => "/api/modules/analytics/route-trends",
+      Topic::SlowEndpoints => "/api/modules/analytics/slow-endpoints",
       Topic::Tunnels => "/api/tunnels",
       Topic::Exposes => "/api/exposes",
       Topic::Audit => "/api/audit",
@@ -335,10 +335,24 @@ impl Topic {
       Topic::Orgs => body_json(crate::api::orgs::orgs_list_handler(s, h).await).await,
       Topic::Subscribers => to_value(crate::api::publish::subscribers_handler(s, h).await.0),
       Topic::Topology => to_value(crate::api::topology::topology_handler(s, h).await.0),
-      Topic::StageStats => to_value(crate::api::metrics::stage_stats_handler(s, h).await.0),
-      Topic::Uptime => to_value(super::numbers::uptime_handler(s, h).await.0),
-      Topic::RouteTrends => to_value(crate::api::metrics::route_trends_handler(s, h).await.0),
-      Topic::SlowEndpoints => to_value(crate::api::metrics::slow_endpoints_handler(s, h).await.0),
+      Topic::StageStats => {
+        crate::api::modules::module_document(state, "analytics", "/stage-stats", &h)
+          .await
+          .or_else(|| Some(serde_json::json!([])))
+      }
+      Topic::Uptime => crate::api::modules::module_document(state, "analytics", "/uptime", &h)
+        .await
+        .or_else(|| Some(serde_json::json!([]))),
+      Topic::RouteTrends => {
+        crate::api::modules::module_document(state, "analytics", "/route-trends", &h)
+          .await
+          .or_else(|| Some(serde_json::json!([])))
+      }
+      Topic::SlowEndpoints => {
+        crate::api::modules::module_document(state, "analytics", "/slow-endpoints", &h)
+          .await
+          .or_else(|| Some(serde_json::json!([])))
+      }
       // The endpoint prices itself from the caller's IP bucket before auth,
       // which is right for a request and wrong for a document sent every ten
       // seconds to a caller the stream already admitted; the listing itself

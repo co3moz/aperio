@@ -769,6 +769,9 @@ impl Attempt<'_> {
           // entry per request; what it buys is the screen an operator opens
           // first when something is wrong, so it is on unless someone says
           // otherwise.
+          // Stage timings exist only for a captured request; the `analytics`
+          // module gets them with the transaction below.
+          let mut stages: Vec<Option<u64>> = Vec::new();
           if state.config().inspector && selected.capture {
             use base64::prelude::*;
             let resp_streamed = tunnel_res.stream_rx.is_some();
@@ -807,11 +810,7 @@ impl Attempt<'_> {
             timeline.client_ready_us = Some(us(client_ready_at));
             timeline.admitted_us = Some(us(admitted_at));
             timeline.selected_us = Some(us(selected_at));
-            state.stage_stats.lock().await.record(
-              request_host.as_deref(),
-              selected.org_id.as_deref(),
-              &timeline,
-            );
+            stages = timeline.stage_sample();
             // Mirror the request waterfall into the trace as child spans of
             // proxy.request (no-op unless OTLP export is on).
             crate::telemetry::emit_phase_spans(start_time, &timeline);
@@ -856,6 +855,7 @@ impl Attempt<'_> {
             request_headers: capture_req_headers.clone(),
             request_body_b64: capture_req_body.clone(),
             body_truncated: capture_req_truncated || stream_request,
+            stages,
           });
 
           // Webhook inbox: the `inbox` module keeps what it wants of this

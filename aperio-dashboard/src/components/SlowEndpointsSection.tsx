@@ -29,7 +29,7 @@ interface SlowEndpoint {
 
 /**
  * Top slowest endpoints by recent-window p95 latency, the "where is the
- * time going" table. Fed by `/aperio/api/slow-endpoints` (a rolling
+ * time going" table. Fed by `/aperio/api/modules/analytics/slow-endpoints` (a rolling
  * in-memory window per host|path).
  */
 export function SlowEndpointsSection() {

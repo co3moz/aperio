@@ -128,9 +128,6 @@ pub(crate) fn test_org_store() -> crate::store::orgs::OrgStore {
 pub(crate) fn test_session_store() -> SessionStore {
   SessionStore::load(&tmp("sessions"))
 }
-pub(crate) fn test_uptime_store() -> crate::store::uptime::UptimeStore {
-  crate::store::uptime::UptimeStore::load(&tmp("uptime"))
-}
 
 /// A minimal, fully-populated server config suitable for unit tests. Token is
 /// `"test"`; rate limiting is generous; auth and TLS features are off.
@@ -295,7 +292,6 @@ pub(crate) fn test_state_with(config: ServerConfig) -> AppState {
     scaling_runtime: Mutex::new(crate::scaling::ScalingRuntime::default()),
     scaling_calls: crate::scaling::call_semaphore(),
     org_store: Mutex::new(test_org_store()),
-    uptime: Mutex::new(test_uptime_store()),
     webauthn: None,
     webauthn_ceremonies: Mutex::new(crate::webauthn::WebauthnCeremonies::default()),
     oidc: None,
@@ -307,9 +303,6 @@ pub(crate) fn test_state_with(config: ServerConfig) -> AppState {
     udp_streams: Mutex::new(HashMap::new()),
     response_cache: Mutex::new(crate::cache::ResponseCache::default()),
     cache_inflight: std::sync::Mutex::new(HashMap::new()),
-    stage_stats: Mutex::new(crate::state::StageStats::default()),
-    endpoint_stats: Mutex::new(crate::state::EndpointStats::default()),
-    route_trends: Mutex::new(crate::state::RouteTrends::default()),
     activity: Mutex::new(crate::state::Activity::default()),
     access_log: None,
     duration_histogram: DurationHistogram::default(),
@@ -575,6 +568,22 @@ pub(crate) fn sites(yaml: &str) -> crate::sites::Sites {
 
 /// Loads the official `maintenance` module into `state` if it is not
 /// running yet; `false` when its library is skipped on purpose.
+/// Loads the real `analytics` module into `state`; `false` when its library
+/// is skipped on purpose.
+pub(crate) fn ensure_analytics_module(state: &AppState) -> bool {
+  if state.modules.has_dynamic_module("analytics") {
+    return true;
+  }
+  let Some(path) = crate::modules::tests::compiled_cdylib("aperio_mod_analytics") else {
+    return false;
+  };
+  state
+    .modules
+    .load_dynamic_file(&path, true)
+    .expect("load analytics");
+  true
+}
+
 /// Loads the real `webhooks` module into `state`; `false` when its library is
 /// skipped on purpose.
 pub(crate) fn ensure_webhooks_module(state: &AppState) -> bool {
