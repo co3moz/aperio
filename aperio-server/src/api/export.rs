@@ -275,14 +275,16 @@ pub(crate) async fn export_handler(
     );
   }
   if wants(Section::Webhooks) {
-    let rows: Vec<_> = state
-      .webhook_store
-      .lock()
-      .await
-      .list()
-      .iter()
-      .filter(|w| keep(&w.org_id))
-      .cloned()
+    // The webhooks module's definitions, in the record format a dump keeps.
+    let rows: Vec<Webhook> = state
+      .modules
+      .module_kv_list(
+        crate::store::webhooks::MODULE,
+        crate::store::webhooks::HOOK_PREFIX,
+      )
+      .into_iter()
+      .filter_map(|(_, json)| serde_json::from_str(&json).ok())
+      .filter(|w: &Webhook| keep(&w.org_id))
       .collect();
     counts.push(format!("webhooks={}", rows.len()));
     put(
@@ -712,9 +714,27 @@ pub(crate) async fn apply_document(
     counts.insert("tokens".into(), n.into());
   }
   if let Some(webhooks) = dump.webhooks {
+    // Restored into the webhooks module's storage.
+    let rows: Vec<(String, String)> = webhooks
+      .iter()
+      .filter_map(|w| {
+        serde_json::to_string(w)
+          .ok()
+          .map(|json| (crate::store::webhooks::hook_key(&w.id), json))
+      })
+      .collect();
+    let written = state.modules.module_kv_replace(
+      crate::store::webhooks::MODULE,
+      crate::store::webhooks::HOOK_PREFIX,
+      &rows,
+    );
     let n = imported!(
       "webhooks",
-      state.webhook_store.lock().await.import(webhooks)
+      if written {
+        Ok(rows.len())
+      } else {
+        Err(crate::store::NotWritten::NotPersisted)
+      }
     );
     counts.insert("webhooks".into(), n.into());
   }

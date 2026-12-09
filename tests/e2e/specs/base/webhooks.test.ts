@@ -28,7 +28,7 @@ export class WebhooksApiSpec extends Test({
   dependencies: { server: () => WebhookServer, backend: () => WebhookBackend },
 }) {
   async _create(body: Record<string, unknown>) {
-    return this.server._api<Webhook>('/aperio/api/webhooks', {
+    return this.server._api<Webhook>('/aperio/api/modules/webhooks', {
       method: 'POST',
       body: JSON.stringify(body),
     })
@@ -37,7 +37,7 @@ export class WebhooksApiSpec extends Test({
   async _delete(id: string): Promise<number> {
     const cookie = await this.server._login()
     return (
-      await this.server._fetch(`/aperio/api/webhooks/${id}`, { method: 'DELETE', headers: { cookie } })
+      await this.server._fetch(`/aperio/api/modules/webhooks/${id}`, { method: 'DELETE', headers: { cookie } })
     ).status
   }
 
@@ -47,7 +47,7 @@ export class WebhooksApiSpec extends Test({
       url: `${this.backend._url}/hook`,
       events: ['client_connected'],
     })
-    const list = await this.server._api<Webhook[]>('/aperio/api/webhooks')
+    const list = await this.server._api<Webhook[]>('/aperio/api/modules/webhooks')
     assert.ok(list.some((h) => h.name === 'e2e-hook'))
 
     assert.equal(await this._delete(hook.id), 200)
@@ -56,7 +56,7 @@ export class WebhooksApiSpec extends Test({
 
   async aNonHttpUrlIsRejected() {
     const cookie = await this.server._login()
-    const res = await this.server._fetch('/aperio/api/webhooks', {
+    const res = await this.server._fetch('/aperio/api/modules/webhooks', {
       method: 'POST',
       headers: { cookie, 'content-type': 'application/json' },
       body: JSON.stringify({ name: 'bad', url: 'ftp://nope' }),
@@ -71,30 +71,30 @@ export class WebhooksApiSpec extends Test({
       events: ['*'],
       format: 'slack',
     })
-    const list = await this.server._api<Webhook[]>('/aperio/api/webhooks')
+    const list = await this.server._api<Webhook[]>('/aperio/api/modules/webhooks')
     assert.equal(list.find((h) => h.id === slack.id)?.format, 'slack')
 
     const fired = await this.server._api<{ ok: boolean; status: number }>(
-      `/aperio/api/webhooks/${slack.id}/test`,
+      `/aperio/api/modules/webhooks/${slack.id}/test`,
       { method: 'POST' },
     )
     assert.equal(fired.ok, true)
     assert.equal(fired.status, 200)
 
-    const deliveries = await this.server._api<Delivery[]>('/aperio/api/webhooks/deliveries')
+    const deliveries = await this.server._api<Delivery[]>('/aperio/api/modules/webhooks/deliveries')
     assert.ok(
       deliveries.some((d) => JSON.stringify(d).includes('webhook_test')),
       'the test delivery is recorded',
     )
 
     const cookie = await this.server._login()
-    const unknown = await this.server._fetch('/aperio/api/webhooks/nope/test', {
+    const unknown = await this.server._fetch('/aperio/api/modules/webhooks/nope/test', {
       method: 'POST',
       headers: { cookie },
     })
     assert.equal(unknown.status, 404)
 
-    const badFormat = await this.server._fetch('/aperio/api/webhooks', {
+    const badFormat = await this.server._fetch('/aperio/api/modules/webhooks', {
       method: 'POST',
       headers: { cookie, 'content-type': 'application/json' },
       body: JSON.stringify({ name: 'bad-format', url: 'http://127.0.0.1:1/x', format: 'telegram' }),
@@ -115,7 +115,7 @@ export class WebhookDeliverySpec extends Test({
   static goodId = ''
 
   async aReachableHookSucceedsAndAnUnreachableOneIsRetriedThenFailed() {
-    const good = await this.server._api<Webhook>('/aperio/api/webhooks', {
+    const good = await this.server._api<Webhook>('/aperio/api/modules/webhooks', {
       method: 'POST',
       body: JSON.stringify({
         name: 'e2e-deliveries',
@@ -124,7 +124,7 @@ export class WebhookDeliverySpec extends Test({
       }),
     })
     WebhookDeliverySpec.goodId = good.id
-    await this.server._api('/aperio/api/webhooks', {
+    await this.server._api('/aperio/api/modules/webhooks', {
       method: 'POST',
       body: JSON.stringify({
         name: 'e2e-dead',
@@ -139,7 +139,7 @@ export class WebhookDeliverySpec extends Test({
     let deliveries: Delivery[] = []
     await waitFor(
       async () => {
-        deliveries = await this.server._api<Delivery[]>('/aperio/api/webhooks/deliveries')
+        deliveries = await this.server._api<Delivery[]>('/aperio/api/modules/webhooks/deliveries')
         const names = new Set(deliveries.map((d) => d.webhook_name))
         return names.has('e2e-deliveries') && names.has('e2e-dead')
       },
@@ -154,13 +154,13 @@ export class WebhookDeliverySpec extends Test({
   }
 
   async aRedeliveryLandsInTheLogAsANewRow() {
-    const deliveries = await this.server._api<Delivery[]>('/aperio/api/webhooks/deliveries')
+    const deliveries = await this.server._api<Delivery[]>('/aperio/api/modules/webhooks/deliveries')
     const row = deliveries.find((d) => d.webhook_name === 'e2e-deliveries')
     assert.ok(row)
 
     const cookie = await this.server._login()
     const accepted = await this.server._fetch(
-      `/aperio/api/webhooks/deliveries/${row.id}/redeliver`,
+      `/aperio/api/modules/webhooks/deliveries/${row.id}/redeliver`,
       { method: 'POST', headers: { cookie } },
     )
     assert.equal(accepted.status, 202)
@@ -168,7 +168,7 @@ export class WebhookDeliverySpec extends Test({
     await waitFor(
       async () => {
         const rows = await this.server._api<Delivery[]>(
-          `/aperio/api/webhooks/deliveries?webhook_id=${WebhookDeliverySpec.goodId}`,
+          `/aperio/api/modules/webhooks/deliveries?webhook_id=${WebhookDeliverySpec.goodId}`,
         )
         return rows.filter((d) => d.webhook_name === 'e2e-deliveries').length >= 2
       },
@@ -176,7 +176,7 @@ export class WebhookDeliverySpec extends Test({
     )
 
     const unknown = await this.server._fetch(
-      '/aperio/api/webhooks/deliveries/no-such-id/redeliver',
+      '/aperio/api/modules/webhooks/deliveries/no-such-id/redeliver',
       { method: 'POST', headers: { cookie } },
     )
     assert.equal(unknown.status, 404)

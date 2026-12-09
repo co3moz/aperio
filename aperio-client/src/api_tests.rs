@@ -436,7 +436,7 @@ fn test_webhook_create_and_deliveries_query() {
   assert_eq!(body["format"], "slack");
 
   let deliveries = call_for(&["webhook", "deliveries", "--limit", "10"]).unwrap();
-  assert_eq!(deliveries.path, "/aperio/api/webhooks/deliveries");
+  assert_eq!(deliveries.path, "/aperio/api/modules/webhooks/deliveries");
   assert_eq!(
     deliveries.query,
     vec![("limit".to_string(), "10".to_string())]
@@ -484,7 +484,11 @@ fn every_command_family_builds_its_call() {
   for (args, method, path_part) in [
     (vec!["token", "list"], "GET", "/aperio/api/tokens"),
     (vec!["token", "revoke", "tok-1"], "DELETE", "/tokens/tok-1"),
-    (vec!["webhook", "list"], "GET", "/aperio/api/webhooks"),
+    (
+      vec!["webhook", "list"],
+      "GET",
+      "/aperio/api/modules/webhooks",
+    ),
     (vec!["webhook", "delete", "w-1"], "DELETE", "/webhooks/w-1"),
     (vec!["inbox", "list"], "GET", "/aperio/api/modules/inbox"),
     (

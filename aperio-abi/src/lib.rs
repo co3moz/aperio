@@ -332,6 +332,13 @@ pub struct AperioHostApi {
   /// JSON array; with `include_offline` (`1`) also those an unexpired token
   /// permits that no client serves right now.
   pub served_hostnames: extern "C" fn(host: *const c_void, include_offline: i32) -> AperioResult,
+
+  /// Makes one outbound HTTP request for the module, under the server's
+  /// outbound (SSRF) policy: `req_json` is an `HttpRequest`, the answer an
+  /// `HttpResponse` JSON, and an error names why the request was refused or
+  /// never completed. Redirects are not followed. Blocks until it is done, so
+  /// a module calls it from a thread of its own, not from a request hook.
+  pub http_request: extern "C" fn(host: *const c_void, req_json: AperioSlice) -> AperioResult,
 }
 
 // Safety: `AperioHostApi` is an immutable vtable of thread-safe C functions

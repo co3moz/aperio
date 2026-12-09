@@ -16,7 +16,6 @@ use crate::store::sessions::SessionStore;
 use crate::store::stats::StatsStore;
 use crate::store::tokens::TokenStore;
 use crate::store::users::Role;
-use crate::store::webhooks::WebhookStore;
 use axum::extract::ws::Message;
 use axum::http::{HeaderMap, HeaderValue};
 use std::collections::{HashMap, VecDeque};
@@ -120,19 +119,11 @@ pub(crate) fn test_audit_log() -> AuditLog {
 pub(crate) fn test_stats_store() -> StatsStore {
   StatsStore::load(&tmp("stats"))
 }
-pub(crate) fn test_webhook_store() -> WebhookStore {
-  WebhookStore::load(&tmp("hooks"))
-}
 pub(crate) fn test_scaling_store() -> crate::store::scaling::ScalingStore {
   crate::store::scaling::ScalingStore::load(&tmp("scaling"))
 }
 pub(crate) fn test_org_store() -> crate::store::orgs::OrgStore {
   crate::store::orgs::OrgStore::load(&tmp("orgs"))
-}
-pub(crate) fn test_delivery_log() -> Arc<Mutex<crate::store::webhooks::DeliveryLog>> {
-  Arc::new(Mutex::new(crate::store::webhooks::DeliveryLog::load(&tmp(
-    "deliveries",
-  ))))
 }
 pub(crate) fn test_session_store() -> SessionStore {
   SessionStore::load(&tmp("sessions"))
@@ -300,11 +291,9 @@ pub(crate) fn test_state_with(config: ServerConfig) -> AppState {
     captured_requests: Mutex::new(VecDeque::new()),
     audit: Mutex::new(test_audit_log()),
     persistent_stats: Mutex::new(test_stats_store()),
-    webhook_deliveries: test_delivery_log(),
     scaling_store: Mutex::new(crate::test_support::test_scaling_store()),
     scaling_runtime: Mutex::new(crate::scaling::ScalingRuntime::default()),
     scaling_calls: crate::scaling::call_semaphore(),
-    webhook_store: Mutex::new(test_webhook_store()),
     org_store: Mutex::new(test_org_store()),
     uptime: Mutex::new(test_uptime_store()),
     webauthn: None,
@@ -586,6 +575,22 @@ pub(crate) fn sites(yaml: &str) -> crate::sites::Sites {
 
 /// Loads the official `maintenance` module into `state` if it is not
 /// running yet; `false` when its library is skipped on purpose.
+/// Loads the real `webhooks` module into `state`; `false` when its library is
+/// skipped on purpose.
+pub(crate) fn ensure_webhooks_module(state: &AppState) -> bool {
+  if state.modules.has_dynamic_module("webhooks") {
+    return true;
+  }
+  let Some(path) = crate::modules::tests::compiled_cdylib("aperio_mod_webhooks") else {
+    return false;
+  };
+  state
+    .modules
+    .load_dynamic_file(&path, true)
+    .expect("load webhooks");
+  true
+}
+
 pub(crate) fn ensure_maintenance_module(state: &AppState) -> bool {
   if state.modules.has_dynamic_module("maintenance") {
     return true;

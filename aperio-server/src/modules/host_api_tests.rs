@@ -1,0 +1,283 @@
+//! The outbound request a module may make through the host: it is checked
+//! against the outbound policy before anything is sent, a redirect is never
+//! followed past what the policy vetted, and the webhooks module delivers
+//! through it end to end (signature, delivery log, org scoping).
+
+use super::*;
+use crate::test_support::*;
+use aperio_sdk::types::{ApiRequest, HttpRequest};
+use std::sync::Arc;
+
+/// What one receiver saw, per receiver.
+type Received = Arc<std::sync::Mutex<Vec<String>>>;
+
+/// A local receiver answering `status` with `extra` headers to every
+/// connection, recording each request head it was sent.
+async fn receiver(status: u16, extra: String) -> (std::net::SocketAddr, Received) {
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let addr = listener.local_addr().unwrap();
+  let received: Received = Arc::new(std::sync::Mutex::new(Vec::new()));
+  let sink = received.clone();
+  tokio::spawn(async move {
+    loop {
+      let Ok((mut socket, _)) = listener.accept().await else {
+        return;
+      };
+      let sink = sink.clone();
+      let extra = extra.clone();
+      tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut buf = [0u8; 8192];
+        let n = socket.read(&mut buf).await.unwrap_or(0);
+        sink
+          .lock()
+          .unwrap()
+          .push(String::from_utf8_lossy(&buf[..n]).to_string());
+        let response =
+          format!("HTTP/1.1 {status} X\r\n{extra}content-length: 0\r\nconnection: close\r\n\r\n");
+        let _ = socket.write_all(response.as_bytes()).await;
+      });
+    }
+  });
+  (addr, received)
+}
+
+fn post(url: String) -> HttpRequest {
+  HttpRequest {
+    method: "POST".to_string(),
+    url,
+    body: Some("{}".to_string()),
+    ..Default::default()
+  }
+}
+
+#[tokio::test]
+async fn a_policy_refusal_never_contacts_the_destination() {
+  let (addr, saw) = receiver(200, String::new()).await;
+  let fenced = crate::outbound::OutboundPolicy {
+    allowlist: Vec::new(),
+    block_private: true,
+    egress: Default::default(),
+  };
+  let err = perform_http_request(&fenced, &post(format!("http://{addr}/hook")))
+    .await
+    .unwrap_err();
+  assert!(err.contains("internal address"), "{err}");
+  assert!(saw.lock().unwrap().is_empty());
+  // `check_only` asks the same question and sends nothing either way.
+  let open = crate::outbound::OutboundPolicy::default();
+  let mut probe = post(format!("http://{addr}/hook"));
+  probe.check_only = true;
+  assert_eq!(perform_http_request(&open, &probe).await, Ok(0));
+  assert!(saw.lock().unwrap().is_empty());
+  assert!(
+    perform_http_request(&open, &post("ftp://example.com".to_string()))
+      .await
+      .is_err()
+  );
+}
+
+#[tokio::test]
+async fn a_redirect_is_reported_not_followed() {
+  // Following a `Location` would send the request somewhere the policy never
+  // vetted: an allowed receiver could point the server at the loopback.
+  let (internal, internal_saw) = receiver(200, String::new()).await;
+  let (redirector, _) = receiver(302, format!("location: http://{internal}/internal\r\n")).await;
+  let status = perform_http_request(
+    &crate::outbound::OutboundPolicy::default(),
+    &post(format!("http://{redirector}/hook")),
+  )
+  .await;
+  assert_eq!(status, Ok(302));
+  assert!(internal_saw.lock().unwrap().is_empty());
+}
+
+fn api(method: &str, path: &str, org: Option<&str>, body: Option<serde_json::Value>) -> ApiRequest {
+  ApiRequest {
+    method: method.to_string(),
+    path: path.to_string(),
+    query: Default::default(),
+    org_id: org.map(str::to_string),
+    role: "admin".to_string(),
+    actor: "alice".to_string(),
+    caller_ip: "127.0.0.1".to_string(),
+    body: body.map(|b| b.to_string()),
+    headers: Vec::new(),
+  }
+}
+
+/// Calls the webhooks module's API off the runtime, as the router does.
+async fn call(state: &Arc<AppState>, req: ApiRequest) -> (u16, serde_json::Value) {
+  let modules = state.modules.clone();
+  let resp = tokio::task::spawn_blocking(move || {
+    modules.handle_api("webhooks", req, std::time::Duration::from_secs(30))
+  })
+  .await
+  .unwrap()
+  .expect("the webhooks module answers");
+  let body = serde_json::from_str(&resp.body).unwrap_or(serde_json::Value::Null);
+  (resp.status, body)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_webhooks_module_delivers_signed_events_of_its_own_org() {
+  let state = Arc::new(test_state());
+  state.modules.attach_state(&state);
+  if !ensure_webhooks_module(&state) {
+    return;
+  }
+  let (addr, saw) = receiver(200, String::new()).await;
+  let url = format!("http://{addr}/hook");
+
+  let (status, created) = call(
+    &state,
+    api(
+      "POST",
+      "/",
+      None,
+      Some(serde_json::json!({
+        "name": "ops", "url": url, "events": ["client_connected"],
+        "secret": "a-signing-secret-1234",
+      })),
+    ),
+  )
+  .await;
+  assert_eq!(status, 200, "{created}");
+  let id = created["id"].as_str().unwrap().to_string();
+
+  // Listed in its own org with the secret hidden, absent from another.
+  let (_, list) = call(&state, api("GET", "/", None, None)).await;
+  assert_eq!(list[0]["signed"], true);
+  assert!(list[0].get("secret").is_none());
+  let (_, other) = call(&state, api("GET", "/", Some("acme"), None)).await;
+  assert_eq!(other, serde_json::json!([]));
+
+  // Another org's event and an unsubscribed event are not delivered.
+  state
+    .emit_event_in(
+      "client_connected",
+      serde_json::json!({"id": "x"}),
+      Some("acme".into()),
+    )
+    .await;
+  state
+    .emit_event("client_disconnected", serde_json::json!({"id": "x"}))
+    .await;
+  state
+    .emit_event("client_connected", serde_json::json!({"client_id": "c1"}))
+    .await;
+  let mut deliveries = serde_json::json!([]);
+  for _ in 0..100 {
+    deliveries = call(&state, api("GET", "/deliveries", None, None)).await.1;
+    if deliveries.as_array().is_some_and(|d| !d.is_empty()) {
+      break;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+  }
+  tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+  let heads = saw.lock().unwrap().clone();
+  assert_eq!(heads.len(), 1, "{heads:?}");
+  let head = heads[0].to_ascii_lowercase();
+  assert!(head.contains("x-aperio-signature: sha256="), "{head}");
+  assert!(head.contains("client_connected"), "{head}");
+  assert_eq!(deliveries[0]["success"], true, "{deliveries}");
+  assert_eq!(deliveries[0]["attempts"], 1);
+
+  // A test fire answers with the receiver's status; another org cannot.
+  let (_, fired) = call(&state, api("POST", &format!("/{id}/test"), None, None)).await;
+  assert_eq!(fired["ok"], true, "{fired}");
+  assert_eq!(fired["status"], 200);
+  let (status, _) = call(
+    &state,
+    api("POST", &format!("/{id}/test"), Some("acme"), None),
+  )
+  .await;
+  assert_eq!(status, 404);
+  let (status, _) = call(&state, api("DELETE", &format!("/{id}"), Some("acme"), None)).await;
+  assert_eq!(status, 404);
+
+  // Redelivery of a foreign or unknown row is 404; of its own, queued.
+  let row = deliveries[0]["id"].as_str().unwrap().to_string();
+  let (status, _) = call(
+    &state,
+    api(
+      "POST",
+      &format!("/deliveries/{row}/redeliver"),
+      Some("acme"),
+      None,
+    ),
+  )
+  .await;
+  assert_eq!(status, 404);
+  let (status, _) = call(
+    &state,
+    api("POST", &format!("/deliveries/{row}/redeliver"), None, None),
+  )
+  .await;
+  assert_eq!(status, 202);
+  // The redelivery lands as a row of its own: the event, the test, and it.
+  // Waited for, so no delivery is still in flight when the runtime ends.
+  let mut rows = 0;
+  for _ in 0..100 {
+    rows = call(&state, api("GET", "/deliveries", None, None))
+      .await
+      .1
+      .as_array()
+      .map_or(0, Vec::len);
+    if rows == 3 {
+      break;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+  }
+  assert_eq!(rows, 3);
+
+  let (status, _) = call(&state, api("DELETE", &format!("/{id}"), None, None)).await;
+  assert_eq!(status, 200);
+  let (_, list) = call(&state, api("GET", "/", None, None)).await;
+  assert_eq!(list, serde_json::json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_webhooks_module_refuses_bad_input_and_fenced_destinations() {
+  let mut config = test_config();
+  config.outbound_policy.block_private = true;
+  let state = Arc::new(test_state_with(config));
+  state.modules.attach_state(&state);
+  if !ensure_webhooks_module(&state) {
+    return;
+  }
+  for (body, why) in [
+    (
+      serde_json::json!({"name": "", "url": "https://example.com"}),
+      "name",
+    ),
+    (
+      serde_json::json!({"name": "n", "url": "ftp://example.com"}),
+      "http(s)",
+    ),
+    (
+      serde_json::json!({"name": "n", "url": "https://example.com", "secret": "short"}),
+      "secret",
+    ),
+    (
+      serde_json::json!({"name": "n", "url": "https://example.com", "format": "irc"}),
+      "format",
+    ),
+    (
+      serde_json::json!({"name": "n", "url": "http://127.0.0.1:9/hook"}),
+      "refused",
+    ),
+  ] {
+    let modules = state.modules.clone();
+    let req = api("POST", "/", None, Some(body));
+    let resp = tokio::task::spawn_blocking(move || {
+      modules.handle_api("webhooks", req, std::time::Duration::from_secs(30))
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(resp.status, 400);
+    let text = resp.body.clone();
+    assert!(text.contains(why), "{text}");
+  }
+}

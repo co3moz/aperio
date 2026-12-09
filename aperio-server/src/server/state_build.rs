@@ -12,7 +12,6 @@ use crate::state::{
 };
 use crate::store::audit::AuditLog;
 use crate::store::stats::StatsStore;
-use crate::store::webhooks::WebhookStore;
 use crate::*;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -63,6 +62,11 @@ pub(crate) async fn build_state(
         &json,
       );
     }
+  }
+  // Webhooks and their delivery log an older release kept in the server's
+  // own tables go to the `webhooks` module that owns them now, once.
+  for (key, json) in crate::store::webhooks::take_legacy_rows(&data_dir) {
+    modules.adopt_kv(crate::store::webhooks::MODULE, &key, &json);
   }
   // Device pins an older release kept on the tokens themselves go to the
   // `guard-pinning` module that owns pinning now, once.
@@ -206,11 +210,7 @@ pub(crate) async fn build_state(
     scaling_store: Mutex::new(crate::store::scaling::ScalingStore::load(&data_dir)),
     scaling_runtime: Mutex::new(crate::scaling::ScalingRuntime::default()),
     scaling_calls: crate::scaling::call_semaphore(),
-    webhook_store: Mutex::new(WebhookStore::load(&data_dir)),
     org_store: Mutex::new(crate::store::orgs::OrgStore::load(&data_dir)),
-    webhook_deliveries: std::sync::Arc::new(Mutex::new(crate::store::webhooks::DeliveryLog::load(
-      &data_dir,
-    ))),
     webauthn: crate::webauthn::build_webauthn(),
     webauthn_ceremonies: Mutex::new(crate::webauthn::WebauthnCeremonies::default()),
     uptime: Mutex::new(crate::store::uptime::UptimeStore::load(&data_dir)),

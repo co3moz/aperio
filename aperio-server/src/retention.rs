@@ -215,7 +215,15 @@ async fn disk_guard_cycle(state: &Arc<AppState>, cap: u64, data_dir: &std::path:
 
   // Over the cap: shed the lowest-priority stores, oldest first. Halving the
   // caps each cycle converges without wiping everything in one swing.
-  let deliveries_removed = state.webhook_deliveries.lock().await.truncate_oldest(100);
+  let deliveries_removed = state
+    .modules
+    .query(
+      crate::store::webhooks::MODULE,
+      "webhooks.truncate",
+      &serde_json::json!({ "keep": 100 }),
+    )
+    .and_then(|v| v.get("removed").and_then(|n| n.as_u64()))
+    .unwrap_or(0);
   let stat_buckets_removed = state
     .persistent_stats
     .lock()

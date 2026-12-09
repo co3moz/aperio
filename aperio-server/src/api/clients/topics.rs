@@ -153,8 +153,8 @@ impl Topic {
       Topic::Users => "/api/users",
       Topic::Sessions => "/api/sessions",
       Topic::AdminKeys => "/api/admin-keys",
-      Topic::Webhooks => "/api/webhooks",
-      Topic::Deliveries => "/api/webhooks/deliveries",
+      Topic::Webhooks => "/api/modules/webhooks",
+      Topic::Deliveries => "/api/modules/webhooks/deliveries",
       Topic::Inbox => "/api/modules/inbox",
       Topic::Maintenance => "/api/modules/maintenance",
       Topic::Scaling => "/api/scaling",
@@ -317,16 +317,14 @@ impl Topic {
       Topic::AdminKeys => {
         body_json(crate::api::admin_keys::admin_keys_list_handler(s, h).await).await
       }
-      Topic::Webhooks => to_value(crate::api::webhooks::webhooks_list_handler(s, h).await.0),
-      Topic::Deliveries => to_value(
-        crate::api::webhooks::webhook_deliveries_handler(
-          s,
-          h,
-          axum::extract::Query(Default::default()),
-        )
+      Topic::Webhooks => crate::api::modules::module_document(state, "webhooks", "/", &h)
         .await
-        .0,
-      ),
+        .or_else(|| Some(serde_json::json!([]))),
+      Topic::Deliveries => {
+        crate::api::modules::module_document(state, "webhooks", "/deliveries", &h)
+          .await
+          .or_else(|| Some(serde_json::json!([])))
+      }
       Topic::Inbox => crate::api::modules::module_document(state, "inbox", "/", &h)
         .await
         .or_else(|| Some(serde_json::json!([]))),
@@ -354,7 +352,7 @@ impl Topic {
           .await
       }
       Topic::Audit => to_value(
-        crate::api::webhooks::audit_handler(s, h, axum::extract::Query(Default::default()))
+        crate::api::audit::audit_handler(s, h, axum::extract::Query(Default::default()))
           .await
           .0,
       ),

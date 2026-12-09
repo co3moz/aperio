@@ -167,7 +167,7 @@ pub(crate) fn build_call(
       Call::post("/aperio/api/cache/purge", Value::Object(body))
     }
 
-    ApiCommand::Webhook(WebhookCmd::List) => Call::get("/aperio/api/webhooks"),
+    ApiCommand::Webhook(WebhookCmd::List) => Call::get("/aperio/api/modules/webhooks"),
     ApiCommand::Webhook(WebhookCmd::Create(a)) => {
       let mut body = Map::new();
       body.insert("name".into(), Value::String(a.name.clone()));
@@ -175,23 +175,24 @@ pub(crate) fn build_call(
       body.insert("events".into(), json!(a.events));
       put_opt(&mut body, "secret", a.secret.clone());
       put_opt(&mut body, "format", a.format.clone());
-      Call::post("/aperio/api/webhooks", Value::Object(body))
+      Call::post("/aperio/api/modules/webhooks", Value::Object(body))
     }
     ApiCommand::Webhook(WebhookCmd::Delete { id }) => {
-      Call::delete(format!("/aperio/api/webhooks/{}", id))
+      Call::delete(format!("/aperio/api/modules/webhooks/{}", id))
     }
     ApiCommand::Webhook(WebhookCmd::Deliveries { webhook_id, limit }) => {
-      Call::get("/aperio/api/webhooks/deliveries")
+      Call::get("/aperio/api/modules/webhooks/deliveries")
         .query("webhook_id", webhook_id.clone())
         .query("limit", *limit)
     }
     ApiCommand::Webhook(WebhookCmd::Redeliver { id }) => Call::post(
-      format!("/aperio/api/webhooks/deliveries/{}/redeliver", id),
+      format!("/aperio/api/modules/webhooks/deliveries/{}/redeliver", id),
       Value::Null,
     ),
-    ApiCommand::Webhook(WebhookCmd::Test { id }) => {
-      Call::post(format!("/aperio/api/webhooks/{}/test", id), Value::Null)
-    }
+    ApiCommand::Webhook(WebhookCmd::Test { id }) => Call::post(
+      format!("/aperio/api/modules/webhooks/{}/test", id),
+      Value::Null,
+    ),
 
     ApiCommand::Inbox(InboxCmd::List) => Call::get("/aperio/api/modules/inbox"),
     ApiCommand::Inbox(InboxCmd::Show { id }) => {

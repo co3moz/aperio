@@ -181,17 +181,11 @@ fn build_state(config: ServerConfig) -> Arc<AppState> {
       3,
     )),
     persistent_stats: Mutex::new(crate::store::stats::StatsStore::load(&tmp_dir("stats"))),
-    webhook_deliveries: Arc::new(Mutex::new(crate::store::webhooks::DeliveryLog::load(
-      &tmp_dir("deliveries"),
-    ))),
     scaling_store: Mutex::new(crate::store::scaling::ScalingStore::load(&tmp_dir(
       "scaling",
     ))),
     scaling_runtime: Mutex::new(crate::scaling::ScalingRuntime::default()),
     scaling_calls: crate::scaling::call_semaphore(),
-    webhook_store: Mutex::new(crate::store::webhooks::WebhookStore::load(&tmp_dir(
-      "hooks",
-    ))),
     org_store: Mutex::new(crate::store::orgs::OrgStore::load(&tmp_dir("orgs"))),
     uptime: Mutex::new(crate::store::uptime::UptimeStore::load(&tmp_dir("uptime"))),
     webauthn: None,

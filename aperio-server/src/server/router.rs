@@ -4,6 +4,7 @@
 //! Order matters here in a way it does not elsewhere, so the table is one
 //! function and reads top to bottom.
 
+use crate::api::audit::{audit_handler, audit_verify_handler};
 use crate::api::clients::{
   client_enabled_handler, live_stream_handler, logs_handler, stats_handler, stats_history_handler,
   uptime_handler,
@@ -17,10 +18,6 @@ use crate::api::tokens::{
 };
 use crate::api::tunnels::{
   tunnels_create_handler, tunnels_declared_handler, tunnels_delete_handler,
-};
-use crate::api::webhooks::{
-  audit_handler, audit_verify_handler, webhook_deliveries_handler, webhook_redeliver_handler,
-  webhooks_create_handler, webhooks_delete_handler, webhooks_list_handler,
 };
 use crate::api::{dashboard_asset_handler, dashboard_handler, health_handler};
 use crate::auth::{
@@ -179,7 +176,7 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
       .route("/api/audit", get(audit_handler))
       .route(
         "/api/export/audit.csv",
-        get(crate::api::webhooks::audit_csv_handler),
+        get(crate::api::audit::audit_csv_handler),
       )
       .route("/api/audit/verify", get(audit_verify_handler))
       .route(
@@ -209,23 +206,6 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
       .route(
         "/api/import",
         axum::routing::post(crate::api::export::import_handler),
-      )
-      .route(
-        "/api/webhooks",
-        get(webhooks_list_handler).post(webhooks_create_handler),
-      )
-      .route(
-        "/api/webhooks/{id}",
-        axum::routing::delete(webhooks_delete_handler),
-      )
-      .route("/api/webhooks/deliveries", get(webhook_deliveries_handler))
-      .route(
-        "/api/webhooks/deliveries/{id}/redeliver",
-        axum::routing::post(webhook_redeliver_handler),
-      )
-      .route(
-        "/api/webhooks/{id}/test",
-        axum::routing::post(crate::api::webhooks::webhook_test_handler),
       )
       .route(
         "/api/openapi.json",

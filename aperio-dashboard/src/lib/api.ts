@@ -1082,7 +1082,7 @@ export const api = {
     request<{ key: string }>('/admin-keys', json('POST', payload)),
   revokeAdminKey: (id: string) =>
     mutate(`/admin-keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  webhooks: () => request<Webhook[]>('/webhooks'),
+  webhooks: () => request<Webhook[]>('/modules/webhooks'),
   createWebhook: (payload: {
     name: string
     url: string
@@ -1090,9 +1090,9 @@ export const api = {
     secret?: string
     format?: string
   }) =>
-    mutate('/webhooks', json('POST', payload)),
-  deleteWebhook: (id: string) => mutate(`/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  webhookDeliveries: () => request<WebhookDelivery[]>('/webhooks/deliveries'),
+    mutate('/modules/webhooks', json('POST', payload)),
+  deleteWebhook: (id: string) => mutate(`/modules/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  webhookDeliveries: () => request<WebhookDelivery[]>('/modules/webhooks/deliveries'),
   /** Sends one synthetic event through the real delivery path and reports
    *  what the receiver answered. One attempt, no retries. */
   testWebhook: (id: string) =>
@@ -1101,9 +1101,9 @@ export const api = {
       status: number | null
       error: string | null
       duration_ms: number
-    }>(`/webhooks/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+    }>(`/modules/webhooks/${encodeURIComponent(id)}/test`, { method: 'POST' }),
   redeliverWebhook: (id: string) =>
-    mutate(`/webhooks/deliveries/${encodeURIComponent(id)}/redeliver`, { method: 'POST' }),
+    mutate(`/modules/webhooks/deliveries/${encodeURIComponent(id)}/redeliver`, { method: 'POST' }),
   audit: (filter?: AuditFilter) => request<AuditEvent[]>(`/audit${auditQuery(filter)}`),
   /** `range` picks the span and its slice width: 15m / 2h / 1d. */
   activity: (range: '15m' | '2h' | '1d' = '15m') =>

@@ -271,6 +271,7 @@ pub(crate) fn build_module_api(shared: &Arc<HostContext>, module_id: &str) -> Mo
     notify_changed: host_notify_changed,
     scope_allows: host_scope_allows,
     served_hostnames: host_served_hostnames,
+    http_request: host_http_request,
   });
   ModuleHostApi { _ctx: ctx, api }
 }
@@ -498,6 +499,76 @@ pub(crate) async fn served_hostnames(state: &AppState, include_offline: bool) ->
   hosts
 }
 
+extern "C" fn host_http_request(host: *const c_void, req_json: AperioSlice) -> AperioResult {
+  let Some(ctx) = (unsafe { ctx_ref(host) }) else {
+    return AperioResult::err(APERIO_ERR, "null host context");
+  };
+  let Some((state, rt)) = ctx.shared.upgrade_state() else {
+    return AperioResult::err(APERIO_ERR, "the server is shutting down");
+  };
+  let req: aperio_sdk::types::HttpRequest =
+    match unsafe { req_json.as_str() }.ok().map(serde_json::from_str) {
+      Some(Ok(r)) => r,
+      _ => return AperioResult::err(APERIO_ERR, "malformed http request"),
+    };
+  let policy = state.config().outbound_policy.clone();
+  let outcome = std::thread::scope(|s| {
+    s.spawn(|| rt.block_on(perform_http_request(&policy, &req)))
+      .join()
+      .unwrap_or_else(|_| Err("the request panicked".to_string()))
+  });
+  match outcome {
+    Ok(status) => AperioResult::ok_string(serde_json::json!({ "status": status }).to_string()),
+    Err(e) => AperioResult::err(APERIO_ERR, e),
+  }
+}
+
+/// One outbound request for a module, under `policy`.
+///
+/// The policy is checked against the URL the module gave, at the time of the
+/// call, so a policy added later also covers what was configured before it.
+/// **Redirects are not followed**: the policy vetted this URL, and following
+/// a `Location` would send the request somewhere it did not (an allowed
+/// receiver answering `302` to the metadata service). A redirect is reported
+/// as the status it is. The client always has a timeout, so a receiver that
+/// accepts and never answers cannot hold the module's thread forever.
+pub(crate) async fn perform_http_request(
+  policy: &crate::outbound::OutboundPolicy,
+  req: &aperio_sdk::types::HttpRequest,
+) -> Result<u16, String> {
+  if !(req.url.starts_with("http://") || req.url.starts_with("https://")) {
+    return Err("the URL must be http(s)".to_string());
+  }
+  policy.check(&req.url).await?;
+  if req.check_only {
+    return Ok(0);
+  }
+  let timeout = if req.timeout_ms == 0 {
+    std::time::Duration::from_secs(10)
+  } else {
+    std::time::Duration::from_millis(req.timeout_ms)
+  };
+  let client = crate::outbound::client_builder()
+    .timeout(timeout)
+    .redirect(reqwest::redirect::Policy::none())
+    .build()
+    .map_err(|e| format!("cannot build the http client: {e}"))?;
+  let method = reqwest::Method::from_bytes(req.method.as_bytes())
+    .map_err(|_| format!("bad method `{}`", req.method))?;
+  let mut builder = client.request(method, &req.url);
+  for (k, v) in &req.headers {
+    builder = builder.header(k, v);
+  }
+  if let Some(body) = &req.body {
+    builder = builder.body(body.clone());
+  }
+  builder
+    .send()
+    .await
+    .map(|res| res.status().as_u16())
+    .map_err(|e| e.to_string())
+}
+
 extern "C" fn host_read_metrics(host: *const c_void) -> AperioResult {
   let Some(ctx) = (unsafe { ctx_ref(host) }) else {
     return AperioResult::err(APERIO_ERR, "null host context");
@@ -709,3 +780,7 @@ async fn dispatch_over_tunnel(
     body_b64,
   })
 }
+
+#[cfg(test)]
+#[path = "host_api_tests.rs"]
+mod tests;

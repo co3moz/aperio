@@ -79,24 +79,6 @@ fn capture_with(id: &str, timestamp: String) -> crate::state::CapturedRequest {
   }
 }
 
-fn delivery_with(id: &str, created_at: u64) -> crate::store::webhooks::Delivery {
-  crate::store::webhooks::Delivery {
-    id: id.to_string(),
-    webhook_id: "w".to_string(),
-    webhook_name: "w".to_string(),
-    org_id: None,
-    event: "e".to_string(),
-    timestamp: ts_now(),
-    success: true,
-    status: Some(200),
-    error: None,
-    attempts: 1,
-    duration_ms: 1,
-    body: String::new(),
-    created_at,
-  }
-}
-
 // --- Pure helpers -----------------------------------------------------------
 
 #[test]
@@ -405,22 +387,25 @@ async fn disk_guard_prunes_over_the_cap() {
   std::fs::write(dir.join("aperio.db"), vec![0u8; 500]).unwrap();
   let state = std::sync::Arc::new(test_state());
 
-  // Seed more than the retained caps so the truncations actually remove rows.
-  {
-    let mut deliveries = state.webhook_deliveries.lock().await;
-    for i in 0..120 {
-      deliveries.record(delivery_with(&format!("d{i}"), now() + i));
-    }
+  // Seed more than the retained caps so the truncations actually remove rows:
+  // the webhooks module's delivery log, written where the module keeps it.
+  state.modules.attach_state(&state);
+  if !crate::test_support::ensure_webhooks_module(&state) {
+    return;
+  }
+  for i in 0..120u64 {
+    state.modules.adopt_kv(
+      "webhooks",
+      &format!("d:{:015}:d{i}", (now() + i) * 1000),
+      &format!(r#"{{"id":"d{i}","webhook_id":"w","webhook_name":"w","event":"e","timestamp":"t","success":true,"status":200,"attempts":1,"duration_ms":1,"body":"","created_at":{}}}"#, now() + i),
+    );
   }
 
   // cap 100 < size 500 → over the cap, pruning path runs.
   disk_guard_cycle(&state, 100, &dir).await;
 
   // Truncations keep at most 100 of each.
-  assert_eq!(
-    state.webhook_deliveries.lock().await.list(None, 1000).len(),
-    100
-  );
+  assert_eq!(state.modules.module_kv_list("webhooks", "d:").len(), 100);
   let recent = state.audit.lock().await.recent();
   assert!(recent.iter().any(|e| e.event == "disk_pruned"));
 }

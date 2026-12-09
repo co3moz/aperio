@@ -20,7 +20,7 @@ export class AuditApiSpec extends Test({
    *  a class that only passes when its neighbours ran is a class nobody can
    *  run on its own to find out what broke. */
   async before() {
-    const hook = await this.server._api<{ id: string }>('/aperio/api/webhooks', {
+    const hook = await this.server._api<{ id: string }>('/aperio/api/modules/webhooks', {
       method: 'POST',
       body: JSON.stringify({
         name: 'e2e-audit-hook',
@@ -29,7 +29,7 @@ export class AuditApiSpec extends Test({
       }),
     })
     const cookie = await this.server._login()
-    await this.server._fetch(`/aperio/api/webhooks/${hook.id}`, {
+    await this.server._fetch(`/aperio/api/modules/webhooks/${hook.id}`, {
       method: 'DELETE',
       headers: { cookie },
     })

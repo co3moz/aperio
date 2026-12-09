@@ -632,12 +632,6 @@ See [Public listeners](05-traffic-and-tunnels.md#public-listeners). What a calle
 
 | Endpoint | What it does | Credential |
 | --- | --- | --- |
-| `GET /aperio/api/webhooks` | Lists webhook definitions (signing secrets are never exposed, only a signed flag). | a dashboard session or admin key (viewer+) |
-| `POST /aperio/api/webhooks` | Creates a webhook; an optional HMAC signing secret (16-128 chars) enables signed deliveries. | a dashboard session or admin key (operator+) |
-| `GET /aperio/api/webhooks/deliveries` | Recent webhook delivery outcomes (attempts, status, payload), newest first. | a dashboard session or admin key (viewer+) |
-| `POST /aperio/api/webhooks/deliveries/{id}/redeliver` | Queues a redelivery of the logged payload to the webhook's current URL (fresh signature, normal retry policy); the outcome lands in the delivery log as a new row. | a dashboard session or admin key (operator+) |
-| `DELETE /aperio/api/webhooks/{id}` | Deletes a webhook definition. | a dashboard session or admin key (operator+) |
-| `POST /aperio/api/webhooks/{id}/test` | Sends one synthetic `webhook_test` event through the real delivery path (outbound policy, signature, timeout) and returns what the receiver answered. | a dashboard session or admin key (operator+) |
 
 ### Messages between clients
 
@@ -714,6 +708,7 @@ See [Public listeners](05-traffic-and-tunnels.md#public-listeners). What a calle
 | `PUT /aperio/api/settings` | Replaces the settings document; omitted fields take their defaults. Security-relevant paths take `*` Admin and a recent sign-in. | a dashboard session or admin key, **the server admin** (`*: admin`) |
 | `GET /aperio/api/capabilities` | Active server modules, ABI version, dynamic UI manifests, and dashboard slot contributions. | a dashboard session or admin key (viewer+) |
 | `GET /aperio/api/modules` | Full inventory of official and dynamic modules and pending client module requests. | a dashboard session or admin key, **the server admin** (`*: admin`) |
+| `* /aperio/api/modules/{id}/...` | A module's own API, answered by the module (`webhooks`, `inbox`, `maintenance`, ...): each module's page in the module catalog lists its routes. Reads need viewer, changes operator. | a dashboard session or admin key (viewer+, operator+ to change) |
 | `POST /aperio/api/modules/{id}/mode` | Sets a module's lifecycle mode (`enabled`, `on-demand`, or `disabled`) and persists it in server settings. | a dashboard session or admin key, **the server admin** (`*: admin`) |
 
 ### Edge proxy and telemetry

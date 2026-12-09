@@ -12,6 +12,7 @@ use crate::protocol::PROTOCOL_VERSION;
 use crate::state::AppState;
 
 pub(crate) mod admin_keys;
+pub(crate) mod audit;
 pub(crate) mod clients;
 pub(crate) mod config_schema;
 pub(crate) mod edge;
@@ -33,7 +34,6 @@ pub(crate) mod tokens;
 pub(crate) mod topology;
 pub(crate) mod tunnels;
 pub(crate) mod users;
-pub(crate) mod webhooks;
 
 /// Dashboard frontend built from `aperio-dashboard/` (Vite + React) by
 /// build.rs. In release builds the files are embedded into the binary; in

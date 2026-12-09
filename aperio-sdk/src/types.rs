@@ -280,6 +280,31 @@ pub struct ApiRequest {
   pub headers: Vec<(String, String)>,
 }
 
+/// An outbound HTTP request a module asks the host to make
+/// ([`crate::Host::http_request`]), under the server's outbound policy.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct HttpRequest {
+  pub method: String,
+  pub url: String,
+  #[serde(default)]
+  pub headers: Vec<(String, String)>,
+  #[serde(default)]
+  pub body: Option<String>,
+  /// Give up after this long; `0` means the host's default (10 s).
+  #[serde(default)]
+  pub timeout_ms: u64,
+  /// Only ask whether the outbound policy allows `url`; nothing is sent.
+  #[serde(default)]
+  pub check_only: bool,
+}
+
+/// What came back from an [`HttpRequest`] that completed.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct HttpResponse {
+  /// HTTP status (`0` for a `check_only` request that was allowed).
+  pub status: u16,
+}
+
 /// Response returned by a module's `handle_api`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiResponse {

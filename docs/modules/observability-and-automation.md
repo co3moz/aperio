@@ -96,7 +96,7 @@ settings:
 
 ## `webhooks`
 
-**What it does:** Delivers signed organization-scoped event notifications (`JSON`, `slack`, `discord`, `teams`) with automatic retries (`1, 5, 25, 60` s), a 500-entry delivery log, live testing, and one-click redelivery.
+**What it does:** Delivers signed organization-scoped event notifications (`JSON`, `slack`, `discord`, `teams`) with automatic retries (`1, 5, 25, 60` s), a 500-entry delivery log, live testing, and one-click redelivery. The requests go through the server, which applies the outbound policy at send time and never follows a redirect. The API lives under `/aperio/api/modules/webhooks` (`GET /`, `POST /`, `DELETE /{id}`, `POST /{id}/test`, `GET /deliveries`, `POST /deliveries/{id}/redeliver`); without this module no webhook fires.
 
 **Enable:** `aperio-server module enable webhooks`
 

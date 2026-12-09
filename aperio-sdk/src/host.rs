@@ -201,6 +201,39 @@ impl Host {
       .unwrap_or_default()
   }
 
+  /// Makes one outbound HTTP request under the server's outbound policy.
+  /// `Ok(status)` for a request that completed with any status, `Err(text)`
+  /// when the policy refused it or it never completed. Redirects are not
+  /// followed. Blocks: call it from a thread of the module's own.
+  pub fn http_request(&self, req: &crate::types::HttpRequest) -> Result<u16, String> {
+    let Some(api) = self.api() else {
+      return Err("no host".to_string());
+    };
+    let json = serde_json::to_string(req).map_err(|e| e.to_string())?;
+    let res = (api.http_request)(api.host_ctx, AperioSlice::from_str(&json));
+    let ok = res.is_ok();
+    let text = res.payload.into_local_string().unwrap_or_default();
+    if !ok {
+      return Err(text);
+    }
+    serde_json::from_str::<crate::types::HttpResponse>(&text)
+      .map(|r| r.status)
+      .map_err(|e| format!("bad host answer: {e}"))
+  }
+
+  /// Whether the server's outbound policy lets a request go to `url`;
+  /// `Err` names the reason it does not.
+  pub fn outbound_check(&self, url: &str) -> Result<(), String> {
+    self
+      .http_request(&crate::types::HttpRequest {
+        method: "POST".to_string(),
+        url: url.to_string(),
+        check_only: true,
+        ..Default::default()
+      })
+      .map(|_| ())
+  }
+
   /// Reads a live metrics snapshot from the host server.
   pub fn read_metrics(&self) -> Option<MetricsSnapshot> {
     let api = self.api()?;

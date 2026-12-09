@@ -108,13 +108,8 @@ use utoipa::OpenApi;
     crate::api::tunnels::tunnels_declared_handler,
     crate::api::tunnels::tunnels_create_handler,
     crate::api::tunnels::tunnels_delete_handler,
-    crate::api::webhooks::audit_handler,
-    crate::api::webhooks::audit_verify_handler,
-    crate::api::webhooks::webhooks_list_handler,
-    crate::api::webhooks::webhooks_create_handler,
-    crate::api::webhooks::webhook_deliveries_handler,
-    crate::api::webhooks::webhook_redeliver_handler,
-    crate::api::webhooks::webhooks_delete_handler,
+    crate::api::audit::audit_handler,
+    crate::api::audit::audit_verify_handler,
     crate::share::share_create_handler,
     crate::auth::auth_login_handler,
     crate::auth::auth_logout_handler,
@@ -131,7 +126,7 @@ use utoipa::OpenApi;
     (name = "tokens", description = "Dynamic API token lifecycle"),
     (name = "exposes", description = "Delegated public TCP/UDP listener management"),
     (name = "tunnels", description = "Programmatic ephemeral tunnel provisioning"),
-    (name = "webhooks", description = "Webhook definitions and the audit trail"),
+    (name = "webhooks", description = "The audit trail (webhooks are the `webhooks` module's, under /aperio/api/modules/webhooks)"),
     (name = "users", description = "Dashboard users and roles (admin only)")
   )
 )]

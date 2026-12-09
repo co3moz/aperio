@@ -16,6 +16,7 @@ members = [
     "modules/aperio-mod-quotas",
     "modules/aperio-mod-maintenance",
     "modules/aperio-mod-edge",
+    "modules/aperio-mod-webhooks",
     "tests/mock-h2",
 ]
 resolver = "2"

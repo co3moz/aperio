@@ -1,0 +1,22 @@
+[package]
+name = "aperio-mod-webhooks"
+version = "0.13.1"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.88"
+description = "Aperio dynamic module: signed outbound webhook delivery with retries and a delivery log"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aperio-sdk = { path = "../../aperio-sdk" }
+# The `webhooks` settings section shared with the server.
+aperio-config = { path = "../../aperio-config" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+hmac = "0.12"
+sha2 = "0.10"
+uuid = { version = "1.8", features = ["v4"] }
+chrono = "0.4"

@@ -262,7 +262,7 @@ export class OrgLifecycleSpec extends Test({
     await this._status('/aperio/api/orgs/select', 'POST', { id: acme })
     for (const [path, key] of [
       ['/aperio/api/tokens', 'id'],
-      ['/aperio/api/webhooks', 'id'],
+      ['/aperio/api/modules/webhooks', 'id'],
       ['/aperio/api/users', 'id'],
     ] as const) {
       const rows = await this.server._api<Record<string, string>[]>(path)

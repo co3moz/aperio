@@ -363,7 +363,7 @@ export class OrganizationIsolationSpec extends Test({
     const sessions = await this.server._api<{ current?: boolean }[]>('/aperio/api/sessions')
     assert.ok(!sessions.some((s) => s.current), 'the master session appears in a child org')
 
-    await this.server._api('/aperio/api/webhooks', {
+    await this.server._api('/aperio/api/modules/webhooks', {
       method: 'POST',
       body: JSON.stringify({
         name: 'acme-hook',
@@ -371,7 +371,7 @@ export class OrganizationIsolationSpec extends Test({
         events: ['token_created'],
       }),
     })
-    const hooks = await this.server._api<{ name: string }[]>('/aperio/api/webhooks')
+    const hooks = await this.server._api<{ name: string }[]>('/aperio/api/modules/webhooks')
     assert.ok(hooks.some((h) => h.name === 'acme-hook'))
   }
 
@@ -420,7 +420,7 @@ export class OrganizationIsolationSpec extends Test({
     const sessions = await this.server._api<{ current?: boolean }[]>('/aperio/api/sessions')
     assert.ok(sessions.some((s) => s.current), 'the master session is visible again in master')
 
-    const hooks = await this.server._api<{ name: string }[]>('/aperio/api/webhooks')
+    const hooks = await this.server._api<{ name: string }[]>('/aperio/api/modules/webhooks')
     assert.ok(!hooks.some((h) => h.name === 'acme-hook'), 'a child webhook leaked into master')
 
     const orgs = await this.server._api<Org[]>('/aperio/api/orgs')

@@ -51,7 +51,6 @@ use crate::oidc;
 use crate::store::audit::AuditLog;
 use crate::store::stats::{self, StatsStore};
 use crate::store::tokens::TokenStore;
-use crate::store::webhooks::{self, WebhookStore};
 
 use crate::settings::ServerConfig;
 
@@ -448,13 +447,8 @@ pub(crate) struct AppState {
   pub(crate) audit: Mutex<AuditLog>,
   /// Restart-surviving traffic statistics (all-time + period buckets).
   pub(crate) persistent_stats: Mutex<StatsStore>,
-  /// Persistent webhook definitions for the event system.
-  pub(crate) webhook_store: Mutex<WebhookStore>,
   /// Child organizations (multi-tenancy); master is implicit (org_id None).
   pub(crate) org_store: Mutex<crate::store::orgs::OrgStore>,
-  /// Persistent log of webhook delivery outcomes (shared with the delivery
-  /// tasks, which record after their retries finish).
-  pub(crate) webhook_deliveries: std::sync::Arc<Mutex<webhooks::DeliveryLog>>,
   /// WebAuthn verifier for passkey sign-in (None until
   /// dashboard.webauthn.origin is configured).
   pub(crate) webauthn: Option<webauthn_rs::Webauthn>,
@@ -699,36 +693,22 @@ impl AppState {
     }
   }
 
-  /// Delivers a server-global (master-organization) event to its subscribed
-  /// webhooks. Org-scoped events use [`emit_event_in`].
+  /// Emits a server-global (master-organization) event: to the dashboards,
+  /// the modules (the `webhooks` module delivers it) and its `$aperio/`
+  /// topic. Org-scoped events use [`emit_event_in`].
   pub(crate) async fn emit_event(&self, event: &str, data: serde_json::Value) {
     self.emit_event_in(event, data, None).await;
   }
 
-  /// Delivers an event to the webhooks of one organization (`None` = master):
-  /// a webhook only ever fires for events in its own org, so a child org's
-  /// webhook never learns about master's or another org's activity.
+  /// Emits an event in one organization (`None` = master). Modules see the
+  /// org with the event, and the `webhooks` module fires only the webhooks of
+  /// that org, so a child org's webhook never learns about another's activity.
   pub(crate) async fn emit_event_in(
     &self,
     event: &str,
     data: serde_json::Value,
     org: Option<String>,
   ) {
-    let subs: Vec<_> = self
-      .webhook_store
-      .lock()
-      .await
-      .subscribers(event)
-      .into_iter()
-      .filter(|w| w.org_id == org)
-      .collect();
-    webhooks::dispatch(
-      subs,
-      event,
-      data.clone(),
-      self.webhook_deliveries.clone(),
-      self.config().outbound_policy.clone(),
-    );
     self.broadcast_event(event, &data, &org);
     let mod_ev = aperio_sdk::types::EventView {
       event: event.to_string(),

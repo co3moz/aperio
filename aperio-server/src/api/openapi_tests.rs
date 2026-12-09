@@ -54,8 +54,6 @@ fn test_openapi_document_is_complete_and_serializable() {
     "/aperio/api/orgs/{id}/hostnames",
     "/aperio/api/share",
     "/aperio/api/settings",
-    "/aperio/api/webhooks",
-    "/aperio/api/webhooks/{id}",
     "/aperio/auth",
     "/aperio/auth/logout",
     "/aperio/api/users",
