@@ -5503,7 +5503,7 @@
         "type": "object",
         "properties": {
           "allow_unsigned": {
-            "description": "Allow loading unsigned third-party dynamic module libraries (intended for\nlocal development). Default `false`.",
+            "description": "Skip the integrity checks on dynamic module libraries, for local\ndevelopment only. Default `false`. Without it, a library needs a matching\n`<file>.sha256` sidecar (which `aperio-server module install` writes) and\nis refused when it, or its directory, is writable by every user. The\nsidecar catches a truncated or swapped copy; it is not a signature, since\nwhoever can write the modules directory can write both files. That\ndirectory is the trust boundary: keep it writable only by the server's\nadministrator.",
             "type": "boolean",
             "default": false
           },

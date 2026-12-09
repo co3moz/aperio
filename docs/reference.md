@@ -327,7 +327,7 @@ Dynamic and official server modules: which modules are enabled, approved for on-
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| `modules.allow_unsigned` | Allow loading unsigned third-party dynamic module libraries (intended for local development). | `false` |
+| `modules.allow_unsigned` | Skip the integrity checks on dynamic module libraries, for local development only. Without it, a library needs a matching `<file>.sha256` sidecar (which `aperio-server module install` writes) and is refused when it, or its directory, is writable by every user. The sidecar catches a truncated or swapped copy; it is not a signature, since whoever can write the modules directory can write both files. That directory is the trust boundary: keep it writable only by the server's administrator. | `false` |
 | `modules.config` | Per-module dynamic configuration documents keyed by module id, passed to loaded modules via `on_settings`. |  |
 | `modules.dir` | Directory holding dynamic `.dll`/`.so`/`.dylib` module binaries. Unset uses `<data_dir>/modules`. Read at startup. |  |
 | `modules.disabled` | Module identifiers explicitly disabled (including default-enabled ones such as `inspector` or `topology` in lean production deployments). | `[]` |

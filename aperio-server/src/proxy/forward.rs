@@ -97,11 +97,9 @@ pub(crate) async fn proxy_http_request(
   }
 
   // 1. Per-IP Rate Limiting (Token Bucket), skipped when the `rate-limit`
-  // module is disabled or replaced by a dynamic `.dll/.so` module.
-  if state.modules.is_active("rate-limit")
-    && !state.modules.has_dynamic_module("rate-limit")
-    && !state.check_rate_limit(caller_ip).await
-  {
+  // module is disabled or replaced by a healthy dynamic `.dll/.so` module. A
+  // faulted one falls back to this built-in limit rather than to none.
+  if state.modules.builtin_should_run("rate-limit") && !state.check_rate_limit(caller_ip).await {
     log_request_failure(
       &state,
       &method_str,
@@ -355,7 +353,9 @@ pub(crate) async fn proxy_http_request(
 
   // A site's `waf` deny rules: reject path/method/header attacks with 403
   // before the request is dispatched or its body read.
-  if state.modules.is_active("waf") && !state.modules.has_dynamic_module("waf") {
+  // A faulted `waf` library falls back to these built-in rules: one request
+  // that panics the module must not switch the WAF off.
+  if state.modules.builtin_should_run("waf") {
     let cfg = state.config();
     if cfg.sites.has_waf()
       && let Some(reason) = cfg.sites.waf_deny(
@@ -382,7 +382,7 @@ pub(crate) async fn proxy_http_request(
 
   // A site's `rate_limit`: a shared token bucket caps aggregate rps to a
   // matched host+path+method, protecting expensive endpoints.
-  if state.modules.is_active("rate-limit")
+  if state.modules.is_wanted("rate-limit")
     && !state
       .check_route_rate_limit(request_host.as_deref(), &uri_path_owned, &method_str)
       .await

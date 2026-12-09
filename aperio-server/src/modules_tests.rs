@@ -154,6 +154,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
         caller_ip: "127.0.0.1".to_string(),
         body: None,
       },
+      Duration::from_secs(10),
     )
     .expect("inbox handled GET /");
   assert_eq!(list_resp.status, 200);
@@ -174,6 +175,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
         caller_ip: "127.0.0.1".to_string(),
         body: None,
       },
+      Duration::from_secs(10),
     )
     .expect("inbox handled DELETE");
   assert_eq!(del_resp.status, 200);
@@ -216,6 +218,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
         caller_ip: "127.0.0.1".to_string(),
         body: None,
       },
+      Duration::from_secs(10),
     )
     .expect("alerts handled GET /");
   assert_eq!(alerts_resp.status, 200);
@@ -464,5 +467,207 @@ fn inactive_modules_only_appear_in_inventory_and_unload_cleanly_on_disable() {
     assert!(ref_inbox.settings_schema.is_none());
   }
 
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn faulted_protection_falls_back_to_the_builtin_instead_of_switching_off() {
+  let dir = temp_data_dir("fault-fallback");
+  let settings = ModulesSettings {
+    enabled: vec!["waf".to_string(), "rate-limit".to_string()],
+    ..Default::default()
+  };
+  let host = ModuleHost::new(&settings, &dir, &[]);
+  // No library installed: the built-in implementation runs.
+  assert!(host.builtin_should_run("waf"));
+
+  // A panic isolates the module; the built-in must keep protecting.
+  host.mark_faulted("waf", "panic in on_request_pre".to_string());
+  assert!(!host.is_active("waf"));
+  assert!(host.is_wanted("waf"));
+  assert!(host.builtin_should_run("waf"));
+
+  // A module the operator switched off stays off, built-in included.
+  host.apply_settings(
+    &ModulesSettings {
+      disabled: vec!["waf".to_string()],
+      ..settings.clone()
+    },
+    &[],
+  );
+  assert!(!host.builtin_should_run("waf"));
+  assert!(host.builtin_should_run("rate-limit"));
+
+  if let Some(waf_path) = find_compiled_cdylib("aperio_mod_waf") {
+    host.load_dynamic_file(&waf_path, true).expect("load waf");
+    assert!(host.has_dynamic_module("waf"));
+    assert!(!host.builtin_should_run("waf"));
+    host.mark_faulted("waf", "panic in on_request_pre".to_string());
+    assert!(!host.has_dynamic_module("waf"));
+    assert!(host.builtin_should_run("waf"));
+  }
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn on_demand_activation_never_pulls_in_a_disabled_dependency() {
+  let dir = temp_data_dir("dep-disabled");
+  let host = ModuleHost::new(
+    &ModulesSettings {
+      on_demand: vec!["exposes-policy".to_string()],
+      disabled: vec!["exposes".to_string()],
+      ..Default::default()
+    },
+    &dir,
+    &[],
+  );
+  let err = host
+    .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
+    .unwrap_err();
+  assert!(err.contains("exposes"), "{err}");
+  assert!(!host.is_active("exposes"));
+  assert!(!host.is_active("exposes-policy"));
+
+  // A dependency that is merely not listed comes on with the module.
+  let host = ModuleHost::new(
+    &ModulesSettings {
+      on_demand: vec!["exposes-policy".to_string()],
+      ..Default::default()
+    },
+    &dir,
+    &[],
+  );
+  host
+    .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
+    .unwrap();
+  assert!(host.is_active("exposes"));
+  assert!(host.is_active("exposes-policy"));
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn on_demand_activation_survives_settings_changes_until_the_operator_revokes_it() {
+  let dir = temp_data_dir("activation-kept");
+  let settings = ModulesSettings {
+    on_demand: vec!["exposes-policy".to_string()],
+    ..Default::default()
+  };
+  let host = ModuleHost::new(&settings, &dir, &[]);
+  host
+    .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
+    .unwrap();
+
+  // An unrelated change keeps the module and its dependency active.
+  host.apply_settings(
+    &ModulesSettings {
+      allow_unsigned: true,
+      ..settings.clone()
+    },
+    &[],
+  );
+  assert!(host.is_active("exposes-policy"));
+  assert!(host.is_active("exposes"));
+
+  // Disabling it is the operator's word and ends the activation.
+  host.apply_settings(
+    &ModulesSettings {
+      on_demand: Vec::new(),
+      disabled: vec!["exposes-policy".to_string()],
+      ..Default::default()
+    },
+    &[],
+  );
+  assert!(!host.is_active("exposes-policy"));
+
+  // Approving it again does not bring the old activation back.
+  host.apply_settings(&settings, &[]);
+  assert!(!host.is_active("exposes-policy"));
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pending_requests_ignore_malformed_ids_and_stay_bounded() {
+  let dir = temp_data_dir("pending-bound");
+  let host = ModuleHost::new(&ModulesSettings::default(), &dir, &[]);
+  host.record_missing_request("web-1", "../etc");
+  host.record_missing_request("web-1", "NOT-AN-ID");
+  assert!(host.inventory().pending_requests.is_empty());
+
+  for i in 0..(MAX_PENDING_REQUESTS + 50) {
+    host.record_missing_request("web-1", &format!("mod-{i}"));
+  }
+  assert_eq!(
+    host.inventory().pending_requests.len(),
+    MAX_PENDING_REQUESTS
+  );
+  // An id already listed still counts past the bound.
+  host.record_missing_request("web-2", "mod-0");
+  let inv = host.inventory();
+  let first = inv
+    .pending_requests
+    .iter()
+    .find(|p| p.module_id == "mod-0")
+    .unwrap();
+  assert_eq!(first.count, 2);
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn module_kv_calls_are_confined_to_the_calling_modules_namespace() {
+  let dir = temp_data_dir("kv-scope");
+  let shared = Arc::new(host_api::HostContext::new(&dir));
+  let a = host_api::build_module_api(&shared, "alpha");
+  let b = host_api::build_module_api(&shared, "beta");
+  let (a, b) = unsafe { (&*a.as_ptr(), &*b.as_ptr()) };
+  let s = AperioSlice::from_str;
+
+  // `beta` writes its own row; `alpha` naming `beta` gets a row of its own.
+  assert_eq!((b.kv_put)(b.host_ctx, s("beta"), s("k"), s("from-beta")), 0);
+  assert_eq!(
+    (a.kv_put)(a.host_ctx, s("beta"), s("k"), s("from-alpha")),
+    0
+  );
+
+  let read = |api: &aperio_abi::AperioHostApi, ns: &str| {
+    let res = (api.kv_get)(api.host_ctx, s(ns), s("k"));
+    res
+      .is_ok()
+      .then(|| res.payload.into_local_string().unwrap())
+  };
+  assert_eq!(read(b, "beta").as_deref(), Some("from-beta"));
+  assert_eq!(read(a, "beta").as_deref(), Some("from-alpha"));
+  assert_eq!(read(a, "alpha"), None);
+  assert_eq!(
+    shared.kv_get("alpha:beta", "k").as_deref(),
+    Some("from-alpha")
+  );
+
+  // `read_metrics` answers from the cached snapshot, without the runtime.
+  let res = (a.read_metrics)(a.host_ctx);
+  assert!(res.is_ok());
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn library_declaring_another_id_is_refused_and_retired_modules_wait_for_dispatches() {
+  let Some(inbox_path) = find_compiled_cdylib("aperio_mod_inbox") else {
+    return;
+  };
+  let dir = temp_data_dir("id-and-retire");
+  let shared = Arc::new(host_api::HostContext::new(&dir));
+
+  let err = loader::DynamicModule::load(&inbox_path, &shared, true, Some("waf"))
+    .err()
+    .expect("a library loaded as `waf` that declares `inbox` is refused");
+  assert!(err.contains("declares module id `inbox`"), "{err}");
+
+  let module = Arc::new(
+    loader::DynamicModule::load(&inbox_path, &shared, true, Some("inbox")).expect("load inbox"),
+  );
+  shared.dispatch_started();
+  shared.retire(vec![module]);
+  assert_eq!(shared.retired_count(), 1);
+  shared.dispatch_finished();
+  assert_eq!(shared.retired_count(), 0);
   let _ = std::fs::remove_dir_all(&dir);
 }

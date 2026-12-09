@@ -220,9 +220,13 @@ pub(crate) async fn apply_settings(
   }
   // The egress (`outbound.proxy`) is fixed for the life of the process,
   // since the clients built from it are kept; it is a restart path.
-  state
-    .modules
-    .apply_settings(&new.modules, &crate::boot::boot_modules());
+  // Off the runtime: applying may read, hash and open module libraries.
+  let modules = state.modules.clone();
+  let module_settings = new.modules.clone();
+  let _ = tokio::task::spawn_blocking(move || {
+    modules.apply_settings(&module_settings, &crate::boot::boot_modules())
+  })
+  .await;
   crate::live::set(new);
   swap_config(state, config).await;
   Ok(Applied { changed })

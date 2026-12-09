@@ -61,3 +61,45 @@ fn install_local_library_writes_binary_and_verifies_sha256() {
 
   let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn reinstall_replaces_library_and_sidecar_by_rename_and_leaves_no_temp_files() {
+  let tmp = std::env::temp_dir().join(format!("aperio-cli-mod-{}", uuid::Uuid::new_v4()));
+  std::fs::create_dir_all(&tmp).unwrap();
+  let src = tmp.join("aperio_mod_demo.dll");
+  let mods_dir = tmp.join("modules");
+
+  std::fs::write(&src, b"first-build").unwrap();
+  let (_, dest, first_sha) = install_local_library(&mods_dir, &src, None, None).unwrap();
+  std::fs::write(&src, b"second-build").unwrap();
+  let (_, dest2, second_sha) = install_local_library(&mods_dir, &src, None, None).unwrap();
+
+  assert_eq!(dest, dest2);
+  assert_ne!(first_sha, second_sha);
+  assert_eq!(std::fs::read(&dest).unwrap(), b"second-build");
+  let sidecar = PathBuf::from(format!("{}.sha256", dest.display()));
+  assert!(
+    std::fs::read_to_string(&sidecar)
+      .unwrap()
+      .starts_with(&second_sha)
+  );
+  let leftovers: Vec<_> = std::fs::read_dir(&mods_dir)
+    .unwrap()
+    .filter_map(|e| e.ok())
+    .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+    .collect();
+  assert!(leftovers.is_empty(), "temporary files left behind");
+
+  let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn install_refuses_ids_the_loader_would_refuse() {
+  let tmp = std::env::temp_dir().join(format!("aperio-cli-mod-{}", uuid::Uuid::new_v4()));
+  std::fs::create_dir_all(&tmp).unwrap();
+  let src = tmp.join("aperio_mod_demo.dll");
+  std::fs::write(&src, b"bytes").unwrap();
+  let err = install_local_library(&tmp.join("modules"), &src, Some("bad id"), None).unwrap_err();
+  assert!(err.contains("invalid module ID"), "{err}");
+  let _ = std::fs::remove_dir_all(&tmp);
+}

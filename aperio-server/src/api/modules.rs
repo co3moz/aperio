@@ -207,7 +207,11 @@ async fn dispatch_module_api(
 
   let modules = state.modules.clone();
   let mod_id = id.clone();
-  let resp = tokio::task::spawn_blocking(move || modules.handle_api(&mod_id, req))
+  // Long enough for a module that dispatches over a tunnel itself (inbox
+  // re-fire) to get its answer, bounded so a module that never replies
+  // cannot hold a blocking thread.
+  let timeout = state.config().gateway_response_timeout + std::time::Duration::from_secs(5);
+  let resp = tokio::task::spawn_blocking(move || modules.handle_api(&mod_id, req, timeout))
     .await
     .ok()
     .flatten();

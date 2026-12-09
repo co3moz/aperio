@@ -253,7 +253,7 @@ pub(crate) fn install_local_library(
     Some(raw) => raw.trim().to_ascii_lowercase(),
     None => infer_module_id_from_path(source)?,
   };
-  if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+  if !crate::modules::loader::valid_module_id(&id) {
     return Err(format!(
       "invalid module ID '{id}'; use lowercase ASCII letters, digits, and hyphens"
     ));
@@ -273,18 +273,36 @@ pub(crate) fn install_local_library(
     format!("libaperio_mod_{stem}.{ext}")
   };
   let dest_path = modules_dir.join(&dest_name);
-  std::fs::write(&dest_path, &bytes)
-    .map_err(|e| format!("failed to write '{}': {e}", dest_path.display()))?;
-
   let sidecar = PathBuf::from(format!("{}.sha256", dest_path.display()));
-  std::fs::write(&sidecar, format!("{actual_hex}  {dest_name}\n")).map_err(|e| {
-    format!(
-      "failed to write checksum sidecar '{}': {e}",
-      sidecar.display()
-    )
-  })?;
+
+  // Written beside the target and renamed over it, never written in place: a
+  // running server may have the old library mapped, and truncating a mapped
+  // `.so` crashes it. A rename leaves the old inode to the process using it.
+  // The library goes first, so in between a load sees a checksum mismatch and
+  // refuses, rather than an old checksum vouching for a new file.
+  replace_file(&dest_path, &bytes)?;
+  replace_file(&sidecar, format!("{actual_hex}  {dest_name}\n").as_bytes())?;
 
   Ok((id, dest_path, actual_hex))
+}
+
+/// Writes `bytes` to a temporary file next to `dest` and renames it over
+/// `dest`. On Windows the rename fails while the server holds the old DLL
+/// open, which the message says.
+fn replace_file(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+  let file_name = dest
+    .file_name()
+    .map(|n| n.to_string_lossy().to_string())
+    .unwrap_or_default();
+  let tmp = dest.with_file_name(format!(".{file_name}.tmp-{}", std::process::id()));
+  std::fs::write(&tmp, bytes).map_err(|e| format!("failed to write '{}': {e}", tmp.display()))?;
+  std::fs::rename(&tmp, dest).map_err(|e| {
+    let _ = std::fs::remove_file(&tmp);
+    format!(
+      "failed to replace '{}': {e} (if a running server has it loaded, disable the module or stop the server first)",
+      dest.display()
+    )
+  })
 }
 
 fn install(

@@ -8,6 +8,11 @@ project follows semantic versioning per release tag.
 
 ### Security
 
+- **A faulted dynamic `waf`, `rate-limit` or `inbox` module now falls back to the built-in implementation instead of switching the protection off.** A panicking hook isolated the module and, with it, the server's own WAF rules and rate limits, so one request that crashed the WAF module disabled the WAF for all traffic until the next settings change. The built-in now takes over whenever an enabled module's library has faulted or failed to load, and the faulted instance is dropped so the next settings change loads a fresh one.
+- **Dynamic module libraries are refused when any local user could have replaced them, and must declare the id they were loaded under.** Without `modules.allow_unsigned`, a library that is itself world-writable, or sits in a world-writable directory, is no longer loaded (Unix). A library whose descriptor names another module id than the one it was found for is refused before its code runs, so a file installed as one module can no longer register as `waf`. The `.sha256` sidecar is documented for what it is, an integrity check against a truncated or swapped copy rather than a signature; the modules directory is the trust boundary.
+- **Each dynamic module's KV storage is confined to its own namespace.** The host now knows which module is calling and stores its rows under its own id (`<id>:<ns>` when it names another namespace), so a module can no longer read or overwrite another module's data, such as `guard-pinning`'s pinned device keys.
+- **On-demand activation no longer switches on a dependency the operator disabled.** A client's `requires:` used to mark every dependency of the requested module active, including one listed under `modules.disabled`, and without loading its library. Dependencies are now loaded the same way as the module itself, and one that is disabled or faulted refuses the activation with a message naming it.
+
 - **`serde_json` is upgraded to 1.0.157 for `RUSTSEC-2026-0649` and `RUSTSEC-2026-0650`.** The two advisories cover stack overflow when parsing `Value` from untrusted input and skipped JSON validation when deserializing `RawValue` from a map; updating `Cargo.lock` to the patched release resolves both without changing any API or wire format.
 
 ### Added
@@ -37,6 +42,12 @@ project follows semantic versioning per release tag.
 - **Simplified dashboard sidebar under System.** **Settings** and **Tools** now appear as single top-level entries in the sidebar instead of expanding every dialog pane as nested sub-items, keeping navigation uncluttered since each dialog already carries its own pane menu.
 
 ### Fixed
+
+- **A module activated by a client's `requires:` stays active across settings changes.** Any settings change recomputed every module from the settings document, put the module back to on-demand and unloaded its library under the clients that had negotiated it. The activation now lasts until the operator disables the module or withdraws its `modules.on_demand` approval.
+- **`aperio-server module install` replaces a library by rename instead of writing over it.** Overwriting a `.so` that a running server has mapped can crash that server; the library and its sidecar are now written beside the target and renamed into place, and a Windows DLL still held open is reported instead of half-written.
+- **Loading module libraries no longer stalls proxied traffic or the runtime.** Libraries were read, hashed, opened and initialized under the lock every request takes to run module hooks, and on runtime workers during the tunnel handshake and settings saves. Loading now happens outside that lock, on blocking threads.
+- **Modules' `read_metrics` can no longer deadlock the server, and a module API call that never answers times out.** `read_metrics` blocked on the clients lock, which `on_client_declare` already holds; it now answers from a snapshot refreshed every module tick. A module that never calls back from `handle_api` gets a 504 after the gateway response timeout instead of holding a thread forever, and a module unloaded while a `dispatch_request` is in flight stays mapped until its reply callback has run.
+- **Pending module requests from clients are bounded.** Ids that are not well-formed are ignored, and at most 256 distinct requested ids are kept for the dashboard.
 
 - **Active large HTTP/1.1 downloads on the client are no longer aborted by a whole-request timeout.** The client's HTTP/1.1 forwarding client now uses `connect_timeout` plus per-read `read_timeout` instead of a total request `.timeout()`, so large files that keep streaming bytes finish cleanly while hung or stalled backends still time out on schedule.
 

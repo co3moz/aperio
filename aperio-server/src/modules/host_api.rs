@@ -2,6 +2,7 @@
 //! dynamic modules (`.dll` / `.so` / `.dylib`).
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 
 use aperio_abi::{
@@ -14,9 +15,10 @@ use rusqlite::{Connection, params};
 use tokio::runtime::Handle;
 use tracing::{debug, error, info, warn};
 
+use crate::modules::loader::DynamicModule;
 use crate::state::AppState;
 
-/// Backing state referenced by [`AperioHostApi::host_ctx`].
+/// Host state shared by every loaded module.
 ///
 /// Holds its own SQLite connection to `<data_dir>/aperio.db` (WAL mode) so
 /// synchronous `kv_*` C-ABI calls never contend with async Tokio locks, plus
@@ -25,6 +27,59 @@ pub(crate) struct HostContext {
   kv_conn: StdMutex<Connection>,
   state: StdMutex<Weak<AppState>>,
   runtime: StdMutex<Option<Handle>>,
+  /// The last metrics snapshot, refreshed off the module path by
+  /// [`HostContext::refresh_metrics`]. `read_metrics` answers from here so a
+  /// hook never blocks on an async lock: hooks run under the `clients` lock
+  /// (`on_client_declare`) and on runtime workers, where waiting on it would
+  /// deadlock or panic.
+  metrics: StdMutex<MetricsSnapshot>,
+  /// `dispatch_request` calls whose reply callback has not run yet. The
+  /// callback is code inside the calling module, so its library must stay
+  /// mapped until the count drops.
+  inflight_dispatches: AtomicUsize,
+  /// Modules unloaded while a dispatch was in flight, dropped (and their
+  /// libraries closed) once the last one completes.
+  retired: StdMutex<Vec<Arc<DynamicModule>>>,
+}
+
+/// One module's view of the host, referenced by its own
+/// [`AperioHostApi::host_ctx`]. Knowing which module is calling is what lets
+/// the host keep each module's KV data in its own namespace.
+pub(crate) struct ModuleCtx {
+  shared: Arc<HostContext>,
+  module_id: String,
+}
+
+impl ModuleCtx {
+  /// The storage namespace for what the module calls `ns`: its own id when it
+  /// names itself or nothing, and `<id>:<ns>` otherwise. A module therefore
+  /// cannot reach another module's rows whatever it passes.
+  pub(crate) fn namespace(&self, ns: &str) -> String {
+    let ns = ns.trim();
+    if ns.is_empty() || ns == self.module_id {
+      self.module_id.clone()
+    } else {
+      format!("{}:{ns}", self.module_id)
+    }
+  }
+}
+
+/// A module's host vtable and the context it points at, owned by the
+/// [`DynamicModule`] so both outlive the module's `destroy`.
+pub(crate) struct ModuleHostApi {
+  _ctx: Box<ModuleCtx>,
+  api: Box<AperioHostApi>,
+}
+
+// Safety: the vtable holds only `extern "C"` functions and a pointer to the
+// boxed `ModuleCtx` beside it, which is itself `Send + Sync`.
+unsafe impl Send for ModuleHostApi {}
+unsafe impl Sync for ModuleHostApi {}
+
+impl ModuleHostApi {
+  pub(crate) fn as_ptr(&self) -> *const AperioHostApi {
+    &*self.api
+  }
 }
 
 impl HostContext {
@@ -42,7 +97,59 @@ impl HostContext {
       kv_conn: StdMutex::new(conn),
       state: StdMutex::new(Weak::new()),
       runtime: StdMutex::new(Handle::try_current().ok()),
+      metrics: StdMutex::new(MetricsSnapshot::default()),
+      inflight_dispatches: AtomicUsize::new(0),
+      retired: StdMutex::new(Vec::new()),
     }
+  }
+
+  /// Drops unloaded modules now, or parks them until every in-flight
+  /// `dispatch_request` has replied, so no reply callback runs into a closed
+  /// library. Decided under the same lock [`Self::dispatch_finished`] takes.
+  pub(crate) fn retire(&self, modules: Vec<Arc<DynamicModule>>) {
+    if modules.is_empty() {
+      return;
+    }
+    let mut parked = self.retired.lock().unwrap_or_else(|e| e.into_inner());
+    if self.inflight_dispatches.load(Ordering::SeqCst) > 0 {
+      parked.extend(modules);
+      return;
+    }
+    drop(parked);
+    drop(modules);
+  }
+
+  pub(crate) fn dispatch_started(&self) {
+    self.inflight_dispatches.fetch_add(1, Ordering::SeqCst);
+  }
+
+  pub(crate) fn dispatch_finished(&self) {
+    let release = {
+      let mut parked = self.retired.lock().unwrap_or_else(|e| e.into_inner());
+      if self.inflight_dispatches.fetch_sub(1, Ordering::SeqCst) == 1 {
+        std::mem::take(&mut *parked)
+      } else {
+        Vec::new()
+      }
+    };
+    drop(release);
+  }
+
+  /// Number of unloaded modules still waiting on a dispatch reply.
+  #[cfg(test)]
+  pub(crate) fn retired_count(&self) -> usize {
+    self.retired.lock().map(|g| g.len()).unwrap_or(0)
+  }
+
+  /// Recomputes the snapshot `read_metrics` serves. Runs on the runtime, in
+  /// the module ticker, before the modules' own `on_tick`.
+  pub(crate) async fn refresh_metrics(&self, state: &Arc<AppState>) {
+    let snap = collect_metrics(state).await;
+    *self.metrics.lock().unwrap_or_else(|e| e.into_inner()) = snap;
+  }
+
+  pub(crate) fn metrics_snapshot(&self) -> MetricsSnapshot {
+    self.metrics.lock().map(|g| g.clone()).unwrap_or_default()
   }
 
   /// Attaches the live [`AppState`] once server construction finishes.
@@ -142,14 +249,16 @@ impl HostContext {
   }
 }
 
-/// Builds a boxed [`AperioHostApi`] pointing at `ctx`.
-///
-/// The returned `Box<AperioHostApi>` has a stable address for as long as the
-/// owning `ModuleHost` stays alive (and `ctx` must outlive it).
-pub(crate) fn build_host_api(ctx: &Arc<HostContext>) -> Box<AperioHostApi> {
-  Box::new(AperioHostApi {
+/// Builds the host vtable for module `module_id`, pointing at a context of
+/// its own.
+pub(crate) fn build_module_api(shared: &Arc<HostContext>, module_id: &str) -> ModuleHostApi {
+  let ctx = Box::new(ModuleCtx {
+    shared: shared.clone(),
+    module_id: module_id.to_string(),
+  });
+  let api = Box::new(AperioHostApi {
     abi_version: APERIO_ABI_VERSION,
-    host_ctx: Arc::as_ptr(ctx) as *const c_void,
+    host_ctx: &*ctx as *const ModuleCtx as *const c_void,
     log: host_log,
     kv_get: host_kv_get,
     kv_put: host_kv_put,
@@ -159,14 +268,15 @@ pub(crate) fn build_host_api(ctx: &Arc<HostContext>) -> Box<AperioHostApi> {
     audit_log: host_audit_log,
     read_metrics: host_read_metrics,
     dispatch_request: host_dispatch_request,
-  })
+  });
+  ModuleHostApi { _ctx: ctx, api }
 }
 
-unsafe fn ctx_ref<'a>(host: *const c_void) -> Option<&'a HostContext> {
+unsafe fn ctx_ref<'a>(host: *const c_void) -> Option<&'a ModuleCtx> {
   if host.is_null() {
     None
   } else {
-    Some(unsafe { &*(host as *const HostContext) })
+    Some(unsafe { &*(host as *const ModuleCtx) })
   }
 }
 
@@ -189,7 +299,7 @@ extern "C" fn host_kv_get(host: *const c_void, ns: AperioSlice, key: AperioSlice
   };
   let ns = unsafe { ns.as_str() }.unwrap_or("");
   let key = unsafe { key.as_str() }.unwrap_or("");
-  match ctx.kv_get(ns, key) {
+  match ctx.shared.kv_get(&ctx.namespace(ns), key) {
     Some(val) => AperioResult::ok_string(val),
     None => AperioResult::err(APERIO_ERR_NOT_FOUND, "not found"),
   }
@@ -207,7 +317,7 @@ extern "C" fn host_kv_put(
   let ns = unsafe { ns.as_str() }.unwrap_or("");
   let key = unsafe { key.as_str() }.unwrap_or("");
   let val = unsafe { val.as_str() }.unwrap_or("");
-  if ctx.kv_put(ns, key, val) {
+  if ctx.shared.kv_put(&ctx.namespace(ns), key, val) {
     APERIO_OK
   } else {
     APERIO_ERR
@@ -220,7 +330,7 @@ extern "C" fn host_kv_delete(host: *const c_void, ns: AperioSlice, key: AperioSl
   };
   let ns = unsafe { ns.as_str() }.unwrap_or("");
   let key = unsafe { key.as_str() }.unwrap_or("");
-  if ctx.kv_delete(ns, key) {
+  if ctx.shared.kv_delete(&ctx.namespace(ns), key) {
     APERIO_OK
   } else {
     APERIO_ERR
@@ -238,7 +348,7 @@ extern "C" fn host_kv_list(
   };
   let ns = unsafe { ns.as_str() }.unwrap_or("");
   let prefix = unsafe { prefix.as_str() }.unwrap_or("");
-  let rows = ctx.kv_list(ns, prefix, limit);
+  let rows = ctx.shared.kv_list(&ctx.namespace(ns), prefix, limit);
   match serde_json::to_string(&rows) {
     Ok(json) => AperioResult::ok_string(json),
     Err(e) => AperioResult::err(APERIO_ERR, format!("kv_list json error: {e}")),
@@ -254,7 +364,7 @@ extern "C" fn host_emit_event(
   let Some(ctx) = (unsafe { ctx_ref(host) }) else {
     return;
   };
-  let Some((state, rt)) = ctx.upgrade_state() else {
+  let Some((state, rt)) = ctx.shared.upgrade_state() else {
     return;
   };
   let org_str = unsafe { org.as_str() }.unwrap_or("").trim().to_string();
@@ -282,7 +392,7 @@ extern "C" fn host_audit_log(
   let Some(ctx) = (unsafe { ctx_ref(host) }) else {
     return;
   };
-  let Some((state, rt)) = ctx.upgrade_state() else {
+  let Some((state, rt)) = ctx.shared.upgrade_state() else {
     return;
   };
   let org_str = unsafe { org.as_str() }.unwrap_or("").trim().to_string();
@@ -302,59 +412,52 @@ extern "C" fn host_read_metrics(host: *const c_void) -> AperioResult {
   let Some(ctx) = (unsafe { ctx_ref(host) }) else {
     return AperioResult::err(APERIO_ERR, "null host context");
   };
-  let Some((state, rt)) = ctx.upgrade_state() else {
-    let empty = serde_json::to_string(&MetricsSnapshot::default()).unwrap_or_else(|_| "{}".into());
-    return AperioResult::ok_string(empty);
-  };
-  let snap = tokio::task::block_in_place(|| {
-    rt.block_on(async {
-      let stats = state.stats.lock().await;
-      let total = stats.total_requests;
-      let failed = stats.failed_requests;
-      drop(stats);
-
-      let active_requests = state
-        .active_proxied_requests
-        .load(std::sync::atomic::Ordering::Relaxed) as u64;
-      let active_tunnels = state
-        .active_tunnel_count
-        .load(std::sync::atomic::Ordering::Relaxed) as u64;
-      let db_path = std::path::Path::new(&state.data_dir).join("aperio.db");
-      let store_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
-      let uptime_seconds = state.server_start_time.elapsed().as_secs();
-
-      let mut services_up = Vec::new();
-      let mut services_down = Vec::new();
-      let clients = state.clients.read().await;
-      for (cid, c) in clients.iter() {
-        for s in &c.services {
-          let label = s
-            .display_name()
-            .or_else(|| c.process_name())
-            .unwrap_or_else(|| cid.clone());
-          if s.backend_healthy && !c.draining {
-            services_up.push(label);
-          } else {
-            services_down.push(label);
-          }
-        }
-      }
-
-      MetricsSnapshot {
-        total_requests: total,
-        failed_requests: failed,
-        active_requests,
-        active_tunnels,
-        store_bytes,
-        uptime_seconds,
-        services_up,
-        services_down,
-      }
-    })
-  });
-  match serde_json::to_string(&snap) {
+  match serde_json::to_string(&ctx.shared.metrics_snapshot()) {
     Ok(json) => AperioResult::ok_string(json),
     Err(e) => AperioResult::err(APERIO_ERR, format!("metrics json error: {e}")),
+  }
+}
+
+/// Reads the live counters `read_metrics` reports. Async, and only ever
+/// awaited from the runtime, never from inside a module hook.
+async fn collect_metrics(state: &Arc<AppState>) -> MetricsSnapshot {
+  let stats = state.stats.lock().await;
+  let total = stats.total_requests;
+  let failed = stats.failed_requests;
+  drop(stats);
+
+  let active_requests = state.active_proxied_requests.load(Ordering::Relaxed) as u64;
+  let active_tunnels = state.active_tunnel_count.load(Ordering::Relaxed) as u64;
+  let db_path = std::path::Path::new(&state.data_dir).join("aperio.db");
+  let store_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+  let uptime_seconds = state.server_start_time.elapsed().as_secs();
+
+  let mut services_up = Vec::new();
+  let mut services_down = Vec::new();
+  let clients = state.clients.read().await;
+  for (cid, c) in clients.iter() {
+    for s in &c.services {
+      let label = s
+        .display_name()
+        .or_else(|| c.process_name())
+        .unwrap_or_else(|| cid.clone());
+      if s.backend_healthy && !c.draining {
+        services_up.push(label);
+      } else {
+        services_down.push(label);
+      }
+    }
+  }
+
+  MetricsSnapshot {
+    total_requests: total,
+    failed_requests: failed,
+    active_requests,
+    active_tunnels,
+    store_bytes,
+    uptime_seconds,
+    services_up,
+    services_down,
   }
 }
 
@@ -376,7 +479,7 @@ extern "C" fn host_dispatch_request(
     );
     return;
   };
-  let Some((state, rt)) = ctx.upgrade_state() else {
+  let Some((state, rt)) = ctx.shared.upgrade_state() else {
     reply_cb(
       reply_ctx,
       AperioResult::err(APERIO_ERR_UNAVAILABLE, "server state not attached"),
@@ -397,6 +500,10 @@ extern "C" fn host_dispatch_request(
     }
   };
   let ptr = SendPtr(reply_ctx);
+  // Counted until the reply callback has returned: it is code inside the
+  // calling module, so an unload in the meantime must wait for it.
+  let shared = ctx.shared.clone();
+  shared.dispatch_started();
   rt.spawn(async move {
     let ptr = ptr;
     let res = dispatch_over_tunnel(&state, org_opt.as_deref(), req).await;
@@ -408,6 +515,7 @@ extern "C" fn host_dispatch_request(
       Err(e) => AperioResult::err(APERIO_ERR_UNAVAILABLE, e),
     };
     reply_cb(ptr.0, abi_res);
+    shared.dispatch_finished();
   });
 }
 

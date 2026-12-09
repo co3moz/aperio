@@ -475,8 +475,14 @@ pub struct ModulesSettings {
   #[serde(skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["./data/modules"]))]
   pub dir: Option<String>,
-  /// Allow loading unsigned third-party dynamic module libraries (intended for
-  /// local development). Default `false`.
+  /// Skip the integrity checks on dynamic module libraries, for local
+  /// development only. Default `false`. Without it, a library needs a matching
+  /// `<file>.sha256` sidecar (which `aperio-server module install` writes) and
+  /// is refused when it, or its directory, is writable by every user. The
+  /// sidecar catches a truncated or swapped copy; it is not a signature, since
+  /// whoever can write the modules directory can write both files. That
+  /// directory is the trust boundary: keep it writable only by the server's
+  /// administrator.
   pub allow_unsigned: bool,
   /// Per-module dynamic configuration documents keyed by module id, passed to
   /// loaded modules via `on_settings`.

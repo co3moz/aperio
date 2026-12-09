@@ -146,6 +146,9 @@ pub(crate) fn spawn_background(state: &Arc<AppState>) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
+      // Metrics first, on the runtime: `read_metrics` answers from this
+      // snapshot, so no hook ever waits on an async lock.
+      state.modules.refresh_metrics(&state).await;
       let modules = state.modules.clone();
       let _ = tokio::task::spawn_blocking(move || modules.run_tick(now_ms)).await;
     }

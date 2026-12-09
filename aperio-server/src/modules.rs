@@ -8,12 +8,13 @@ pub(crate) mod loader;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock, mpsc};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
+use std::time::Duration;
 
 use aperio_abi::{
-  APERIO_ABI_VERSION, APERIO_ERR_PANIC, AperioHostApi, AperioResult, AperioSlice,
-  CAP_CLIENT_DECLARE, CAP_EVENTS, CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_REQUEST_POST,
-  CAP_REQUEST_PRE, CAP_SETTINGS, CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
+  APERIO_ABI_VERSION, APERIO_ERR_PANIC, AperioResult, AperioSlice, CAP_CLIENT_DECLARE, CAP_EVENTS,
+  CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_SETTINGS,
+  CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
 };
 use aperio_config::modules::{
   ModuleTier, ModulesSettings, OFFICIAL_MODULES, default_enabled_modules, find_module,
@@ -26,8 +27,8 @@ use aperio_sdk::types::{
 use serde::{Deserialize, Serialize};
 use tracing::{error, info, warn};
 
-use crate::modules::host_api::{HostContext, build_host_api};
-use crate::modules::loader::{DynamicModule, find_library_file};
+use crate::modules::host_api::HostContext;
+use crate::modules::loader::{DynamicModule, find_library_file, valid_module_id};
 use crate::state::AppState;
 
 /// Runtime lifecycle state of one module.
@@ -120,14 +121,36 @@ struct HostInner {
   configs: BTreeMap<String, serde_json::Value>,
   /// Client requests for missing modules (for dashboard operator notification).
   pending_requests: BTreeMap<String, PendingModuleRequest>,
+  /// Modules a client's `requires:` activated, mapped to whether the client
+  /// asked for it (`true`) or it came along as a dependency (`false`). A
+  /// settings change recomputes every state from the settings document, and
+  /// without this it would put these back to on-demand and unload them under
+  /// the clients that negotiated them.
+  activated_on_demand: BTreeMap<String, bool>,
+  /// Ids the operator listed under `disabled`. On-demand activation never
+  /// pulls one of these in as a dependency.
+  explicitly_disabled: BTreeSet<String>,
+}
+
+/// Most distinct ids `pending_requests` keeps. The ids come from clients'
+/// handshake headers, so the map is bounded rather than trusted to stay small.
+const MAX_PENDING_REQUESTS: usize = 256;
+
+/// One library to load, planned under the state lock and loaded outside it.
+struct LoadJob {
+  id: String,
+  path: PathBuf,
 }
 
 /// Central host managing official built-in capability gates and dynamically
 /// loaded `.dll`/`.so`/`.dylib` modules.
 pub(crate) struct ModuleHost {
   host_ctx: Arc<HostContext>,
-  host_api: Box<AperioHostApi>,
   inner: RwLock<HostInner>,
+  /// Serializes lifecycle changes (settings, on-demand activation, explicit
+  /// loads). Libraries are read, hashed, opened and initialized while only
+  /// this is held, never the `inner` lock every proxied request reads.
+  lifecycle: Mutex<()>,
 }
 
 impl ModuleHost {
@@ -139,7 +162,6 @@ impl ModuleHost {
     boot_modules: &[String],
   ) -> Arc<Self> {
     let host_ctx = Arc::new(HostContext::new(data_dir));
-    let host_api = build_host_api(&host_ctx);
     let modules_dir = settings
       .dir
       .as_deref()
@@ -149,7 +171,7 @@ impl ModuleHost {
 
     let host = Arc::new(Self {
       host_ctx,
-      host_api,
+      lifecycle: Mutex::new(()),
       inner: RwLock::new(HostInner {
         modules_dir,
         allow_unsigned: settings.allow_unsigned,
@@ -158,6 +180,8 @@ impl ModuleHost {
         dynamic: Vec::new(),
         configs: settings.config.clone(),
         pending_requests: BTreeMap::new(),
+        activated_on_demand: BTreeMap::new(),
+        explicitly_disabled: BTreeSet::new(),
       }),
     });
     host.apply_settings(settings, boot_modules);
@@ -169,13 +193,18 @@ impl ModuleHost {
     self.host_ctx.attach_state(state);
   }
 
+  /// Recomputes the metrics snapshot modules read through `read_metrics`.
+  pub(crate) async fn refresh_metrics(&self, state: &Arc<AppState>) {
+    self.host_ctx.refresh_metrics(state).await;
+  }
+
   /// Synchronizes enabled/on-demand/disabled sets and loads any enabled
   /// `.dll/.so/.dylib` files found in `modules_dir`.
+  ///
+  /// Blocking (it reads, hashes and opens libraries): call it from a blocking
+  /// thread, not a runtime worker.
   pub(crate) fn apply_settings(&self, settings: &ModulesSettings, boot_modules: &[String]) {
-    let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
-    inner.allow_unsigned = settings.allow_unsigned;
-    inner.configs = settings.config.clone();
-
+    let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
     let mut want_enabled: Vec<String> = default_enabled_modules();
     let explicit_list = !settings.enabled.is_empty() || !boot_modules.is_empty();
     if explicit_list {
@@ -213,110 +242,163 @@ impl ModuleHost {
       .filter(|s| !s.is_empty())
       .collect();
 
-    // Update official catalog module states.
-    for entry in OFFICIAL_MODULES {
-      let id = entry.id.to_string();
-      let state = if disabled_set.contains(&id) {
-        ModuleLifecycle::Disabled
-      } else if on_demand_set.contains(&id) && !enabled_set.contains(&id) {
-        ModuleLifecycle::OnDemand
-      } else if enabled_set.contains(&id) {
-        ModuleLifecycle::Active
-      } else {
-        ModuleLifecycle::Disabled
-      };
-      inner.states.insert(id, state);
-    }
+    // Phase 1, under the state lock: decide every state, take out what is
+    // unloaded, and plan what to load. Nothing here touches a library.
+    let (unloaded, jobs, allow_unsigned, kept) = {
+      let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+      inner.allow_unsigned = settings.allow_unsigned;
+      inner.configs = settings.config.clone();
+      inner.explicitly_disabled = disabled_set.clone();
 
-    // Track any third-party module ids explicitly named in enabled/on_demand.
-    for id in enabled_set.iter().chain(on_demand_set.iter()) {
-      if find_module(id).is_none() {
-        let state = if disabled_set.contains(id) {
+      // A client's activation survives the recompute, until the operator
+      // disables the module or withdraws the approval it was activated under.
+      inner.activated_on_demand.retain(|id, requested| {
+        !disabled_set.contains(id)
+          && (!*requested || on_demand_set.contains(id) || enabled_set.contains(id))
+      });
+      let activated: BTreeSet<String> = inner.activated_on_demand.keys().cloned().collect();
+
+      // Update official catalog module states.
+      for entry in OFFICIAL_MODULES {
+        let id = entry.id.to_string();
+        let state = if disabled_set.contains(&id) {
           ModuleLifecycle::Disabled
-        } else if enabled_set.contains(id) {
+        } else if enabled_set.contains(&id) || activated.contains(&id) {
           ModuleLifecycle::Active
-        } else {
+        } else if on_demand_set.contains(&id) {
           ModuleLifecycle::OnDemand
+        } else {
+          ModuleLifecycle::Disabled
         };
-        inner.states.insert(id.clone(), state);
+        inner.states.insert(id, state);
       }
-    }
 
-    // Unload any dynamic `.dll/.so/.dylib` whose module is no longer Active so
-    // its destructor runs, library handle closes, and no hooks/UI/i18n remain
-    // resident after disable or switch to on-demand.
-    let active_set: BTreeSet<String> = inner
-      .states
-      .iter()
-      .filter(|(_, s)| **s == ModuleLifecycle::Active)
-      .map(|(id, _)| id.clone())
-      .collect();
-    let unloaded: Vec<Arc<DynamicModule>> = {
-      let mut dropped = Vec::new();
+      // Track any third-party module ids explicitly named in enabled/on_demand.
+      for id in enabled_set.iter().chain(on_demand_set.iter()) {
+        if find_module(id).is_none() {
+          let state = if disabled_set.contains(id) {
+            ModuleLifecycle::Disabled
+          } else if enabled_set.contains(id) || activated.contains(id) {
+            ModuleLifecycle::Active
+          } else {
+            ModuleLifecycle::OnDemand
+          };
+          inner.states.insert(id.clone(), state);
+        }
+      }
+
+      // Unload any dynamic `.dll/.so/.dylib` whose module is no longer Active so
+      // its destructor runs, library handle closes, and no hooks/UI/i18n remain
+      // resident after disable or switch to on-demand.
+      let active_set: BTreeSet<String> = inner
+        .states
+        .iter()
+        .filter(|(_, s)| **s == ModuleLifecycle::Active)
+        .map(|(id, _)| id.clone())
+        .collect();
+      let mut unloaded = Vec::new();
       let mut i = 0;
       while i < inner.dynamic.len() {
         if active_set.contains(&inner.dynamic[i].id) {
           i += 1;
         } else {
-          dropped.push(inner.dynamic.remove(i));
+          unloaded.push(inner.dynamic.remove(i));
         }
       }
-      dropped
+
+      let dir = inner.modules_dir.clone();
+      let jobs: Vec<LoadJob> = active_set
+        .iter()
+        .filter(|id| !inner.dynamic.iter().any(|m| &m.id == *id))
+        .filter_map(|id| {
+          find_library_file(&dir, id).map(|path| LoadJob {
+            id: id.clone(),
+            path,
+          })
+        })
+        .collect();
+      let kept: Vec<Arc<DynamicModule>> = inner.dynamic.clone();
+      (unloaded, jobs, inner.allow_unsigned, kept)
     };
     for m in &unloaded {
       info!("Unloaded dynamic module `{}` v{}", m.id, m.version);
     }
 
-    // Load dynamic `.dll/.so/.dylib` binaries for every Active module that has
-    // a library file in `modules_dir` and is not already loaded.
-    let active_ids: Vec<String> = active_set.iter().cloned().collect();
-    let dir = inner.modules_dir.clone();
-    let allow_unsigned = inner.allow_unsigned;
-    let host_api_ptr: *const AperioHostApi = &*self.host_api;
-
-    for id in active_ids {
-      if inner.dynamic.iter().any(|m| m.id == id) {
-        continue;
-      }
-      if let Some(lib_path) = find_library_file(&dir, &id) {
-        match DynamicModule::load(&lib_path, host_api_ptr, allow_unsigned) {
-          Ok(module) => {
-            let loaded_id = module.id.clone();
-            let loaded_ver = module.version.clone();
-            let arc_mod = Arc::new(module);
-            if let Some(cfg) = inner.configs.get(&loaded_id) {
-              push_settings_to_module(&arc_mod, cfg);
-            }
-            inner.dynamic.push(arc_mod);
-            inner.faults.remove(&loaded_id);
-            info!(
-              "Loaded dynamic module `{loaded_id}` v{loaded_ver} from {}",
-              lib_path.display()
-            );
-          }
-          Err(e) => {
-            error!("Failed to load dynamic module `{id}`: {e}");
-            inner.states.insert(id.clone(), ModuleLifecycle::Faulted);
-            inner.faults.insert(id, e);
-          }
-        }
-      }
-    }
-
-    // Re-sort dynamic modules by priority (lower runs earlier).
-    inner.dynamic.sort_by_key(|m| m.priority);
-
-    // Push updated per-module configs to already-loaded dynamic modules.
-    for m in &inner.dynamic {
-      if let Some(cfg) = inner.configs.get(&m.id) {
+    // Phase 2, outside the state lock: load, then push settings, to new and
+    // already-loaded modules alike.
+    let loaded = self.load_jobs(jobs, allow_unsigned);
+    for m in &kept {
+      if let Some(cfg) = settings.config.get(&m.id) {
         push_settings_to_module(m, cfg);
       }
     }
-    drop(inner);
+
+    // Phase 3: publish the result.
+    {
+      let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+      self.commit_loads(&mut inner, loaded);
+    }
     // Drop unloaded module handles outside the lock so their destructors can
     // never deadlock on `ModuleHost`.
-    drop(unloaded);
+    self.host_ctx.retire(unloaded);
     self.host_ctx.notify_capabilities_changed();
+  }
+
+  /// Loads every planned library and pushes its settings. Runs with no
+  /// `inner` lock held.
+  fn load_jobs(
+    &self,
+    jobs: Vec<LoadJob>,
+    allow_unsigned: bool,
+  ) -> Vec<(String, Result<Arc<DynamicModule>, String>)> {
+    let configs = {
+      let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+      inner.configs.clone()
+    };
+    jobs
+      .into_iter()
+      .map(|job| {
+        let res = DynamicModule::load(&job.path, &self.host_ctx, allow_unsigned, Some(&job.id))
+          .map(|module| {
+            let module = Arc::new(module);
+            if let Some(cfg) = configs.get(&module.id) {
+              push_settings_to_module(&module, cfg);
+            }
+            info!(
+              "Loaded dynamic module `{}` v{} from {}",
+              module.id,
+              module.version,
+              job.path.display()
+            );
+            module
+          });
+        (job.id, res)
+      })
+      .collect()
+  }
+
+  /// Publishes loaded libraries, or the faults of those that failed.
+  fn commit_loads(
+    &self,
+    inner: &mut HostInner,
+    loaded: Vec<(String, Result<Arc<DynamicModule>, String>)>,
+  ) {
+    for (id, res) in loaded {
+      match res {
+        Ok(module) => {
+          inner.dynamic.retain(|m| m.id != id);
+          inner.dynamic.push(module);
+          inner.faults.remove(&id);
+        }
+        Err(e) => {
+          error!("Failed to load dynamic module `{id}`: {e}");
+          inner.states.insert(id.clone(), ModuleLifecycle::Faulted);
+          inner.faults.insert(id, e);
+        }
+      }
+    }
+    // Re-sort dynamic modules by priority (lower runs earlier).
+    inner.dynamic.sort_by_key(|m| m.priority);
   }
 
   /// Directly loads a dynamic `.dll/.so/.dylib` module from `path` (used by
@@ -327,20 +409,33 @@ impl ModuleHost {
     path: &Path,
     allow_unsigned: bool,
   ) -> Result<String, String> {
-    let host_api_ptr: *const AperioHostApi = &*self.host_api;
-    let module = DynamicModule::load(path, host_api_ptr, allow_unsigned)?;
+    let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    let module = DynamicModule::load(path, &self.host_ctx, allow_unsigned, None)?;
     let id = module.id.clone();
     let arc_mod = Arc::new(module);
-    let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
-    if let Some(cfg) = inner.configs.get(&id) {
-      push_settings_to_module(&arc_mod, cfg);
+    let cfg = {
+      let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+      inner.configs.get(&id).cloned()
+    };
+    if let Some(cfg) = cfg {
+      push_settings_to_module(&arc_mod, &cfg);
     }
-    inner.dynamic.retain(|m| m.id != id);
-    inner.dynamic.push(arc_mod);
-    inner.dynamic.sort_by_key(|m| m.priority);
-    inner.states.insert(id.clone(), ModuleLifecycle::Active);
-    inner.faults.remove(&id);
-    drop(inner);
+    let replaced = {
+      let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+      let replaced: Vec<_> = inner
+        .dynamic
+        .iter()
+        .filter(|m| m.id == id)
+        .cloned()
+        .collect();
+      inner.dynamic.retain(|m| m.id != id);
+      inner.dynamic.push(arc_mod);
+      inner.dynamic.sort_by_key(|m| m.priority);
+      inner.states.insert(id.clone(), ModuleLifecycle::Active);
+      inner.faults.remove(&id);
+      replaced
+    };
+    self.host_ctx.retire(replaced);
     self.host_ctx.notify_capabilities_changed();
     Ok(id)
   }
@@ -352,6 +447,26 @@ impl ModuleHost {
       .states
       .get(id)
       .is_some_and(|s| *s == ModuleLifecycle::Active)
+  }
+
+  /// True when the operator has `id` switched on: it is active, or it was and
+  /// its library faulted (failed to load, or panicked and was isolated).
+  ///
+  /// This is the question for a protection the server also implements itself:
+  /// a faulted library must fall back to that built-in, never to nothing, or
+  /// one request that panics the WAF module would switch the WAF off.
+  pub(crate) fn is_wanted(&self, id: &str) -> bool {
+    let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+    matches!(
+      inner.states.get(id),
+      Some(ModuleLifecycle::Active | ModuleLifecycle::Faulted)
+    )
+  }
+
+  /// True when the server's built-in implementation of `id` must run: the
+  /// module is wanted and no healthy dynamic library is handling it.
+  pub(crate) fn builtin_should_run(&self, id: &str) -> bool {
+    self.is_wanted(id) && !self.has_dynamic_module(id)
   }
 
   /// True when a dynamic `.dll/.so` binary is currently handling `id`.
@@ -368,54 +483,90 @@ impl ModuleHost {
   /// when a client requests it via `requires:`.
   ///
   /// Returns `Ok(true)` if the module is now active, `Ok(false)` if it is not
-  /// approved for on-demand activation, or `Err` if loading the library failed.
+  /// approved for on-demand activation, or `Err` if a dependency is disabled
+  /// or loading a library failed.
+  ///
+  /// Its dependencies are activated with it, each loaded the same way, except
+  /// one the operator disabled or one that faulted: that refuses the
+  /// activation instead of switching it on behind the operator's back.
   pub(crate) fn activate_on_demand(&self, id: &str) -> Result<bool, String> {
-    let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
-    match inner.states.get(id).copied() {
-      Some(ModuleLifecycle::Active) => return Ok(true),
-      Some(ModuleLifecycle::OnDemand | ModuleLifecycle::Dormant) => {}
-      _ => return Ok(false),
-    }
+    let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
 
-    // Activate any required dependencies first.
-    if let Some(entry) = find_module(id) {
-      for dep in entry.requires {
-        if inner.states.get(*dep) != Some(&ModuleLifecycle::Active) {
-          inner
-            .states
-            .insert((*dep).to_string(), ModuleLifecycle::Active);
+    // Plan under the state lock: which modules come on, which libraries load.
+    let (to_activate, jobs, allow_unsigned) = {
+      let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+      match inner.states.get(id).copied() {
+        Some(ModuleLifecycle::Active) => return Ok(true),
+        Some(ModuleLifecycle::OnDemand | ModuleLifecycle::Dormant) => {}
+        _ => return Ok(false),
+      }
+      let order = resolve_with_dependencies(&[id.to_string()])?;
+      let mut to_activate = Vec::new();
+      for dep in order.iter().filter(|d| d.as_str() != id) {
+        match inner.states.get(dep).copied() {
+          Some(ModuleLifecycle::Active) => continue,
+          _ if inner.explicitly_disabled.contains(dep) => {
+            return Err(format!(
+              "dependency `{dep}` of `{id}` is disabled on this server"
+            ));
+          }
+          Some(ModuleLifecycle::Faulted) => {
+            let reason = inner.faults.get(dep).cloned().unwrap_or_default();
+            return Err(format!("dependency `{dep}` of `{id}` is faulted: {reason}"));
+          }
+          _ => to_activate.push(dep.clone()),
         }
       }
-    }
-
-    if !inner.dynamic.iter().any(|m| m.id == id) {
+      to_activate.push(id.to_string());
       let dir = inner.modules_dir.clone();
-      let allow_unsigned = inner.allow_unsigned;
-      if let Some(lib_path) = find_library_file(&dir, id) {
-        let host_api_ptr: *const AperioHostApi = &*self.host_api;
-        match DynamicModule::load(&lib_path, host_api_ptr, allow_unsigned) {
-          Ok(module) => {
-            let arc_mod = Arc::new(module);
-            if let Some(cfg) = inner.configs.get(id) {
-              push_settings_to_module(&arc_mod, cfg);
-            }
-            inner.dynamic.push(arc_mod);
-            inner.dynamic.sort_by_key(|m| m.priority);
-          }
-          Err(e) => {
-            inner
-              .states
-              .insert(id.to_string(), ModuleLifecycle::Faulted);
-            inner.faults.insert(id.to_string(), e.clone());
-            return Err(e);
-          }
-        }
+      let jobs: Vec<LoadJob> = to_activate
+        .iter()
+        .filter(|m| !inner.dynamic.iter().any(|d| &d.id == *m))
+        .filter_map(|m| {
+          find_library_file(&dir, m).map(|path| LoadJob {
+            id: m.clone(),
+            path,
+          })
+        })
+        .collect();
+      (to_activate, jobs, inner.allow_unsigned)
+    };
+
+    let loaded = self.load_jobs(jobs, allow_unsigned);
+    let failure = loaded
+      .iter()
+      .find_map(|(m, r)| r.as_ref().err().map(|e| (m.clone(), e.clone())));
+
+    {
+      let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+      if let Some((failed_id, e)) = failure {
+        // Nothing comes on when any part fails: keep what loaded out of the
+        // hook path, and record the fault where the operator sees it.
+        let unused: Vec<_> = loaded.into_iter().filter_map(|(_, r)| r.ok()).collect();
+        inner
+          .states
+          .insert(failed_id.clone(), ModuleLifecycle::Faulted);
+        inner.faults.insert(failed_id.clone(), e.clone());
+        drop(inner);
+        self.host_ctx.retire(unused);
+        self.host_ctx.notify_capabilities_changed();
+        return Err(if failed_id == id {
+          e
+        } else {
+          format!("dependency `{failed_id}` of `{id}` failed to load: {e}")
+        });
+      }
+      self.commit_loads(&mut inner, loaded);
+      for m in &to_activate {
+        inner.states.insert(m.clone(), ModuleLifecycle::Active);
+        inner.faults.remove(m);
+        inner
+          .activated_on_demand
+          .entry(m.clone())
+          .and_modify(|requested| *requested |= m == id)
+          .or_insert(m == id);
       }
     }
-
-    inner.states.insert(id.to_string(), ModuleLifecycle::Active);
-    inner.faults.remove(id);
-    drop(inner);
     info!("Activated on-demand module `{id}`");
     self.host_ctx.notify_capabilities_changed();
     Ok(true)
@@ -423,8 +574,19 @@ impl ModuleHost {
 
   /// Records a client request for a missing/unapproved module so operators see
   /// it in the dashboard.
+  ///
+  /// Ids that are not well-formed are not recorded, and past
+  /// [`MAX_PENDING_REQUESTS`] distinct ids only those already listed count.
   pub(crate) fn record_missing_request(&self, client: &str, module_id: &str) {
+    if !valid_module_id(module_id) {
+      return;
+    }
     let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+    if !inner.pending_requests.contains_key(module_id)
+      && inner.pending_requests.len() >= MAX_PENDING_REQUESTS
+    {
+      return;
+    }
     let entry = inner
       .pending_requests
       .entry(module_id.to_string())
@@ -582,13 +744,30 @@ impl ModuleHost {
       .collect()
   }
 
+  /// Isolates a module whose hook panicked: it leaves the hook path and its
+  /// instance is dropped (once callers still holding it finish), so a later
+  /// settings change loads a fresh one instead of reusing a corrupted state.
+  /// A built-in implementation of the same id takes over meanwhile, see
+  /// [`Self::builtin_should_run`].
   fn mark_faulted(&self, id: &str, reason: String) {
     error!("Dynamic module `{id}` faulted and was isolated: {reason}");
-    let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
-    inner
-      .states
-      .insert(id.to_string(), ModuleLifecycle::Faulted);
-    inner.faults.insert(id.to_string(), reason);
+    let removed = {
+      let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+      inner
+        .states
+        .insert(id.to_string(), ModuleLifecycle::Faulted);
+      inner.faults.insert(id.to_string(), reason);
+      let removed: Vec<_> = inner
+        .dynamic
+        .iter()
+        .filter(|m| m.id == id)
+        .cloned()
+        .collect();
+      inner.dynamic.retain(|m| m.id != id);
+      removed
+    };
+    self.host_ctx.retire(removed);
+    self.host_ctx.notify_capabilities_changed();
   }
 
   /// Runs `on_request_pre` across active dynamic modules carrying `CAP_REQUEST_PRE`.
@@ -768,7 +947,15 @@ impl ModuleHost {
   }
 
   /// Routes an Admin API request to a loaded dynamic module (`CAP_HTTP_API`).
-  pub(crate) fn handle_api(&self, id: &str, req: ApiRequest) -> Option<ApiResponse> {
+  ///
+  /// Waits at most `timeout` for the module's reply: one that never calls
+  /// back answers 504 instead of holding a blocking thread forever.
+  pub(crate) fn handle_api(
+    &self,
+    id: &str,
+    req: ApiRequest,
+    timeout: Duration,
+  ) -> Option<ApiResponse> {
     let module = {
       let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
       if inner.states.get(id) != Some(&ModuleLifecycle::Active) {
@@ -796,7 +983,17 @@ impl ModuleHost {
       reply_cb,
       ctx,
     );
-    let res = rx.recv().ok()?;
+    let res = match rx.recv_timeout(timeout) {
+      Ok(res) => res,
+      Err(mpsc::RecvTimeoutError::Timeout) => {
+        warn!(
+          "Module `{id}` did not answer its API request within {}s",
+          timeout.as_secs()
+        );
+        return Some(ApiResponse::text(504, "module did not answer in time"));
+      }
+      Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+    };
     if res.code == APERIO_ERR_PANIC {
       self.mark_faulted(id, "panic in handle_api".to_string());
       return Some(ApiResponse::text(500, "module panicked"));

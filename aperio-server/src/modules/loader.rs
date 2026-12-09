@@ -3,13 +3,14 @@
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use aperio_abi::{
-  APERIO_ABI_VERSION, AperioHostApi, AperioModuleDescriptor, ENTRY_SYMBOL, EntryFn,
-};
+use aperio_abi::{APERIO_ABI_VERSION, AperioModuleDescriptor, ENTRY_SYMBOL, EntryFn};
 use aperio_sdk::types::Manifest;
 use libloading::{Library, Symbol};
 use sha2::{Digest, Sha256};
+
+use crate::modules::host_api::{HostContext, ModuleHostApi, build_module_api};
 
 /// Platform shared-library filename extension.
 pub(crate) fn platform_ext() -> &'static str {
@@ -20,6 +21,17 @@ pub(crate) fn platform_ext() -> &'static str {
   } else {
     "so"
   }
+}
+
+/// True when `id` is a well-formed module id: 1 to 64 lowercase ASCII
+/// letters, digits and hyphens. The same rule the CLI applies on install, so
+/// a library can never register under an id that no file name could carry.
+pub(crate) fn valid_module_id(id: &str) -> bool {
+  !id.is_empty()
+    && id.len() <= 64
+    && id
+      .chars()
+      .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// Candidate filenames for a module id `foo-bar` inside `<modules_dir>`.
@@ -56,6 +68,11 @@ pub(crate) fn file_sha256(path: &Path) -> Result<String, String> {
 }
 
 /// Verifies a sibling `<file>.sha256` file unless `allow_unsigned` is true.
+///
+/// This is an integrity check, not a signature: it catches a truncated copy
+/// or a library swapped without its sidecar, but anyone who can write the
+/// modules directory can write both files. That directory is the trust
+/// boundary, which is what [`check_permissions`] guards.
 pub(crate) fn verify_checksum(path: &Path, allow_unsigned: bool) -> Result<String, String> {
   let actual = file_sha256(path)?;
   let checksum_path = PathBuf::from(format!("{}.sha256", path.display()));
@@ -64,7 +81,7 @@ pub(crate) fn verify_checksum(path: &Path, allow_unsigned: bool) -> Result<Strin
       return Ok(actual);
     }
     return Err(format!(
-      "refusing unsigned module {}: missing {} (set modules.allow_unsigned: true for local dev)",
+      "refusing module {}: missing checksum sidecar {} (install it with `aperio-server module install`, or set modules.allow_unsigned: true for local development)",
       path.display(),
       checksum_path.display()
     ));
@@ -86,11 +103,48 @@ pub(crate) fn verify_checksum(path: &Path, allow_unsigned: bool) -> Result<Strin
   Ok(actual)
 }
 
+/// Refuses a library that any local user could have replaced: one that is
+/// itself world-writable, or sits in a world-writable directory. Code loaded
+/// from there runs inside the server with all of its privileges, and the
+/// checksum sidecar next to it proves nothing against whoever wrote both.
+#[cfg(unix)]
+pub(crate) fn check_permissions(path: &Path) -> Result<(), String> {
+  use std::os::unix::fs::PermissionsExt;
+  let world_writable = |p: &Path| -> Result<bool, String> {
+    let meta = std::fs::metadata(p).map_err(|e| format!("stat {}: {e}", p.display()))?;
+    Ok(meta.permissions().mode() & 0o002 != 0)
+  };
+  if world_writable(path)? {
+    return Err(format!(
+      "refusing module {}: the file is writable by every user (chmod o-w it)",
+      path.display()
+    ));
+  }
+  if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+    && world_writable(dir)?
+  {
+    return Err(format!(
+      "refusing module {}: its directory {} is writable by every user (chmod o-w it)",
+      path.display(),
+      dir.display()
+    ));
+  }
+  Ok(())
+}
+
+/// Windows has no mode bits to read; access there is the directory's ACL,
+/// which the installer owns.
+#[cfg(not(unix))]
+pub(crate) fn check_permissions(_path: &Path) -> Result<(), String> {
+  Ok(())
+}
+
 /// Live dynamic module instance backed by an OS shared library.
 ///
 /// Field declaration order matters for `Drop`: `instance` is destroyed inside
-/// `Drop::drop` BEFORE `_library` is dropped so the module's destructor code
-/// remains mapped during teardown.
+/// `Drop::drop` BEFORE `_host_api` and `_library` are dropped, so the
+/// module's destructor can still call the host and its own code remains
+/// mapped during teardown.
 pub(crate) struct DynamicModule {
   pub(crate) id: String,
   pub(crate) version: String,
@@ -101,6 +155,7 @@ pub(crate) struct DynamicModule {
   pub(crate) manifest: Manifest,
   pub(crate) descriptor: *const AperioModuleDescriptor,
   pub(crate) instance: *mut c_void,
+  _host_api: ModuleHostApi,
   _library: Library,
 }
 
@@ -111,11 +166,19 @@ unsafe impl Sync for DynamicModule {}
 
 impl DynamicModule {
   /// Loads and initializes one dynamic module from `path`.
+  ///
+  /// `expected_id` is the id the library was looked up for. A library whose
+  /// descriptor names another id is refused before `create` runs: otherwise a
+  /// file found as `foo` could register as `waf` and stand in for it.
   pub(crate) fn load(
     path: &Path,
-    host_api: *const AperioHostApi,
+    host: &Arc<HostContext>,
     allow_unsigned: bool,
+    expected_id: Option<&str>,
   ) -> Result<Self, String> {
+    if !allow_unsigned {
+      check_permissions(path)?;
+    }
     let sha256 = verify_checksum(path, allow_unsigned)?;
     let library =
       unsafe { Library::new(path).map_err(|e| format!("failed to load {}: {e}", path.display()))? };
@@ -144,27 +207,50 @@ impl DynamicModule {
       .map_err(|_| format!("{} has non-UTF-8 module id", path.display()))?
       .trim()
       .to_string();
-    if id.is_empty() {
-      return Err(format!("{} has empty module id", path.display()));
+    if !valid_module_id(&id) {
+      return Err(format!(
+        "{} declares invalid module id `{id}` (use 1 to 64 lowercase letters, digits and hyphens)",
+        path.display()
+      ));
+    }
+    if let Some(expected) = expected_id
+      && expected != id
+    {
+      return Err(format!(
+        "{} declares module id `{id}` but was loaded as `{expected}`",
+        path.display()
+      ));
     }
     let version = unsafe { desc.version.as_str() }
       .unwrap_or("0.0.0")
       .trim()
       .to_string();
 
-    let instance = (desc.create)(host_api);
+    // Each module gets its own host vtable, whose context names the module:
+    // that is what scopes its KV storage to its own namespace.
+    let host_api = build_module_api(host, &id);
+    let instance = (desc.create)(host_api.as_ptr());
     if instance.is_null() {
       return Err(format!("module `{id}` create() returned null"));
     }
 
     let manifest_res = (desc.manifest)(instance);
     let manifest = if manifest_res.is_ok() {
-      let raw = manifest_res
+      let parsed = manifest_res
         .payload
         .into_local_string()
-        .map_err(|e| format!("module `{id}` invalid manifest utf-8: {e}"))?;
-      serde_json::from_str::<Manifest>(&raw)
-        .map_err(|e| format!("module `{id}` invalid manifest json: {e}"))?
+        .map_err(|e| format!("module `{id}` invalid manifest utf-8: {e}"))
+        .and_then(|raw| {
+          serde_json::from_str::<Manifest>(&raw)
+            .map_err(|e| format!("module `{id}` invalid manifest json: {e}"))
+        });
+      match parsed {
+        Ok(m) => m,
+        Err(e) => {
+          (desc.destroy)(instance);
+          return Err(e);
+        }
+      }
     } else {
       let err = manifest_res
         .payload
@@ -184,6 +270,7 @@ impl DynamicModule {
       manifest,
       descriptor: desc_ptr,
       instance,
+      _host_api: host_api,
       _library: library,
     })
   }
@@ -202,3 +289,7 @@ impl Drop for DynamicModule {
     }
   }
 }
+
+#[cfg(test)]
+#[path = "loader_tests.rs"]
+mod tests;

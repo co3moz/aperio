@@ -863,8 +863,7 @@ impl Attempt<'_> {
           // `inbox` module is active (handled by the dynamic module if loaded).
           if selected.webhook_inbox
             && method_str.eq_ignore_ascii_case("POST")
-            && state.modules.is_active("inbox")
-            && !state.modules.has_dynamic_module("inbox")
+            && state.modules.builtin_should_run("inbox")
           {
             state
               .inbox_store

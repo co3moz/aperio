@@ -262,7 +262,14 @@ pub(crate) async fn ws_handler(
         .token_name
         .clone()
         .unwrap_or_else(|| tunnel_client_ip.to_string());
-      match state.modules.negotiate_client_modules(&label, &specs) {
+      // Off the runtime: activation may read, hash and open libraries.
+      let modules = state.modules.clone();
+      let who = label.clone();
+      let negotiated =
+        tokio::task::spawn_blocking(move || modules.negotiate_client_modules(&who, &specs))
+          .await
+          .unwrap_or_else(|e| Err(format!("module negotiation failed: {e}")));
+      match negotiated {
         Ok(warnings) => {
           for w in warnings {
             warn!("Client {} module negotiation: {}", label, w);
