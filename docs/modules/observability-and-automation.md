@@ -193,7 +193,7 @@ defaults:
 
 ## `edge`
 
-**What it does:** Exposes read-only endpoints (`/aperio/api/edge/ask` for Caddy `on_demand_tls` and `/aperio/api/edge/traefik` for Traefik's HTTP provider) so an external proxy learns connected hostnames dynamically.
+**What it does:** Exposes read-only endpoints (`/aperio/api/edge/ask` for Caddy `on_demand_tls` and `/aperio/api/edge/traefik` for Traefik's HTTP provider) so an external proxy learns connected hostnames dynamically. The server keeps those two paths and hands them to this module, which checks `edge.token` and builds the answers from the host's live hostname inventory; without the module they answer 404, like an edge integration with no token.
 
 **Enable:** `aperio-server module enable edge`
 

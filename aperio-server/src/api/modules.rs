@@ -203,6 +203,7 @@ async fn dispatch_module_api(
     actor,
     caller_ip,
     body: (!body.is_empty()).then_some(body),
+    headers: Vec::new(),
   };
 
   let modules = state.modules.clone();
@@ -233,6 +234,63 @@ async fn dispatch_module_api(
   }
 }
 
+/// A `GET` the host serves outside the dashboard session on a module's
+/// behalf (the edge paths): the module gets the request headers and
+/// authenticates the caller itself. Without the module, 404.
+pub(crate) async fn public_module_api(
+  state: &Arc<AppState>,
+  id: &str,
+  path: &str,
+  query: BTreeMap<String, String>,
+  headers: &HeaderMap,
+  addr: SocketAddr,
+) -> Response {
+  let caller_ip = extract_client_ip(
+    headers,
+    addr.ip(),
+    state.config().trust_proxy,
+    state.config().real_ip_header.as_deref(),
+    &state.config().trusted_proxies,
+  )
+  .to_string();
+  let req = ApiRequest {
+    method: "GET".to_string(),
+    path: path.to_string(),
+    query,
+    org_id: None,
+    role: "public".to_string(),
+    actor: String::new(),
+    caller_ip,
+    body: None,
+    headers: headers
+      .iter()
+      .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
+      .collect(),
+  };
+  let modules = state.modules.clone();
+  let id_owned = id.to_string();
+  let timeout = state.config().gateway_response_timeout;
+  let resp = tokio::task::spawn_blocking(move || modules.handle_api(&id_owned, req, timeout))
+    .await
+    .ok()
+    .flatten();
+  match resp {
+    Some(r) => {
+      let status = StatusCode::from_u16(r.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+      Response::builder()
+        .status(status)
+        .header("content-type", r.content_type)
+        .body(Body::from(r.body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+    }
+    None => (
+      StatusCode::NOT_FOUND,
+      format!("`{id}` is not enabled (its module is not running)"),
+    )
+      .into_response(),
+  }
+}
+
 /// The JSON a module answers `GET path` with for the caller in `headers`,
 /// for a stream topic whose document is a module's. `None` while the module
 /// is not active or does not answer 200.
@@ -252,6 +310,7 @@ pub(crate) async fn module_document(
     actor: state.session_actor(headers).await,
     caller_ip: String::new(),
     body: None,
+    headers: Vec::new(),
   };
   let modules = state.modules.clone();
   let id = id.to_string();

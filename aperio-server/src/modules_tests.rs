@@ -236,6 +236,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
         actor: "tester".to_string(),
         caller_ip: "127.0.0.1".to_string(),
         body: None,
+        headers: Vec::new(),
       },
       Duration::from_secs(10),
     )
@@ -257,6 +258,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
         actor: "tester".to_string(),
         caller_ip: "127.0.0.1".to_string(),
         body: None,
+        headers: Vec::new(),
       },
       Duration::from_secs(10),
     )
@@ -292,6 +294,7 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
         actor: "tester".to_string(),
         caller_ip: "127.0.0.1".to_string(),
         body: None,
+        headers: Vec::new(),
       },
       Duration::from_secs(10),
     )

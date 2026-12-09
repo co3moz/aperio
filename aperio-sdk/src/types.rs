@@ -273,6 +273,11 @@ pub struct ApiRequest {
   pub caller_ip: String,
   #[serde(default)]
   pub body: Option<String>,
+  /// Request headers, for a route the host serves outside the dashboard
+  /// session (where the module authenticates the caller itself). Empty for
+  /// dashboard calls, whose caller the host has already authenticated.
+  #[serde(default)]
+  pub headers: Vec<(String, String)>,
 }
 
 /// Response returned by a module's `handle_api`.

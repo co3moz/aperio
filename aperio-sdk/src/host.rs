@@ -183,6 +183,24 @@ impl Host {
     ) == 1
   }
 
+  /// The hostnames connected clients serve (sorted, deduplicated); with
+  /// `include_offline`, also those an unexpired token permits.
+  pub fn served_hostnames(&self, include_offline: bool) -> Vec<String> {
+    let Some(api) = self.api() else {
+      return Vec::new();
+    };
+    let res = (api.served_hostnames)(api.host_ctx, i32::from(include_offline));
+    if !res.is_ok() {
+      return Vec::new();
+    }
+    res
+      .payload
+      .into_local_string()
+      .ok()
+      .and_then(|s| serde_json::from_str(&s).ok())
+      .unwrap_or_default()
+  }
+
   /// Reads a live metrics snapshot from the host server.
   pub fn read_metrics(&self) -> Option<MetricsSnapshot> {
     let api = self.api()?;

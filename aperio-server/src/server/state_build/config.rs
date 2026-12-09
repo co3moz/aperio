@@ -322,21 +322,6 @@ pub(crate) fn build_config(
     scaling_allow_http: s.scaling.allow_http,
     scaling_allow_private: s.scaling.allow_private,
     scaling_record_ttl: secs(s.scaling.record_ttl),
-    edge_token: s.edge.token.clone().filter(|t| !t.trim().is_empty()),
-    edge_service_url: s.edge.service_url.clone().filter(|v| !v.trim().is_empty()),
-    edge_entrypoints: s
-      .edge
-      .entrypoints
-      .iter()
-      .map(|v| v.trim().to_string())
-      .filter(|v| !v.is_empty())
-      .collect(),
-    edge_cert_resolver: s
-      .edge
-      .cert_resolver
-      .clone()
-      .filter(|v| !v.trim().is_empty()),
-    edge_include_offline: s.edge.include_offline,
     random_subdomain_suffix,
     client_down_threshold: secs(s.gateway.client_down_threshold).max(Duration::from_secs(1)),
     tunnel_compression: s.advanced.compression,

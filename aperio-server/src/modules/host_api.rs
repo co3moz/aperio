@@ -270,6 +270,7 @@ pub(crate) fn build_module_api(shared: &Arc<HostContext>, module_id: &str) -> Mo
     dispatch_request: host_dispatch_request,
     notify_changed: host_notify_changed,
     scope_allows: host_scope_allows,
+    served_hostnames: host_served_hostnames,
   });
   ModuleHostApi { _ctx: ctx, api }
 }
@@ -449,6 +450,52 @@ extern "C" fn host_scope_allows(
       .unwrap_or(false)
   });
   i32::from(allowed)
+}
+
+extern "C" fn host_served_hostnames(host: *const c_void, include_offline: i32) -> AperioResult {
+  let Some(ctx) = (unsafe { ctx_ref(host) }) else {
+    return AperioResult::err(APERIO_ERR, "null host context");
+  };
+  let Some((state, rt)) = ctx.shared.upgrade_state() else {
+    return AperioResult::ok_string("[]".to_string());
+  };
+  // Answered on the runtime from a module hook's thread, like `scope_allows`.
+  let hosts = std::thread::scope(|s| {
+    s.spawn(|| rt.block_on(served_hostnames(&state, include_offline == 1)))
+      .join()
+      .unwrap_or_default()
+  });
+  match serde_json::to_string(&hosts) {
+    Ok(json) => AperioResult::ok_string(json),
+    Err(e) => AperioResult::err(APERIO_ERR, format!("hostnames json error: {e}")),
+  }
+}
+
+/// The hostnames connected clients serve, sorted and deduplicated, and with
+/// `include_offline` those an unexpired token permits as well (`*` aside).
+/// Connected rather than routable: a client whose backend fails its probe
+/// still owns its hostname, and an edge withdrawing its route or certificate
+/// would turn a recoverable 504 into a TLS failure.
+pub(crate) async fn served_hostnames(state: &AppState, include_offline: bool) -> Vec<String> {
+  let mut hosts: Vec<String> = {
+    let clients = state.clients.read().await;
+    clients
+      .values()
+      .flat_map(|c| c.effective_hostnames().into_iter().cloned())
+      .collect()
+  };
+  if include_offline {
+    let store = state.token_store.lock().await;
+    for token in store.list() {
+      if token.is_expired() {
+        continue;
+      }
+      hosts.extend(token.hostnames.iter().filter(|h| *h != "*").cloned());
+    }
+  }
+  hosts.sort();
+  hosts.dedup();
+  hosts
 }
 
 extern "C" fn host_read_metrics(host: *const c_void) -> AperioResult {

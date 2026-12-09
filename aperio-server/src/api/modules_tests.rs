@@ -14,6 +14,7 @@ fn post(org: Option<&str>, hostname: &str) -> ApiRequest {
     actor: "tester".to_string(),
     caller_ip: "127.0.0.1".to_string(),
     body: Some(serde_json::json!({ "hostname": hostname, "enabled": true }).to_string()),
+    headers: Vec::new(),
   }
 }
 

@@ -171,6 +171,7 @@ fn the_api_refuses_a_bad_pattern_the_master_wildcard_and_an_absurd_window() {
     actor: "tester".to_string(),
     caller_ip: "127.0.0.1".to_string(),
     body: Some(body.to_string()),
+    headers: Vec::new(),
   };
   let bad = m.handle_api(req(
     None,

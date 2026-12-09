@@ -327,6 +327,11 @@ pub struct AperioHostApi {
   /// take a hostname from a tenant (a share link, a maintenance flag).
   pub scope_allows:
     extern "C" fn(host: *const c_void, org: AperioSlice, hostname: AperioSlice) -> i32,
+
+  /// The hostnames connected clients serve, sorted and deduplicated, as a
+  /// JSON array; with `include_offline` (`1`) also those an unexpired token
+  /// permits that no client serves right now.
+  pub served_hostnames: extern "C" fn(host: *const c_void, include_offline: i32) -> AperioResult,
 }
 
 // Safety: `AperioHostApi` is an immutable vtable of thread-safe C functions

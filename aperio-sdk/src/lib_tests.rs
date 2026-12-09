@@ -116,7 +116,12 @@ fn dummy_host_api() -> abi::AperioHostApi {
     dispatch_request: noop_dispatch,
     notify_changed: noop_notify,
     scope_allows: noop_scope,
+    served_hostnames: noop_hostnames,
   }
+}
+
+extern "C" fn noop_hostnames(_host: *const c_void, _include_offline: i32) -> abi::AperioResult {
+  abi::AperioResult::ok_string("[]".to_string())
 }
 
 extern "C" fn noop_scope(

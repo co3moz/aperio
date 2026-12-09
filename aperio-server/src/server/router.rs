@@ -584,16 +584,6 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
       "/aperio/api/edge/traefik",
       get(crate::api::edge::edge_traefik_handler),
     );
-  if state.config().edge_token.is_some() {
-    info!(
-      "Edge integration enabled at /aperio/api/edge/ask and /aperio/api/edge/traefik{}",
-      if state.config().edge_service_url.is_some() {
-        ""
-      } else {
-        " (set edge.service_url for the Traefik document)"
-      }
-    );
-  }
 
   // The source-IP deny list, outside every route and every other check: a
   // blocked address must not reach a handler, spend a rate-limit bucket,
