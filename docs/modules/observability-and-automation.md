@@ -77,7 +77,7 @@ otel_bridge:
 
 ## `alerts`
 
-**What it does:** Evaluates built-in error-rate and client-down thresholds plus custom metric rules (`connected_clients`, `pending_requests`, `store_bytes`, Linux `rss_bytes`), emitting `alert_triggered` and `alert_resolved`.
+**What it does:** Evaluates built-in error-rate and client-down thresholds plus custom metric rules (`connected_clients`, `pending_requests`, `store_bytes`, Linux `rss_bytes`), emitting `alert_triggered` and `alert_resolved`. It reads the server's `alerts` settings section; the server itself no longer alerts, so without this module those settings are kept (and checked when written) but nothing evaluates them.
 
 **Enable:** `aperio-server module enable alerts`
 

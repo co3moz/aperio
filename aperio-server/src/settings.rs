@@ -266,8 +266,6 @@ pub(crate) struct ServerConfig {
   /// What the server does for a hostname by itself: answers, policy on
   /// proxied traffic, fallbacks, pages and maintenance windows (`sites`).
   pub(crate) sites: crate::sites::Sites,
-  /// Operator-defined alert rules (`alert_rules:`).
-  pub(crate) alert_rules: crate::alert_rules::AlertRules,
   /// Source IPs refused at the outermost layer (`denied_ips:`).
   pub(crate) denied_ips: crate::deny_list::DenyList,
   /// Announce the serving client, organization and token to the backend.

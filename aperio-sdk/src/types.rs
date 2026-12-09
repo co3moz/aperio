@@ -335,6 +335,20 @@ pub struct MetricsSnapshot {
   pub services_up: Vec<String>,
   #[serde(default)]
   pub services_down: Vec<String>,
+  /// Tunnel clients currently connected.
+  #[serde(default)]
+  pub connected_clients: u64,
+  /// Proxied requests waiting on a client's answer.
+  #[serde(default)]
+  pub pending_requests: u64,
+  /// Resident memory of the server process; `None` where the platform cannot
+  /// say (only Linux reports it).
+  #[serde(default)]
+  pub rss_bytes: Option<u64>,
+  /// Every service entity's availability, `"up"`, `"degraded"` or `"down"`,
+  /// keyed by service name (or stable client id), the way uptime keys them.
+  #[serde(default)]
+  pub services: BTreeMap<String, String>,
 }
 
 /// Request sent through a connected client tunnel via [`crate::Host::dispatch_request`].

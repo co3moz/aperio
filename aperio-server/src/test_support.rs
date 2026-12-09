@@ -202,7 +202,6 @@ pub(crate) fn test_config() -> ServerConfig {
     audit_max_files: 3,
     ui_language: "en".to_string(),
     sites: Default::default(),
-    alert_rules: Default::default(),
     denied_ips: Default::default(),
     identity_headers: false,
     visitor_identity_headers: false,

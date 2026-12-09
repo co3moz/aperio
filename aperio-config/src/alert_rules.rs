@@ -1,5 +1,9 @@
-//! Operator-defined alert rules (the `alert_rules:` section of
-//! `aperio-server.yaml`, planned_features #49).
+//! Operator-defined alert rules (`alerts.rules` of the server settings,
+//! planned_features #49).
+//!
+//! Shared by the server, which refuses a settings document whose rules do not
+//! compile, and the `alerts` module, which evaluates them. Pure logic: no
+//! measurement and no clock of its own.
 //!
 //! Two threshold rules were built in, error rate and client-down, and every
 //! other thing an operator might want to be told about needed another pair of
@@ -27,7 +31,7 @@ use std::time::{Duration, Instant};
 /// loop can read cheaply on its own tick; nothing here needs a new
 /// measurement or a new background task.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Metric {
+pub enum Metric {
   /// Tunnel clients currently connected.
   ConnectedClients,
   /// Proxied requests in flight.
@@ -49,7 +53,7 @@ impl Metric {
     }
   }
 
-  pub(crate) fn as_str(self) -> &'static str {
+  pub fn as_str(self) -> &'static str {
     match self {
       Metric::ConnectedClients => "connected_clients",
       Metric::PendingRequests => "pending_requests",
@@ -60,14 +64,14 @@ impl Metric {
 
   /// True where this quantity cannot be read on the running platform, so the
   /// operator is told at startup rather than wondering why a rule is quiet.
-  pub(crate) fn readable_here(self) -> bool {
+  pub fn readable_here(self) -> bool {
     !matches!(self, Metric::RssBytes) || cfg!(target_os = "linux")
   }
 }
 
 /// One `alert_rules:` entry as written in the file.
 #[derive(Deserialize, Clone, Debug)]
-pub(crate) struct RuleRaw {
+pub struct RuleRaw {
   name: String,
   metric: String,
   above: Option<f64>,
@@ -78,21 +82,21 @@ pub(crate) struct RuleRaw {
 
 /// One compiled rule.
 #[derive(Clone, Debug)]
-pub(crate) struct Rule {
+pub struct Rule {
   /// Names the alert: it becomes the event's `kind`, so it is what a webhook
   /// receiver switches on.
-  pub(crate) name: String,
-  pub(crate) metric: Metric,
+  pub name: String,
+  pub metric: Metric,
   /// The bound, and which side of it fires.
-  pub(crate) threshold: f64,
-  pub(crate) above: bool,
+  pub threshold: f64,
+  pub above: bool,
   /// How long the condition must hold, in either direction.
-  pub(crate) sustain: Duration,
+  pub sustain: Duration,
 }
 
 impl Rule {
   /// True when `value` is on the firing side of the bound.
-  pub(crate) fn breached(&self, value: f64) -> bool {
+  pub fn breached(&self, value: f64) -> bool {
     if self.above {
       value > self.threshold
     } else {
@@ -103,23 +107,23 @@ impl Rule {
 
 /// The compiled rule list carried in the server configuration.
 #[derive(Default, Clone)]
-pub(crate) struct AlertRules {
+pub struct AlertRules {
   rules: Vec<Rule>,
 }
 
 impl AlertRules {
-  pub(crate) fn is_empty(&self) -> bool {
+  pub fn is_empty(&self) -> bool {
     self.rules.is_empty()
   }
 
-  pub(crate) fn rules(&self) -> &[Rule] {
+  pub fn rules(&self) -> &[Rule] {
     &self.rules
   }
 
   /// Validates and compiles parsed entries. Every rejection names the rule,
   /// because a rule that silently does not fire is the failure this feature
   /// exists to prevent.
-  pub(crate) fn compile(raw: Vec<RuleRaw>) -> Result<Self, String> {
+  pub fn compile(raw: Vec<RuleRaw>) -> Result<Self, String> {
     let mut rules: Vec<Rule> = Vec::with_capacity(raw.len());
     for (i, r) in raw.into_iter().enumerate() {
       let at = |what: &str| format!("alert_rules #{} ({}): {}", i + 1, r.name, what);
@@ -162,7 +166,7 @@ impl AlertRules {
 }
 
 /// Compiles `alerts.rules` of the settings.
-pub(crate) fn from_section(section: Option<serde_yaml::Value>) -> Result<AlertRules, String> {
+pub fn from_section(section: Option<serde_yaml::Value>) -> Result<AlertRules, String> {
   let Some(section) = section else {
     return Ok(AlertRules::default());
   };
@@ -183,12 +187,12 @@ struct RuleState {
 
 /// Tracks every rule's state across ticks and says what changed.
 #[derive(Default)]
-pub(crate) struct RuleTracker {
+pub struct RuleTracker {
   states: HashMap<String, RuleState>,
 }
 
 /// What a tick decided about one rule.
-pub(crate) enum Transition {
+pub enum Transition {
   /// The condition has held long enough: alert.
   Fired,
   /// It has been clear long enough: resolve.
@@ -201,7 +205,7 @@ impl RuleTracker {
   /// `now` is passed in rather than read here so the whole thing is testable
   /// on a clock the test controls, which is the only way to check a sustain
   /// window without sleeping through it.
-  pub(crate) fn observe(&mut self, rule: &Rule, value: f64, now: Instant) -> Option<Transition> {
+  pub fn observe(&mut self, rule: &Rule, value: f64, now: Instant) -> Option<Transition> {
     let breached = rule.breached(value);
     let state = self.states.entry(rule.name.clone()).or_default();
     // A change of side restarts the clock; staying on the same side keeps it.

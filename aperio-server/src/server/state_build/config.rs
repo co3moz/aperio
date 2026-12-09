@@ -292,6 +292,9 @@ pub(crate) fn build_config(
   let failover = s.resilience.failover();
   let outlier = s.resilience.outlier();
 
+  // The rules are the `alerts` module's to evaluate; a document whose rules
+  // do not compile is still refused here, when it is written.
+  aperio_config::alert_rules::from_section(section(&s.alerts.rules))?;
   Ok(ServerConfig {
     token: token.to_string(),
     gateway_timeout: secs(s.gateway.timeout),
@@ -379,7 +382,6 @@ pub(crate) fn build_config(
     audit_max_files: s.audit.max_files as usize,
     ui_language,
     sites: crate::sites::Sites::compile(&s.sites)?,
-    alert_rules: crate::alert_rules::from_section(section(&s.alerts.rules))?,
     denied_ips,
     identity_headers: s.identity_headers.serving,
     visitor_identity_headers: s.identity_headers.visitor,

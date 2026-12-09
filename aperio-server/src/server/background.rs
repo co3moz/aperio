@@ -57,19 +57,8 @@ pub(crate) fn spawn_background(state: &Arc<AppState>) {
       }
     }
   });
-  // Threshold alerting: the two built-in thresholds (`alerts`) and the
-  // operator's own rules (`alerts.rules`), evaluated by one background ticker
-  // that reads both every beat and emits webhook/audit events.
-  for rule in state.config().alert_rules.rules() {
-    if !rule.metric.readable_here() {
-      warn!(
-        "Alert rule '{}' watches {}, which cannot be read on this platform; it will never fire",
-        rule.name,
-        rule.metric.as_str()
-      );
-    }
-  }
-  alerts::spawn(state.clone());
+  // Threshold alerting (`alerts`) is the `alerts` module's: it evaluates on
+  // the module tick below, from the metrics snapshot refreshed before it.
 
   // Token expiry early-warning ticker: emits one `token_expiring`
   // webhook/audit event per token (per expiry window) once its remaining

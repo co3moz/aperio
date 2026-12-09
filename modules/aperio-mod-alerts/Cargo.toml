@@ -12,5 +12,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 aperio-sdk = { path = "../../aperio-sdk" }
+# The `alerts` settings types and the rule compiler the server validates with.
+aperio-config = { path = "../../aperio-config" }
+serde_yaml = "0.9"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

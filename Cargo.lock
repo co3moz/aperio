@@ -164,9 +164,11 @@ dependencies = [
 name = "aperio-mod-alerts"
 version = "0.13.1"
 dependencies = [
+ "aperio-config",
  "aperio-sdk",
  "serde",
  "serde_json",
+ "serde_yaml",
 ]
 
 [[package]]

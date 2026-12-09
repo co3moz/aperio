@@ -72,7 +72,6 @@ fn test_config(metrics_token: Option<String>) -> ServerConfig {
     audit_max_files: 3,
     ui_language: "en".to_string(),
     sites: Default::default(),
-    alert_rules: Default::default(),
     denied_ips: Default::default(),
     identity_headers: false,
     visitor_identity_headers: false,

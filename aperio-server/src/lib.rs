@@ -1,6 +1,4 @@
 mod access_log;
-mod alert_rules;
-mod alerts;
 mod api;
 mod auth;
 mod backup;

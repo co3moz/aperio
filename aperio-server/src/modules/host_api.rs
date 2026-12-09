@@ -428,8 +428,7 @@ async fn collect_metrics(state: &Arc<AppState>) -> MetricsSnapshot {
 
   let active_requests = state.active_proxied_requests.load(Ordering::Relaxed) as u64;
   let active_tunnels = state.active_tunnel_count.load(Ordering::Relaxed) as u64;
-  let db_path = std::path::Path::new(&state.data_dir).join("aperio.db");
-  let store_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+  let store_bytes = crate::api::observe::store_bytes(std::path::Path::new(&state.data_dir));
   let uptime_seconds = state.server_start_time.elapsed().as_secs();
 
   let mut services_up = Vec::new();
@@ -449,6 +448,23 @@ async fn collect_metrics(state: &Arc<AppState>) -> MetricsSnapshot {
     }
   }
 
+  let connected_clients = clients.len() as u64;
+  drop(clients);
+  let pending_requests = state.pending_requests.lock().await.len() as u64;
+  let services = crate::observe_service_availability(state)
+    .await
+    .into_iter()
+    .map(|(name, (status, _org))| {
+      use crate::store::uptime::Availability;
+      let status = match status {
+        Availability::Up => "up",
+        Availability::Degraded => "degraded",
+        Availability::Down => "down",
+      };
+      (name, status.to_string())
+    })
+    .collect();
+
   MetricsSnapshot {
     total_requests: total,
     failed_requests: failed,
@@ -458,6 +474,10 @@ async fn collect_metrics(state: &Arc<AppState>) -> MetricsSnapshot {
     uptime_seconds,
     services_up,
     services_down,
+    connected_clients,
+    pending_requests,
+    rss_bytes: crate::api::observe::process_rss_bytes(),
+    services,
   }
 }
 

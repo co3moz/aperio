@@ -247,21 +247,16 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
     .expect("load aperio_mod_alerts cdylib");
   assert_eq!(loaded_alerts, "alerts");
 
-  // Push alert rules via settings update and query module API.
-  let mut cfg_map = BTreeMap::new();
-  cfg_map.insert(
-    "alerts".to_string(),
-    serde_json::json!({
-      "rules": [
-        { "id": "high-err", "metric": "error_rate_pct", "op": ">", "threshold": 5.0 }
-      ]
-    }),
-  );
-  host.apply_modules(&ModulesSettings {
-    enabled: vec!["inbox".to_string(), "alerts".to_string()],
-    config: cfg_map,
-    ..Default::default()
-  });
+  // Alerting reads the server's `alerts` section, handed to it by the host.
+  let settings: ServerSettings = serde_json::from_value(serde_json::json!({
+    "modules": { "enabled": ["inbox", "alerts"] },
+    "alerts": {
+      "error_rate": 0.05,
+      "rules": [{ "name": "high-err", "metric": "connected_clients", "above": 100 }]
+    }
+  }))
+  .unwrap();
+  host.apply_settings(&settings);
   host.run_tick(1_700_000_000_000);
   let alerts_resp = host
     .handle_api(

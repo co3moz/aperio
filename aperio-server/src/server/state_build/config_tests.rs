@@ -137,7 +137,23 @@ fn sites_that_leave_their_optional_fields_out_build() {
   assert!(c.sites.rate_limit_for(None, "/login", None).is_some());
   assert!(c.sites.has_waf());
   assert!(c.sites.has_maintenance());
-  assert_eq!(c.alert_rules.rules().len(), 1);
+}
+
+#[test]
+fn alert_rules_that_do_not_compile_refuse_the_document() {
+  // The rules are the `alerts` module's to evaluate, but a document carrying
+  // one that cannot work is still refused when it is written.
+  let s = ServerSettings::from_yaml(
+    "alerts:
+  rules:
+    - name: disk
+      metric: nope
+      above: 1
+",
+  )
+  .unwrap();
+  let err = build_config(&s, "tok", &dir()).err().expect("refused");
+  assert!(err.contains("nope"), "{err}");
 }
 
 #[test]
