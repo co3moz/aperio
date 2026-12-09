@@ -114,7 +114,7 @@ services:
 
 **What it does:** Mints stateless, signed, expiring share URLs that grant temporary gate-free access to a hostname and optional path prefix.
 
-**Enable:** `aperio-server module enable share-links`
+**Built in:** part of the visitor gate, which reads the share cookie on every branch and mints the same cookie for a `bearer` secret passed in a URL; it is signed with a key derived from the master token, which no module may hold. There is no module to enable.
 
 **Example (CLI):**
 

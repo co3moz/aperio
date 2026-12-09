@@ -8,8 +8,6 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
-  modules:
-    enabled: [share-links]
   # Share links grant temporary, gate-free access to a site that is otherwise
   # gated. Put a visitor login in front of every route nothing else declares,
   # so there is a gate to bypass with a link (`{method: aperio}` works the

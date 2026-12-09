@@ -43,7 +43,7 @@ access:                                            # Any-of list: first match ad
 
 ### Share Links
 
-With the [`share-links`](modules/identity.md#share-links) module enabled, mint expiring gate-free URLs without creating user accounts:
+Mint expiring gate-free URLs without creating user accounts ([`share-links`](modules/identity.md#share-links), built in):
 
 ```bash
 aperio-client api share --hostname app.example.com --path /docs --expire 1d

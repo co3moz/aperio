@@ -67,15 +67,6 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     reads: &["sites"],
   },
   ModuleCatalogEntry {
-    id: "share-links",
-    category: "identity",
-    tier: ModuleTier::Optional,
-    requires: &[],
-    description: "Signed temporary share links granting gate-free visitor access",
-    settings_sections: &[],
-    reads: &[],
-  },
-  ModuleCatalogEntry {
     id: "waf",
     category: "security",
     tier: ModuleTier::Optional,
@@ -180,6 +171,10 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
 /// was a catalog entry once; a settings document or a client that still names
 /// one is told it is part of the server and needs no module.
 pub const BUILT_IN_FEATURES: &[&str] = &[
+  // The share cookie is the visitor gate's: every gate branch reads it, the
+  // `bearer` query form mints it, and it is signed with a key derived from
+  // the server's master token, which no module may hold.
+  "share-links",
   "tunnels",
   "inspector",
   "stats",

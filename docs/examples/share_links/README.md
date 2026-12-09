@@ -2,7 +2,7 @@
 
 Mint an expiring, signed URL granting temporary access past a `basic` visitor gate without creating an account.
 
-- **Modules:** [`share-links`](../../modules/identity.md#share-links)
+- **Feature:** [`share-links`](../../modules/identity.md#share-links) (built in)
 - **Guide:** [04. Access and Tenants](../../04-access-and-tenants.md#share-links)
 
 ## Run

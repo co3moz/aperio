@@ -9,7 +9,7 @@ A module is code that is not in the server: each one is a library of its own (`.
 - HTTP/1.1, HTTP/2 (gRPC), WebSockets, static file serving, and streaming
 - Hostname/path routing and `sites` (access, answers, timeouts, header edits, canary splits, preview hostnames, alternate servers, failover and outlier detection, server-side targets), load balancing, health probes
 - Private TCP/UDP tunnels (`aperio-client bind`), managed exposes and their policy, and pub/sub messaging over the tunnel
-- Visitor gates and dashboard logins (password, OIDC, passkeys, TOTP, JWT, forward auth), scoped tokens, users, RBAC, organizations and hostname fences, login lockout and admin IP allowlists
+- Visitor gates and dashboard logins (password, OIDC, passkeys, TOTP, JWT, forward auth), share links, scoped tokens, users, RBAC, organizations and hostname fences, login lockout and admin IP allowlists
 - The server's own admission: `limits.ip_rate`, `limits.streams_per_ip`, `security.denied_ips`, and the outbound (SSRF) policy
 - TLS with ACME, the response cache, autoscaling, the request inspector, traffic statistics and topology, the audit trail and logging, OpenTelemetry, backups and retention
 - The dashboard, `/aperio/health`, `/aperio/metrics`, `/aperio/api/explain`, and export/import
@@ -28,7 +28,7 @@ These ids were modules once and are listed in `aperio_config::modules::BUILT_IN_
 | `inbox` | The webhook inbox, with re-fire |
 | `alerts` | Error-rate, client-down and metric alerts |
 | `compression` | The tunnel frame codec |
-| `webhooks`, `analytics`, `share-links`, `edge` | Webhook delivery, latency and uptime analytics, share links, edge proxy integration |
+| `webhooks`, `analytics`, `edge` | Webhook delivery, latency and uptime analytics, edge proxy integration |
 
 A module that changes traffic (`waf`, `rate-limit`, `guard-*`) does nothing until configured or until a site's rules ask for it, so a server that loads every official module behaves as before. A route that site rules cover while the module holding them is not running is answered `503` rather than served unprotected.
 
