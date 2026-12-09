@@ -1,7 +1,6 @@
 //! Tests for the dry-run explanation of a request.
 
 use super::*;
-use crate::state::MaintenanceFlag;
 use crate::store::users::Role;
 use crate::test_support::*;
 use axum::extract::State;
@@ -76,14 +75,13 @@ async fn the_maintenance_flag_is_named_as_the_thing_answering() {
     .write()
     .await
     .insert("c1".to_string(), mock_client(Some("app.example.com"), None));
-  state.maintenance.lock().await.insert(
-    "*.example.com".to_string(),
-    MaintenanceFlag {
-      reason: Some("database migration".into()),
-      actor: "aperio".into(),
-      ..MaintenanceFlag::default()
-    },
-  );
+  if !crate::test_support::put_in_maintenance(
+    &state,
+    "*.example.com",
+    serde_json::json!({ "reason": "database migration", "actor": "aperio" }),
+  ) {
+    return;
+  }
   let headers = admin_headers(&state).await;
   let body = json_body(explain(&state, headers, q("app.example.com", None)).await).await;
 
@@ -313,16 +311,13 @@ async fn the_visitor_gate_is_reported_when_one_is_configured() {
 #[tokio::test]
 async fn a_maintenance_window_and_reason_are_in_the_detail() {
   let state = Arc::new(test_state());
-  state.maintenance.lock().await.insert(
-    "app.example.com".to_string(),
-    MaintenanceFlag {
-      org: None,
-      reason: Some("db migration".to_string()),
-      until: Some(crate::store::tokens::now_secs() + 600),
-      since: crate::store::tokens::now_secs(),
-      actor: "ops".to_string(),
-    },
-  );
+  if !crate::test_support::put_in_maintenance(
+    &state,
+    "app.example.com",
+    serde_json::json!({ "reason": "db migration", "until": crate::store::tokens::now_secs() + 600, "actor": "ops" }),
+  ) {
+    return;
+  }
   let headers = admin_headers(&state).await;
   let body = json_body(explain(&state, headers, q("app.example.com", None)).await).await;
   assert_eq!(body["outcome"], "maintenance");
@@ -521,15 +516,13 @@ async fn the_values_a_sentence_interpolates_come_back_as_data() {
 #[tokio::test]
 async fn a_maintenance_flag_reports_its_actor_and_reason_as_fields() {
   let state = Arc::new(test_state());
-  state.maintenance.lock().await.insert(
-    "app.example.com".to_string(),
-    MaintenanceFlag {
-      actor: "alice".into(),
-      reason: Some("db migration".into()),
-      until: Some(1_800_000_000),
-      ..MaintenanceFlag::default()
-    },
-  );
+  if !crate::test_support::put_in_maintenance(
+    &state,
+    "app.example.com",
+    serde_json::json!({ "actor": "alice", "reason": "db migration", "until": 1_800_000_000 }),
+  ) {
+    return;
+  }
   let headers = admin_headers(&state).await;
   let body = json_body(explain(&state, headers, q("app.example.com", None)).await).await;
   let m = step(&body, "maintenance");

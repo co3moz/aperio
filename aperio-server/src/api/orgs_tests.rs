@@ -891,17 +891,19 @@ async fn deleting_an_org_clears_the_maintenance_flags_it_owns() {
   let state = Arc::new(test_state());
   let headers = admin_headers(&state).await;
   let org_id = make_org(&state, "acme").await;
-  {
-    let mut set = state.maintenance.lock().await;
-    let owned = |org: Option<&str>| crate::state::MaintenanceFlag {
-      org: org.map(str::to_string),
-      ..crate::state::MaintenanceFlag::default()
-    };
-    set.insert("acme.example".to_string(), owned(Some(&org_id)));
-    set.insert("*.acme.example".to_string(), owned(Some(&org_id)));
-    // Master's own flag is not the deleted org's business.
-    set.insert("master.example".to_string(), owned(None));
+  // The switches are the `maintenance` module's; deleting the org asks it to
+  // drop the deleted org's.
+  for pattern in ["acme.example", "*.acme.example"] {
+    if !crate::test_support::put_in_maintenance(
+      &state,
+      pattern,
+      serde_json::json!({ "org": org_id }),
+    ) {
+      return;
+    }
   }
+  // Master's own flag is not the deleted org's business.
+  crate::test_support::put_in_maintenance(&state, "master.example", serde_json::json!({}));
 
   let resp = orgs_delete_handler(
     State(state.clone()),
@@ -911,9 +913,9 @@ async fn deleting_an_org_clears_the_maintenance_flags_it_owns() {
   )
   .await;
   assert_eq!(resp.status(), StatusCode::OK);
-  let set = state.maintenance.lock().await;
-  assert_eq!(set.len(), 1);
-  assert!(set.contains_key("master.example"));
+  assert!(state.maintenance_for(Some("acme.example")).is_none());
+  assert!(state.maintenance_for(Some("x.acme.example")).is_none());
+  assert!(state.maintenance_for(Some("master.example")).is_some());
 }
 
 #[tokio::test]

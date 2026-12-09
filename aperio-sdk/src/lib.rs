@@ -17,9 +17,9 @@ pub mod prelude {
   pub use crate::abi::{
     APERIO_ABI_VERSION, APERIO_ERR, APERIO_ERR_BAD_REQUEST, APERIO_ERR_FORBIDDEN,
     APERIO_ERR_NOT_FOUND, APERIO_ERR_UNAVAILABLE, APERIO_OK, CAP_CERT_RESOLVER, CAP_CLIENT_DECLARE,
-    CAP_EVENTS, CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_REQUEST_ADMITTED, CAP_REQUEST_BODY,
-    CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_RESPONSE_STREAM, CAP_SETTINGS, CAP_TICK, CAP_TUNNEL_MSG,
-    CAP_UI,
+    CAP_EVENTS, CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_QUERY, CAP_REQUEST_ADMITTED,
+    CAP_REQUEST_BODY, CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_RESPONSE_STREAM, CAP_SETTINGS,
+    CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
   };
   pub use crate::host::Host;
   pub use crate::types::*;
@@ -68,6 +68,12 @@ pub trait AperioPlugin: Send + Sync + 'static {
   /// (`CAP_REQUEST_BODY`). `ModifyHeaders` is ignored here.
   fn on_request_body(&self, _req: &RequestView, _body_len: u64) -> RequestDecision {
     RequestDecision::Allow
+  }
+
+  /// Answers a named question from the host (`CAP_QUERY`); `None` for a
+  /// name this module does not answer.
+  fn on_query(&self, _name: &str, _input: &serde_json::Value) -> Option<serde_json::Value> {
+    None
   }
 
   /// Observes a completed HTTP transaction (`CAP_REQUEST_POST`).
@@ -260,6 +266,31 @@ pub mod __private {
     decide_request::<T>(instance, req_json, "on_request_body", |p, r| {
       p.on_request_body(r, body_len)
     })
+  }
+
+  pub extern "C" fn query_trampoline<T: AperioPlugin>(
+    instance: *mut c_void,
+    name: AperioSlice,
+    input_json: AperioSlice,
+  ) -> AperioResult {
+    if instance.is_null() {
+      return AperioResult::err(APERIO_ERR, "null module instance");
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+      let plugin = unsafe { &*(instance as *const T) };
+      let name = unsafe { name.as_str() }.unwrap_or_default();
+      let raw = unsafe { input_json.as_bytes() };
+      let input: serde_json::Value = if raw.is_empty() {
+        serde_json::Value::Null
+      } else {
+        serde_json::from_slice(raw).unwrap_or(serde_json::Value::Null)
+      };
+      match plugin.on_query(name, &input) {
+        Some(answer) => AperioResult::ok_string(answer.to_string()),
+        None => AperioResult::err(APERIO_ERR_NOT_FOUND, "unknown query"),
+      }
+    }))
+    .unwrap_or_else(|_| AperioResult::err(APERIO_ERR_PANIC, "module panicked in on_query"))
   }
 
   pub extern "C" fn request_post_trampoline<T: AperioPlugin>(
@@ -480,6 +511,7 @@ macro_rules! aperio_export_module {
         on_request_pre: Some($crate::__private::request_pre_trampoline::<$plugin_ty>),
         on_request_admitted: Some($crate::__private::request_admitted_trampoline::<$plugin_ty>),
         on_request_body: Some($crate::__private::request_body_trampoline::<$plugin_ty>),
+        on_query: Some($crate::__private::query_trampoline::<$plugin_ty>),
         on_request_post: Some($crate::__private::request_post_trampoline::<$plugin_ty>),
         on_client_declare: Some($crate::__private::client_declare_trampoline::<$plugin_ty>),
         on_tunnel_msg: Some($crate::__private::tunnel_msg_trampoline::<$plugin_ty>),

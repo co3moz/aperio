@@ -148,6 +148,14 @@ impl ConnCtx {
   /// is closed and the client reconnects to a server that no longer offers.
   pub(super) fn on_compression_ack(&self) {
     let client_id = &self.client_id;
+    // Pinned when the offer was sent; an ack with nothing pinned (an offer
+    // this server never made) takes the module's codec if there is one.
+    if let Some(pinned) = self.codec.get() {
+      let _ = pinned;
+      info!("Client {} acknowledged tunnel compression", client_id);
+      self.compress_out.store(true, Ordering::SeqCst);
+      return;
+    }
     let Some(codec) = self.state.modules.frame_codec() else {
       warn!(
         "Client {} acknowledged tunnel compression, but the compression module is no longer loaded; closing the connection so it reconnects uncompressed",

@@ -7,12 +7,12 @@ use super::*;
 
 /// Compiles one window from yaml, as a site's `maintenance` entry.
 fn window(yaml: &str) -> Window {
-  let raw: aperio_config::MaintenanceSchedule = serde_yaml::from_str(yaml).unwrap();
+  let raw: crate::MaintenanceSchedule = serde_yaml::from_str(yaml).unwrap();
   Window::compile(&raw, "maintenance[0]").unwrap()
 }
 
 fn err(yaml: &str) -> String {
-  let raw: aperio_config::MaintenanceSchedule = serde_yaml::from_str(yaml).unwrap();
+  let raw: crate::MaintenanceSchedule = serde_yaml::from_str(yaml).unwrap();
   Window::compile(&raw, "maintenance[0]").expect_err("refused")
 }
 

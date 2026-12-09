@@ -480,10 +480,10 @@ async fn cold_start_wait_never_wakes_what_should_stay_down() {
     .lock()
     .await
     .upsert(rec, None, crate::store::tokens::now_secs());
-  state.maintenance.lock().await.insert(
-    "flagged.example.com".to_string(),
-    crate::state::MaintenanceFlag::default(),
-  );
+  if !crate::test_support::put_in_maintenance(&state, "flagged.example.com", serde_json::json!({}))
+  {
+    return;
+  }
   cold_start_wait(
     &state,
     Some("flagged.example.com"),

@@ -18,6 +18,9 @@ struct PinningSettings {
 pub struct GuardPinningModule {
   host: Host,
   require_device_key: AtomicBool,
+  /// Pinning at all: `security.token_pinning`, or a `modules.config` of its
+  /// own. Loaded but unconfigured, it pins nothing, as the server never did.
+  active: AtomicBool,
 }
 
 impl AperioPlugin for GuardPinningModule {
@@ -29,6 +32,7 @@ impl AperioPlugin for GuardPinningModule {
     Self {
       host,
       require_device_key: AtomicBool::new(false),
+      active: AtomicBool::new(false),
     }
   }
 
@@ -81,10 +85,17 @@ impl AperioPlugin for GuardPinningModule {
       config.require_device_key || server_requires,
       Ordering::Relaxed,
     );
+    self.active.store(
+      server_requires || !settings.config.is_null(),
+      Ordering::Relaxed,
+    );
     Ok(())
   }
 
   fn on_client_declare(&self, decl: &DeclareView) -> DeclareDecision {
+    if !self.active.load(Ordering::Relaxed) {
+      return DeclareDecision::Allow;
+    }
     let Some(token_id) = decl.token_id.as_deref().filter(|s| !s.is_empty()) else {
       return DeclareDecision::Allow;
     };

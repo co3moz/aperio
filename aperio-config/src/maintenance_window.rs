@@ -18,13 +18,13 @@ use chrono::{Datelike, NaiveTime, TimeZone, Weekday};
 
 /// One compiled window.
 #[derive(Clone, Debug)]
-pub(crate) struct Window {
+pub struct Window {
   start: NaiveTime,
   end: NaiveTime,
   /// Weekdays the window may *start* on. Empty = every day.
   days: Vec<Weekday>,
   tz: chrono_tz::Tz,
-  pub(crate) reason: Option<String>,
+  pub reason: Option<String>,
 }
 
 impl Window {
@@ -34,7 +34,7 @@ impl Window {
   /// `days` names the day it *starts*: `22:00 -> 02:00` on Saturday runs into
   /// Sunday morning, and asking whether Sunday is listed would end it at
   /// midnight, which is not what anybody writing that meant.
-  pub(crate) fn active_until(&self, now_secs: u64) -> Option<u64> {
+  pub fn active_until(&self, now_secs: u64) -> Option<u64> {
     let now = chrono::DateTime::from_timestamp(now_secs as i64, 0)?.with_timezone(&self.tz);
     let today = now.weekday();
     let time = now.time();
@@ -80,10 +80,7 @@ impl Window {
   /// Every rejection is a message the operator can act on, because a window
   /// that silently does not fire is a maintenance page nobody sees and a
   /// deploy nobody stopped.
-  pub(crate) fn compile(
-    w: &aperio_config::MaintenanceSchedule,
-    at: &str,
-  ) -> Result<Window, String> {
+  pub fn compile(w: &crate::MaintenanceSchedule, at: &str) -> Result<Window, String> {
     let at = |what: &str| format!("{at}: {what}");
     let parse_time = |v: &str| {
       NaiveTime::parse_from_str(v.trim(), "%H:%M")
@@ -132,5 +129,5 @@ impl Window {
 }
 
 #[cfg(test)]
-#[path = "maintenance_tests.rs"]
+#[path = "maintenance_window_tests.rs"]
 mod tests;

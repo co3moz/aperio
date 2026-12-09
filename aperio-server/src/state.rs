@@ -265,41 +265,6 @@ pub(crate) struct ConnectionState {
   pub(crate) last_disconnect: Option<Instant>,
 }
 
-/// One maintenance flag: who owns it, why it is up, and when it ends.
-///
-/// It started as just the owning organization. The rest is what someone
-/// asking "why is this site 503ing" needs and had to find in a chat log: a
-/// reason, and an expiry, because the flag that causes an outage is the one
-/// switched on for twenty minutes of work and left up.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub(crate) struct MaintenanceFlag {
-  /// The organization that enabled it (`None` = master).
-  pub(crate) org: Option<String>,
-  /// Free text shown on the 503 page and in the dashboard. Empty = none.
-  pub(crate) reason: Option<String>,
-  /// Unix seconds after which the flag stops applying and is swept away.
-  /// `None` = until someone turns it off.
-  pub(crate) until: Option<u64>,
-  /// Unix seconds when it was set, and who set it.
-  pub(crate) since: u64,
-  pub(crate) actor: String,
-}
-
-impl MaintenanceFlag {
-  /// True once `until` has passed. An expired flag serves no request, and is
-  /// removed on the next write rather than on a timer: a sweep that has to be
-  /// scheduled is a sweep that can stop running.
-  pub(crate) fn expired(&self, now: u64) -> bool {
-    self.until.is_some_and(|end| now >= end)
-  }
-
-  /// Seconds until it lifts, for `Retry-After`. `None` when open-ended, where
-  /// the response keeps its fixed fallback rather than promising a time.
-  pub(crate) fn retry_after(&self, now: u64) -> Option<u64> {
-    self.until.map(|end| end.saturating_sub(now).max(1))
-  }
-}
-
 /// Core shared state of the Aperio server, accessed concurrently by multiple handlers.
 /// One served (or refused) request's bookkeeping, handed to the telemetry
 /// collector task instead of being written under four global locks on the
@@ -534,12 +499,6 @@ pub(crate) struct AppState {
   /// organization: the long view of the dashboard's live activity chart, kept
   /// here so it survives a reload and is the same for everyone looking.
   pub(crate) activity: Mutex<Activity>,
-  /// Hostnames and patterns currently in maintenance mode (`*` = every
-  /// hostname, `*.example.com` = every subdomain of it), mapped to what is
-  /// known about each flag. Requests to them get a 503 page even while
-  /// clients are connected. In-memory only, like bind overrides: cleared by a
-  /// server restart.
-  pub(crate) maintenance: Mutex<std::collections::HashMap<String, MaintenanceFlag>>,
   /// Structured access log file (logging.access_log): one JSON line per
   /// proxied request, ready for Loki/ClickHouse ingestion. The same data is
   /// always emitted as structured `aperio_access` tracing events on stdout.

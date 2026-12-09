@@ -128,6 +128,7 @@ pub(crate) const SERVICE_SCOPED_DERIVED: &[&str] = &[
 pub(crate) const CONNECTION_SCOPED: &[&str] = &[
   "tx",
   "disconnect",
+  "frame_codec",
   "connected_at",
   "client_ip",
   "last_ping_at",
@@ -607,6 +608,10 @@ pub(crate) struct ClientHandle {
   /// it connected with is revoked), so the client leaves the routing pool at
   /// once instead of serving until it next reconnects.
   pub(crate) disconnect: Arc<Notify>,
+  /// The frame codec this connection was offered compression with, pinned
+  /// when the offer is sent: a client compresses from the moment it accepts,
+  /// its acknowledgement included, so the codec has to be in place first.
+  pub(crate) frame_codec: Arc<std::sync::OnceLock<crate::modules::FrameCodec>>,
   /// Instant when client connection was established.
   pub(crate) connected_at: Instant,
   /// Client remote IP address.

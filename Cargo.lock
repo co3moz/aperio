@@ -153,6 +153,8 @@ name = "aperio-config"
 version = "0.13.1"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
  "indexmap",
  "regex",
  "schemars",
@@ -218,6 +220,18 @@ dependencies = [
  "aperio-sdk",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "aperio-mod-maintenance"
+version = "0.13.1"
+dependencies = [
+ "aperio-config",
+ "aperio-sdk",
+ "chrono",
+ "serde",
+ "serde_json",
+ "serde_yaml",
 ]
 
 [[package]]

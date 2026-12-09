@@ -31,7 +31,11 @@ fn checksum_sidecar_is_required_and_must_match() {
 
   let err = verify_checksum(&lib, false).unwrap_err();
   assert!(err.contains("missing checksum sidecar"), "{err}");
-  assert!(verify_checksum(&lib, true).is_ok());
+  assert_eq!(
+    verify_checksum(&lib, true).unwrap(),
+    "",
+    "no sidecar, nothing hashed"
+  );
 
   let sidecar = dir.join("aperio_mod_demo.so.sha256");
   std::fs::write(

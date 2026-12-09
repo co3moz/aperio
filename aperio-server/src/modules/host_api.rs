@@ -269,6 +269,7 @@ pub(crate) fn build_module_api(shared: &Arc<HostContext>, module_id: &str) -> Mo
     read_metrics: host_read_metrics,
     dispatch_request: host_dispatch_request,
     notify_changed: host_notify_changed,
+    scope_allows: host_scope_allows,
   });
   ModuleHostApi { _ctx: ctx, api }
 }
@@ -424,6 +425,30 @@ extern "C" fn host_notify_changed(host: *const c_void, org: AperioSlice, topic: 
   };
   let org = unsafe { org.as_str() }.unwrap_or("").trim().to_string();
   state.changed(topic, (!org.is_empty()).then_some(org));
+}
+
+extern "C" fn host_scope_allows(
+  host: *const c_void,
+  org: AperioSlice,
+  hostname: AperioSlice,
+) -> i32 {
+  let Some(ctx) = (unsafe { ctx_ref(host) }) else {
+    return 0;
+  };
+  let Some((state, rt)) = ctx.shared.upgrade_state() else {
+    return 0;
+  };
+  let org = unsafe { org.as_str() }.unwrap_or("").trim().to_string();
+  let hostname = unsafe { hostname.as_str() }.unwrap_or("").to_string();
+  let org = (!org.is_empty()).then_some(org);
+  // Answered on the runtime from a blocking caller (module hooks run on
+  // blocking threads or the API's spawn_blocking).
+  let allowed = std::thread::scope(|s| {
+    s.spawn(|| rt.block_on(state.org_may_act_on_hostname(org.as_deref(), &hostname)))
+      .join()
+      .unwrap_or(false)
+  });
+  i32::from(allowed)
 }
 
 extern "C" fn host_read_metrics(host: *const c_void) -> AperioResult {

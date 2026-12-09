@@ -34,6 +34,7 @@ pub(crate) fn mock_client(hostname_bind: Option<&str>, path_bind: Option<&str>) 
     drain_secs: None,
     tx,
     disconnect: std::sync::Arc::new(tokio::sync::Notify::new()),
+    frame_codec: Default::default(),
     connected_at: Instant::now(),
     client_ip: "127.0.0.1".to_string(),
     declared_client_id: None,

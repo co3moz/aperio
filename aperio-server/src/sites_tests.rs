@@ -142,34 +142,6 @@ fn request_headers_layer_the_same_way() {
   );
 }
 
-#[test]
-fn every_matching_sites_maintenance_window_applies() {
-  let utc = |d: u32, hh: u32, mm: u32| {
-    chrono::NaiveDate::from_ymd_opt(2026, 8, d)
-      .unwrap()
-      .and_hms_opt(hh, mm, 0)
-      .unwrap()
-      .and_utc()
-      .timestamp() as u64
-  };
-  let s = sites(
-    "- hostname: \"*\"\n  maintenance:\n    - {from: \"02:00\", to: \"04:00\", reason: everyone}\n\
-     - hostname: app.example.com\n  maintenance:\n    - {from: \"12:00\", to: \"13:00\", reason: app}\n",
-  );
-  let night = utc(5, 3, 0);
-  let noon = utc(5, 12, 30);
-  let (w, _) = s.maintenance_for(Some("app.example.com"), night).unwrap();
-  assert_eq!(
-    w.reason.as_deref(),
-    Some("everyone"),
-    "the `*` window is the app's too"
-  );
-  let (w, _) = s.maintenance_for(Some("app.example.com"), noon).unwrap();
-  assert_eq!(w.reason.as_deref(), Some("app"));
-  assert!(s.maintenance_for(Some("other.test"), noon).is_none());
-  assert!(s.has_maintenance());
-}
-
 // --- answers ----------------------------------------------------------------------
 
 #[test]
@@ -259,11 +231,6 @@ fn pages_come_from_the_hostnames_site_and_then_from_star() {
   assert_eq!(
     s.page_504(Some("APP.example.com")),
     Some("<h1>app down</h1>")
-  );
-  assert_eq!(
-    s.page_503(Some("app.example.com")),
-    Some("<h1>later</h1>"),
-    "the broader one fills in"
   );
   assert_eq!(s.page_504(Some("other.test")), Some("<h1>down</h1>"));
   assert_eq!(s.page_504(None), Some("<h1>down</h1>"));

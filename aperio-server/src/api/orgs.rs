@@ -658,12 +658,15 @@ pub(crate) async fn orgs_delete_handler(
   // cleared by the organization that set it, and that organization no longer
   // exists, so the hostname would answer 503 until the next restart with no
   // screen anywhere showing why.
-  let cleared = {
-    let mut set = state.maintenance.lock().await;
-    let before = set.len();
-    set.retain(|_, flag| flag.org.as_deref() != Some(id.as_str()));
-    before - set.len()
-  };
+  let cleared = state
+    .modules
+    .query(
+      "maintenance",
+      "maintenance.forget_org",
+      &serde_json::json!({ "org": id }),
+    )
+    .and_then(|v| v["cleared"].as_u64())
+    .unwrap_or(0);
   if cleared > 0 {
     info!(
       "Cleared {} maintenance flag(s) owned by the deleted organization {}",

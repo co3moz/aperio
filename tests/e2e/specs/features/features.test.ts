@@ -195,7 +195,7 @@ export class MultiServiceSpec extends Test({
       body: JSON.stringify({ event: 'invoice.paid' }),
     })
     const inbox = await this.server._api<{ id: string; uri: string; host: string }[]>(
-      '/aperio/api/inbox',
+      '/aperio/api/modules/inbox',
     )
     const entry = inbox.find((e) => e.uri === '/hooks/stripe')
     assert.ok(entry, `no /hooks/stripe entry in ${JSON.stringify(inbox)}`)
@@ -205,18 +205,18 @@ export class MultiServiceSpec extends Test({
 
   async anInboxEntryCanBeReadRefiredAndDeleted() {
     const id = MultiServiceSpec.inboxId
-    const detail = await this.server._api<{ headers: unknown }>(`/aperio/api/inbox/${id}`)
+    const detail = await this.server._api<{ headers: unknown }>(`/aperio/api/modules/inbox/${id}`)
     assert.ok(detail.headers, 'the detail carries the headers')
 
     const refired = await this.server._api<{ status: number }>(
-      `/aperio/api/inbox/${id}/refire`,
+      `/aperio/api/modules/inbox/${id}/refire`,
       { method: 'POST' },
     )
     assert.equal(refired.status, 200, 'the re-fire reached the backend')
 
     const cookie = await this.server._login()
-    await this.server._fetch(`/aperio/api/inbox/${id}`, { method: 'DELETE', headers: { cookie } })
-    const after = await this.server._api<{ id: string }[]>('/aperio/api/inbox')
+    await this.server._fetch(`/aperio/api/modules/inbox/${id}`, { method: 'DELETE', headers: { cookie } })
+    const after = await this.server._api<{ id: string }[]>('/aperio/api/modules/inbox')
     assert.ok(!after.some((e) => e.id === id))
   }
 

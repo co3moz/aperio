@@ -230,7 +230,6 @@ pub(crate) async fn build_state(
       crate::store::tokens::now_secs(),
     )),
     stage_stats: Mutex::new(crate::state::StageStats::default()),
-    maintenance: Mutex::new(std::collections::HashMap::new()),
     access_log,
     duration_histogram: DurationHistogram::default(),
     limit_counters: Default::default(),

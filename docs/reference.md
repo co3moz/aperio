@@ -625,8 +625,6 @@ See [Public listeners](05-traffic-and-tunnels.md#public-listeners). What a calle
 | --- | --- | --- |
 | `POST /aperio/api/cache/purge` | Drops response-cache entries matching a `hostname`, a URI `path_prefix`, and/or a `surrogate_key`; an empty object clears the whole cache (admin only). | a dashboard session or admin key, **the server admin** (`*: admin`) |
 | `GET /aperio/api/cache/stats` | Response-cache entry count, byte size, and hit/miss rate. | a dashboard session or admin key, **the server admin** (`*: admin`) |
-| `GET /aperio/api/maintenance` | Hostnames and patterns currently in maintenance mode (`*` = every hostname, `*.example.com` = every subdomain of it, `*-pi.example.com` = one label's shape). | a dashboard session or admin key (viewer+) |
-| `POST /aperio/api/maintenance` | Turns maintenance mode on/off for a hostname, a `*.example.com` subdomain wildcard, a partial label like `*-pi.example.com`, or `*` (503 page while on). The `*` wildcard is reserved for the master organization, and a named hostname has to be one the caller's organization serves. | a dashboard session or admin key (operator+) |
 | `POST /aperio/api/purge` | Right-to-erasure: deletes traffic records (logs, inspector captures, stats aggregates, cache, access-log lines) matching a hostname, token label, or visitor IP (admin only). | a dashboard session or admin key, **the server admin** (`*: admin`) |
 | `POST /aperio/api/share` | Mints a signed, expiring share link that grants visitors gate-free access to a host/path scope. | a dashboard session or admin key (operator+) |
 

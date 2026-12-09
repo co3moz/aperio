@@ -240,7 +240,7 @@ fn test_token_refresh_presents_the_token_secret_itself() {
 #[test]
 fn test_maintenance_on_off_toggle_the_enabled_flag() {
   let on = call_for(&["maintenance", "on", "app.example.com"]).unwrap();
-  assert_eq!(on.path, "/aperio/api/maintenance");
+  assert_eq!(on.path, "/aperio/api/modules/maintenance");
   assert_eq!(on.body.unwrap()["enabled"], true);
 
   let off = call_for(&["maintenance", "off", "*"]).unwrap();
@@ -486,7 +486,7 @@ fn every_command_family_builds_its_call() {
     (vec!["token", "revoke", "tok-1"], "DELETE", "/tokens/tok-1"),
     (vec!["webhook", "list"], "GET", "/aperio/api/webhooks"),
     (vec!["webhook", "delete", "w-1"], "DELETE", "/webhooks/w-1"),
-    (vec!["inbox", "list"], "GET", "/aperio/api/inbox"),
+    (vec!["inbox", "list"], "GET", "/aperio/api/modules/inbox"),
     (
       vec!["user", "reset-totp", "u-1"],
       "DELETE",

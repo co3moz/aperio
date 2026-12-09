@@ -285,3 +285,7 @@ pub(crate) async fn module_ui_asset_handler(
     None => (StatusCode::NOT_FOUND, "module UI asset not found").into_response(),
   }
 }
+
+#[cfg(test)]
+#[path = "modules_tests.rs"]
+mod tests;

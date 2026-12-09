@@ -401,29 +401,29 @@ pub(crate) async fn explain_handler(
   }
 
   // 1. Maintenance mode, which wins over everything.
-  match state.maintenance_for(Some(&hostname)).await {
+  match state.maintenance_for(Some(&hostname)) {
     Some(flag) => {
-      let mut detail = format!(
-        "503: a maintenance flag set by {} covers this hostname",
-        flag.actor
-      );
-      if let Some(reason) = &flag.reason {
+      let actor = flag["actor"].as_str().unwrap_or("someone").to_string();
+      let reason = flag["reason"].as_str().map(str::to_string);
+      let until = flag["until"].as_u64();
+      let mut detail = format!("503: a maintenance flag set by {actor} covers this hostname");
+      if let Some(reason) = &reason {
         detail.push_str(&format!(" ({reason})"));
       }
-      match flag.until {
+      match until {
         Some(until) => detail.push_str(&format!(", lifting at unix {until}")),
         None => detail.push_str(", until someone turns it off"),
       }
-      let code = match (flag.reason.is_some(), flag.until.is_some()) {
+      let code = match (reason.is_some(), until.is_some()) {
         (true, true) => "maintenance.flagged_reason_until",
         (true, false) => "maintenance.flagged_reason",
         (false, true) => "maintenance.flagged_until",
         (false, false) => "maintenance.flagged",
       };
       let params = serde_json::json!({
-        "actor": flag.actor,
-        "reason": flag.reason,
-        "until": flag.until,
+        "actor": actor,
+        "reason": reason,
+        "until": until,
       });
       decided(
         &mut outcome,

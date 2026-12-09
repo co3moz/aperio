@@ -86,8 +86,6 @@ use utoipa::OpenApi;
     crate::api::clients::client_enabled_handler,
     crate::api::inspector::request_detail_handler,
     crate::api::inspector::request_replay_handler,
-    crate::api::maintenance::maintenance_list_handler,
-    crate::api::maintenance::maintenance_set_handler,
     crate::api::settings::settings_get_handler,
     crate::api::settings::settings_put_handler,
     crate::api::export::export_handler,

@@ -171,7 +171,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Manual maintenance mode switch and recurring timezone maintenance schedules",
     settings_sections: &[],
-    reads: &[],
+    reads: &["sites"],
   },
   ModuleCatalogEntry {
     id: "tls",

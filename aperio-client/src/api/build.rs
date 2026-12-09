@@ -126,7 +126,7 @@ pub(crate) fn build_call(
       Call::delete(format!("/aperio/api/tunnels/{}", id))
     }
 
-    ApiCommand::Maintenance(MaintenanceCmd::List) => Call::get("/aperio/api/maintenance"),
+    ApiCommand::Maintenance(MaintenanceCmd::List) => Call::get("/aperio/api/modules/maintenance"),
     ApiCommand::Maintenance(MaintenanceCmd::On {
       hostname,
       reason,
@@ -139,10 +139,10 @@ pub(crate) fn build_call(
       if let Some(ttl) = ttl {
         body.insert("ttl_seconds".into(), json!(ttl));
       }
-      Call::post("/aperio/api/maintenance", Value::Object(body))
+      Call::post("/aperio/api/modules/maintenance", Value::Object(body))
     }
     ApiCommand::Maintenance(MaintenanceCmd::Off { hostname }) => Call::post(
-      "/aperio/api/maintenance",
+      "/aperio/api/modules/maintenance",
       json!({ "hostname": hostname, "enabled": false }),
     ),
 
@@ -193,13 +193,18 @@ pub(crate) fn build_call(
       Call::post(format!("/aperio/api/webhooks/{}/test", id), Value::Null)
     }
 
-    ApiCommand::Inbox(InboxCmd::List) => Call::get("/aperio/api/inbox"),
-    ApiCommand::Inbox(InboxCmd::Show { id }) => Call::get(format!("/aperio/api/inbox/{}", id)),
-    ApiCommand::Inbox(InboxCmd::Refire { id }) => {
-      Call::post(format!("/aperio/api/inbox/{}/refire", id), Value::Null)
+    ApiCommand::Inbox(InboxCmd::List) => Call::get("/aperio/api/modules/inbox"),
+    ApiCommand::Inbox(InboxCmd::Show { id }) => {
+      Call::get(format!("/aperio/api/modules/inbox/{}", id))
     }
-    ApiCommand::Inbox(InboxCmd::Delete { id }) => Call::delete(format!("/aperio/api/inbox/{}", id)),
-    ApiCommand::Inbox(InboxCmd::Clear) => Call::delete("/aperio/api/inbox"),
+    ApiCommand::Inbox(InboxCmd::Refire { id }) => Call::post(
+      format!("/aperio/api/modules/inbox/{}/refire", id),
+      Value::Null,
+    ),
+    ApiCommand::Inbox(InboxCmd::Delete { id }) => {
+      Call::delete(format!("/aperio/api/modules/inbox/{}", id))
+    }
+    ApiCommand::Inbox(InboxCmd::Clear) => Call::delete("/aperio/api/modules/inbox"),
 
     ApiCommand::User(UserCmd::List) => Call::get("/aperio/api/users"),
     ApiCommand::User(UserCmd::Create(a)) => {

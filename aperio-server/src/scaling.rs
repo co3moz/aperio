@@ -642,7 +642,7 @@ pub(crate) async fn cold_start_wait(
   };
   // Maintenance mode is explicit operator intent: the site is meant to be
   // down, so waking it would fight the operator.
-  if state.maintenance_for(Some(hostname)).await.is_some() {
+  if state.maintenance_for(Some(hostname)).is_some() {
     return;
   }
   let record = {

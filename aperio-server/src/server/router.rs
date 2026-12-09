@@ -9,7 +9,6 @@ use crate::api::clients::{
   uptime_handler,
 };
 use crate::api::inspector::{request_detail_handler, request_replay_handler};
-use crate::api::maintenance::{maintenance_list_handler, maintenance_set_handler};
 use crate::api::metrics::metrics_handler;
 use crate::api::settings::{settings_get_handler, settings_put_handler};
 use crate::api::tokens::{
@@ -199,10 +198,6 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
       .route(
         "/api/admin-keys/{id}",
         axum::routing::delete(crate::api::admin_keys::admin_keys_revoke_handler),
-      )
-      .route(
-        "/api/maintenance",
-        get(maintenance_list_handler).post(maintenance_set_handler),
       )
       .route("/api/explain", get(crate::api::explain::explain_handler))
       .route("/api/share", axum::routing::post(share_create_handler))

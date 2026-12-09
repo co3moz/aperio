@@ -19,7 +19,6 @@ pub(crate) mod explain;
 pub(crate) mod export;
 pub(crate) mod exposes;
 pub(crate) mod inspector;
-pub(crate) mod maintenance;
 pub(crate) mod metrics;
 pub(crate) mod modules;
 pub(crate) mod observe;

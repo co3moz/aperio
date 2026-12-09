@@ -336,11 +336,22 @@ async fn reassign_random_hostnames(state: &Arc<AppState>) {
 /// is no protocol message to stop compression, so disabling only affects
 /// new connections.
 async fn offer_compression_to_connected(state: &Arc<AppState>) {
+  let Some(codec) = state.modules.frame_codec() else {
+    return;
+  };
+  // Each connection pins the codec before it is offered compression: the
+  // client compresses from the moment it accepts.
   let txs: Vec<_> = {
     let clients = state.clients.read().await;
-    clients.values().map(|c| c.tx.clone()).collect()
+    clients
+      .values()
+      .map(|c| {
+        let _ = c.frame_codec.set(codec.clone());
+        c.tx.clone()
+      })
+      .collect()
   };
-  if txs.is_empty() || state.modules.frame_codec().is_none() {
+  if txs.is_empty() {
     return;
   }
   info!(

@@ -230,41 +230,6 @@ async fn the_monthly_quota_adds_both_directions() {
 
 // ----- maintenance windows -----
 
-/// A scheduled window in the settings is consulted.
-///
-/// The guard is `cfg.sites.has_maintenance()`, and negating it
-/// survived: under it the window list is only read when it is *empty*, so
-/// every scheduled window ever written is silently ignored. Nothing else
-/// notices, because the runtime flag path still works and that is what the
-/// dashboard uses; the scheduled windows just quietly stop existing.
-#[tokio::test]
-async fn a_scheduled_window_in_the_settings_puts_the_host_into_maintenance() {
-  // A window covering the whole day, every day, so the test does not depend
-  // on when it runs.
-  let mut cfg = crate::test_support::test_config();
-  cfg.sites = crate::test_support::sites(
-    "- hostname: app.example.com\n  maintenance:\n    - {from: '00:00', to: '23:59', reason: scheduled}\n",
-  );
-  assert!(
-    cfg.sites.has_maintenance(),
-    "the fixture must actually parse, or this test proves nothing"
-  );
-  let state = crate::test_support::test_state_with(cfg);
-
-  let flag = state
-    .maintenance_for(Some("app.example.com"))
-    .await
-    .expect("the window covers this host right now");
-  assert_eq!(flag.reason.as_deref(), Some("scheduled"));
-  assert!(
-    state
-      .maintenance_for(Some("other.example.com"))
-      .await
-      .is_none(),
-    "a window naming one host does not cover another"
-  );
-}
-
 // ----- the token buckets' arithmetic and boundaries (planned_features #146)
 // ---------------------------------------------------------------------------
 //

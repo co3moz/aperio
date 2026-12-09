@@ -37,10 +37,8 @@ use crate::headers::HeaderTransforms;
 use crate::routing::{normalize_path_bind, path_matches_bind};
 
 mod canary;
-mod maintenance;
 
 pub(crate) use canary::{CanaryRule, Side};
-pub(crate) use maintenance::Window;
 
 /// The largest page a site may carry, in bytes.
 const MAX_PAGE_BYTES: usize = 512 * 1024;
@@ -185,8 +183,9 @@ pub(crate) struct Site {
   pub(crate) waf: bool,
   pub(crate) fallback: Option<Redirect>,
   page_504: Option<String>,
-  page_503: Option<String>,
-  maintenance: Vec<Window>,
+  /// True when the site sets `pages.maintenance` or `maintenance` windows,
+  /// which the `maintenance` module serves.
+  pub(crate) maintenance: bool,
   /// How specific the match is, higher first: the hostname's kind, then the
   /// path's length.
   rank: (u32, usize),
@@ -402,29 +401,6 @@ impl Sites {
   /// This hostname's `504` page, or the broadest one set.
   pub(crate) fn page_504(&self, host: Option<&str>) -> Option<&str> {
     self.hostwide(host).find_map(|s| s.page_504.as_deref())
-  }
-
-  /// This hostname's `503` page, or the broadest one set.
-  pub(crate) fn page_503(&self, host: Option<&str>) -> Option<&str> {
-    self.hostwide(host).find_map(|s| s.page_503.as_deref())
-  }
-
-  /// A maintenance window running now for this hostname, with the unix
-  /// second it ends: the most specific site's first, then the broader ones.
-  pub(crate) fn maintenance_for(
-    &self,
-    host: Option<&str>,
-    now_secs: u64,
-  ) -> Option<(&Window, u64)> {
-    self
-      .hostwide(host)
-      .flat_map(|s| s.maintenance.iter())
-      .find_map(|w| w.active_until(now_secs).map(|until| (w, until)))
-  }
-
-  /// True when some site has a maintenance window (the fast path).
-  pub(crate) fn has_maintenance(&self) -> bool {
-    self.sites.iter().any(|s| !s.maintenance.is_empty())
   }
 }
 
@@ -654,12 +630,11 @@ fn compile_site(i: usize, raw: &aperio_config::Site) -> Result<Site, String> {
     ),
   };
 
-  let maintenance = raw
-    .maintenance
-    .iter()
-    .enumerate()
-    .map(|(j, w)| Window::compile(w, &format!("maintenance[{j}]")).map_err(err))
-    .collect::<Result<Vec<_>, _>>()?;
+  for (j, w) in raw.maintenance.iter().enumerate() {
+    aperio_config::maintenance_window::Window::compile(w, &format!("maintenance[{j}]"))
+      .map_err(err)?;
+  }
+  let maintenance = page_503.is_some() || !raw.maintenance.is_empty();
 
   let site = Site {
     rank: (host_rank(&hostname), path.as_deref().map_or(0, str::len)),
@@ -674,7 +649,6 @@ fn compile_site(i: usize, raw: &aperio_config::Site) -> Result<Site, String> {
     waf,
     fallback,
     page_504,
-    page_503,
     maintenance,
   };
   let sets_something = site.access.is_some()
@@ -686,8 +660,7 @@ fn compile_site(i: usize, raw: &aperio_config::Site) -> Result<Site, String> {
     || site.waf
     || site.fallback.is_some()
     || site.page_504.is_some()
-    || site.page_503.is_some()
-    || !site.maintenance.is_empty();
+    || site.maintenance;
   if !sets_something {
     return Err(err(
       "sets nothing; a site needs who may reach it (`access`), an answer (`redirect`, \

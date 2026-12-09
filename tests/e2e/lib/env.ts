@@ -28,6 +28,11 @@ export function binary(name: string, override?: string): string {
 }
 
 export const SERVER_BIN = binary('aperio-server', process.env.APERIO_SERVER_BIN)
+
+/** Where cargo put the official module libraries (`cargo build --workspace
+ *  --lib`): the fixture server loads them from here, the way an installed
+ *  server loads them from its modules directory. */
+export const MODULES_DIR = join(targetDir(), 'debug')
 export const CLIENT_BIN = binary('aperio-client', process.env.APERIO_CLIENT_BIN)
 
 /**

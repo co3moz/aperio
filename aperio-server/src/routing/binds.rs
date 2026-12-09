@@ -169,27 +169,8 @@ pub(crate) fn random_subdomain_hostname_seeded(pattern: &str, seed: &str) -> Str
   pattern.replacen('*', &label, 1)
 }
 
-pub(crate) fn normalize_hostname_bind(host: &str) -> Option<String> {
-  const MAX_HOSTNAME_LEN: usize = 253;
-
-  let trimmed = host.trim().trim_end_matches('.').to_ascii_lowercase();
-  // Strip a port suffix (not applicable to bracketed IPv6 literals).
-  let without_port = match trimmed.split_once(':') {
-    Some((h, port)) if !h.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => h.to_string(),
-    _ => trimmed,
-  };
-  if without_port.is_empty() || without_port.len() > MAX_HOSTNAME_LEN {
-    return None;
-  }
-  let valid = without_port
-    .split('.')
-    .all(|label| !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
-  if !valid {
-    warn!("Rejected hostname_bind with invalid format: {}", host);
-    return None;
-  }
-  Some(without_port)
-}
+/// Validates and normalizes a hostname bind; shared with the modules.
+pub(crate) use aperio_config::site_rules::normalize_hostname_bind;
 
 /// Extracts the request hostname from the `Host` header (lowercased, port
 /// stripped). Returns `None` when the header is absent or malformed.

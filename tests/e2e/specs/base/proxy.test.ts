@@ -152,7 +152,7 @@ export class MaintenanceSpec extends Test({
   },
 }) {
   async _maintenance(enabled: boolean) {
-    const res = await this.server._api<{ status?: string }>('/aperio/api/maintenance', {
+    const res = await this.server._api<{ status?: string }>('/aperio/api/modules/maintenance', {
       method: 'POST',
       body: JSON.stringify({ hostname: HOST, enabled }),
     })

@@ -156,7 +156,7 @@ impl Topic {
       Topic::Webhooks => "/api/webhooks",
       Topic::Deliveries => "/api/webhooks/deliveries",
       Topic::Inbox => "/api/modules/inbox",
-      Topic::Maintenance => "/api/maintenance",
+      Topic::Maintenance => "/api/modules/maintenance",
       Topic::Scaling => "/api/scaling",
       Topic::Orgs => "/api/orgs",
       Topic::Subscribers => "/api/subscribers",
@@ -330,11 +330,9 @@ impl Topic {
       Topic::Inbox => crate::api::modules::module_document(state, "inbox", "/", &h)
         .await
         .or_else(|| Some(serde_json::json!([]))),
-      Topic::Maintenance => to_value(
-        crate::api::maintenance::maintenance_list_handler(s, h)
-          .await
-          .0,
-      ),
+      Topic::Maintenance => crate::api::modules::module_document(state, "maintenance", "/", &h)
+        .await
+        .or_else(|| Some(serde_json::json!([]))),
       Topic::Scaling => body_json(crate::api::scaling::scaling_list_handler(s, h).await).await,
       Topic::Orgs => body_json(crate::api::orgs::orgs_list_handler(s, h).await).await,
       Topic::Subscribers => to_value(crate::api::publish::subscribers_handler(s, h).await.0),

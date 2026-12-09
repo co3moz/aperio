@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use super::client::ClientHandle;
 use super::limits::{RateLimitState, gc_token_daily_bytes, gc_token_rate};
-use super::{AppState, MaintenanceFlag, RateCost};
+use super::{AppState, RateCost};
 
 /// How long an idle rate bucket is kept before a sweep drops it.
 const BUCKET_TTL: Duration = Duration::from_secs(600);
@@ -254,61 +254,16 @@ impl AppState {
       .retain(|info| info.expires_at > now_secs);
   }
 
-  /// The maintenance flag in force for `host`, if any: an exact entry, a
-  /// `*.suffix` wildcard covering it, or the server-wide `*`.
-  ///
-  /// One place rather than two, because there were two and they disagreed:
-  /// the proxy matched wildcards and the autoscaler still asked
-  /// `contains_key`, so a `*.robogon.com` flag served the 503 page and woke a
-  /// scaled-to-zero service behind it at the same time.
-  ///
-  /// An expired flag simply does not match. It is not swept here: this is the
-  /// read path holding a lock every request shares, and the write paths
-  /// (setting a flag, listing them, deleting an organization) drop them.
-  pub(crate) async fn maintenance_for(&self, host: Option<&str>) -> Option<MaintenanceFlag> {
-    let now = crate::store::tokens::now_secs();
-    // A scheduled window from the config file, if one is running. Checked
-    // first and without taking the flag lock, so the common case of a server
-    // with windows and no ad-hoc flag costs one list scan. A runtime flag can
-    // still be raised during a window; it simply says the same thing.
-    let cfg = self.config();
-    if cfg.sites.has_maintenance()
-      && let Some((window, until)) = cfg.sites.maintenance_for(host, now)
-    {
-      return Some(MaintenanceFlag {
-        org: None,
-        reason: window.reason.clone(),
-        until: Some(until),
-        since: now,
-        // Named so the dashboard and the 503 page can tell an operator's
-        // switch from the schedule doing what it was told.
-        actor: "schedule".to_string(),
-      });
-    }
-    let set = self.maintenance.lock().await;
-    if set.is_empty() {
-      return None;
-    }
-    set
-      .iter()
-      .filter(|(_, flag)| !flag.expired(now))
-      .find(|(pattern, _)| {
-        if *pattern == "*" {
-          return true;
-        }
-        host.is_some_and(|h| {
-          // An exact flag first, since that is the common case and needs no
-          // matching, then anything with a placeholder in it: `*.robogon.com`
-          // is one switch for every service under a domain, and the partial
-          // shape (`*-pi.robogon.com`) is accepted by the same normalizer the
-          // set handler runs, so it has to match here too. This arm used to
-          // take only the `*.` shape, which made a partial flag a stored 200
-          // that never served a single 503.
-          *pattern == h
-            || (pattern.contains('*') && crate::store::orgs::pattern_matches_host(pattern, h))
-        })
-      })
-      .map(|(_, flag)| flag.clone())
+  /// Whether `host` is in maintenance, as the `maintenance` module says
+  /// (`maintenance.active`): a switch or a running window. `None` when it is
+  /// not; nothing is in maintenance without the module.
+  pub(crate) fn maintenance_for(&self, host: Option<&str>) -> Option<serde_json::Value> {
+    let answer = self.modules.query(
+      "maintenance",
+      "maintenance.active",
+      &serde_json::json!({ "host": host }),
+    )?;
+    (answer["active"] == true).then_some(answer)
   }
 
   /// The quota record for a child org (None for master or an unknown id).

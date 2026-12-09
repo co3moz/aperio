@@ -5,7 +5,7 @@ import { createWriteStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { SERVER_BIN, freePort, waitFor } from './env.js'
+import { MODULES_DIR, SERVER_BIN, freePort, waitFor } from './env.js'
 import { send, sendRaw, type Fetched, type Options } from './http.js'
 
 /**
@@ -33,6 +33,10 @@ const FIXTURE_SETTINGS: Settings = {
   gateway: { timeout: '3s' },
   uptime: { tick: '1s' },
   webhooks: { retry_schedule: ['0s'] },
+  // The official modules, straight from the build: what the server no longer
+  // does itself (the inbox, maintenance, alerting, ...) it does through them.
+  // Built libraries carry no checksum sidecar, hence `allow_unsigned`.
+  modules: { dir: MODULES_DIR, allow_unsigned: true },
 }
 
 /** `over` merged into `base`, section by section; a list or a scalar in

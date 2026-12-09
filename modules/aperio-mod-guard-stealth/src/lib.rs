@@ -37,7 +37,10 @@ impl AperioPlugin for GuardStealthModule {
   fn new(host: Host) -> Self {
     Self {
       _host: host,
-      settings: RwLock::new(StealthSettings::default()),
+      settings: RwLock::new(StealthSettings {
+        strip_headers: Vec::new(),
+        ..StealthSettings::default()
+      }),
     }
   }
 
@@ -68,11 +71,16 @@ impl AperioPlugin for GuardStealthModule {
 
   fn on_settings(&self, settings: ModuleSettings) -> Result<(), String> {
     let value = settings.config;
-    if value.is_null() {
-      return Ok(());
-    }
-    let parsed: StealthSettings =
-      serde_json::from_value(value).map_err(|e| format!("invalid guard-stealth settings: {e}"))?;
+    // Unconfigured, it strips nothing: loading a module must not change what
+    // backends receive until an operator says what to strip.
+    let parsed: StealthSettings = if value.is_null() {
+      StealthSettings {
+        strip_headers: Vec::new(),
+        ..StealthSettings::default()
+      }
+    } else {
+      serde_json::from_value(value).map_err(|e| format!("invalid guard-stealth settings: {e}"))?
+    };
     if let Ok(mut guard) = self.settings.write() {
       *guard = parsed;
     }

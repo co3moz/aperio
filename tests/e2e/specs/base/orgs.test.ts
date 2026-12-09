@@ -220,21 +220,21 @@ export class HostnameFenceSpec extends Test({
 
     // Maintenance is wanted precisely when nothing of the org is connected.
     assert.equal(
-      await this._status('/aperio/api/maintenance', 'POST', {
+      await this._status('/aperio/api/modules/maintenance', 'POST', {
         hostname: 'fenced.e2e.local',
         enabled: true,
       }),
       200,
     )
     assert.equal(
-      await this._status('/aperio/api/maintenance', 'POST', {
+      await this._status('/aperio/api/modules/maintenance', 'POST', {
         hostname: 'evil.e2e.local',
         enabled: true,
       }),
       403,
     )
     assert.equal(
-      await this._status('/aperio/api/maintenance', 'POST', {
+      await this._status('/aperio/api/modules/maintenance', 'POST', {
         hostname: '*.fenced.e2e.local',
         enabled: true,
       }),
@@ -242,7 +242,7 @@ export class HostnameFenceSpec extends Test({
       'a subdomain wildcard needs a fence that owns the subtree',
     )
     assert.equal(
-      await this._status('/aperio/api/maintenance', 'POST', {
+      await this._status('/aperio/api/modules/maintenance', 'POST', {
         hostname: '*.e2e.local',
         enabled: true,
       }),
@@ -250,7 +250,7 @@ export class HostnameFenceSpec extends Test({
       'a subtree wider than the fence is refused',
     )
 
-    const flags = await this.server._api<{ hostname: string }[]>('/aperio/api/maintenance')
+    const flags = await this.server._api<{ hostname: string }[]>('/aperio/api/modules/maintenance')
     assert.ok(flags.some((f) => f.hostname === '*.fenced.e2e.local'), 'the wildcard is listed')
 
     // Share links read it too.
@@ -262,21 +262,21 @@ export class HostnameFenceSpec extends Test({
   }
 
   async aMaintenanceFlagCarriesItsReasonAndItsWindow() {
-    await this._status('/aperio/api/maintenance', 'POST', {
+    await this._status('/aperio/api/modules/maintenance', 'POST', {
       hostname: 'app.fenced.e2e.local',
       enabled: true,
       reason: 'db migration',
       ttl_seconds: 900,
     })
     const flags = await this.server._api<{ hostname: string; reason?: string; until?: number }[]>(
-      '/aperio/api/maintenance',
+      '/aperio/api/modules/maintenance',
     )
     const flag = flags.find((f) => f.hostname === 'app.fenced.e2e.local')
     assert.equal(flag?.reason, 'db migration')
     assert.ok(flag?.until, 'the window it lifts at')
 
     assert.equal(
-      await this._status('/aperio/api/maintenance', 'POST', {
+      await this._status('/aperio/api/modules/maintenance', 'POST', {
         hostname: 'app.fenced.e2e.local',
         enabled: true,
         ttl_seconds: 1_800_000_000,
@@ -286,7 +286,7 @@ export class HostnameFenceSpec extends Test({
     )
 
     for (const hostname of ['app.fenced.e2e.local', '*.fenced.e2e.local', 'fenced.e2e.local']) {
-      await this._status('/aperio/api/maintenance', 'POST', { hostname, enabled: false })
+      await this._status('/aperio/api/modules/maintenance', 'POST', { hostname, enabled: false })
     }
   }
 

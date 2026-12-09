@@ -102,11 +102,13 @@ pub(crate) fn file_sha256(path: &Path) -> Result<String, String> {
 /// modules directory can write both files. That directory is the trust
 /// boundary, which is what [`check_permissions`] guards.
 pub(crate) fn verify_checksum(path: &Path, allow_unsigned: bool) -> Result<String, String> {
-  let actual = file_sha256(path)?;
   let checksum_path = PathBuf::from(format!("{}.sha256", path.display()));
   if !checksum_path.is_file() {
+    // Nothing to compare against: hashing a library nobody checks costs a
+    // full read of it at every start (tens of megabytes for a debug build)
+    // and proves nothing, so the inventory shows it unverified instead.
     if allow_unsigned {
-      return Ok(actual);
+      return Ok(String::new());
     }
     return Err(format!(
       "refusing module {}: missing checksum sidecar {} (install it with `aperio-server module install`, or set modules.allow_unsigned: true for local development)",
@@ -114,6 +116,7 @@ pub(crate) fn verify_checksum(path: &Path, allow_unsigned: bool) -> Result<Strin
       checksum_path.display()
     ));
   }
+  let actual = file_sha256(path)?;
   let raw = std::fs::read_to_string(&checksum_path)
     .map_err(|e| format!("read {}: {e}", checksum_path.display()))?;
   let expected = raw

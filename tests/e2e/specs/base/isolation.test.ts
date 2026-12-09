@@ -191,7 +191,7 @@ export class TrafficIsolationSpec extends Test({
 
   async masterCannotPutAnotherOrgsHostnameIntoMaintenance() {
     const cookie = await this.server._login()
-    const res = await this.server._fetch('/aperio/api/maintenance', {
+    const res = await this.server._fetch('/aperio/api/modules/maintenance', {
       method: 'POST',
       headers: { cookie, 'content-type': 'application/json' },
       body: JSON.stringify({ hostname: ORG_HOST, enabled: true }),

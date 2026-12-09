@@ -1,0 +1,22 @@
+[package]
+name = "aperio-mod-maintenance"
+version = "0.13.1"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.88"
+description = "Aperio dynamic module: maintenance mode, by hand or on a schedule, with its 503 page"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aperio-sdk = { path = "../../aperio-sdk" }
+# Site matching, hostname patterns and maintenance windows shared with the server.
+aperio-config = { path = "../../aperio-config" }
+chrono = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+serde_yaml = "0.9"

@@ -88,54 +88,8 @@ pub fn normalize_panel_hostname(raw: &str) -> Option<String> {
   labels_ok.then_some(host)
 }
 
-/// Normalizes one entry of an organization's hostname allowlist, lowercased
-/// and without a trailing dot or port. Three shapes:
-///
-/// - an exact hostname, `acme.com`
-/// - a subdomain wildcard, `*.acme.com`: every subdomain at any depth, never
-///   the apex
-/// - a **partial** leftmost label, `*-pi.acme.com` or `dev-*.acme.com`: one
-///   label, matching the text around the `*`
-///
-/// The third is the same shape `random_subdomain` already accepts, and it is
-/// what a fleet naming convention looks like: a tenant who owns every
-/// `<something>-pi.acme.com` should be able to say so without being handed
-/// `*.acme.com`, which is the whole domain and rather more than they own.
-///
-/// `*` on its own means "unrestricted". Returns None for anything else,
-/// including a `*` outside the leftmost label or more than one of them: two
-/// placeholders read as if both were free, and only the first would be.
-pub fn normalize_org_hostname_pattern(raw: &str) -> Option<String> {
-  let trimmed = raw.trim().trim_end_matches('.').to_ascii_lowercase();
-  if trimmed.is_empty() {
-    return None;
-  }
-  if trimmed == "*" {
-    return Some("*".to_string());
-  }
-  if let Some(rest) = trimmed.strip_prefix("*.") {
-    // Subdomain wildcard. The remainder must be a plain hostname: reuse the
-    // bind normalizer so the allowlist can never hold something a bind could
-    // not match anyway, and a wildcard needs something to be a subdomain
-    // *of*, so a bare TLD is out.
-    let normalized = crate::routing::normalize_hostname_bind(rest)?;
-    return normalized.contains('.').then(|| format!("*.{normalized}"));
-  }
-  if trimmed.contains('*') {
-    // Partial label. Exactly one placeholder, in the leftmost label only, and
-    // the pattern has to describe a real hostname once it is filled in.
-    if trimmed.matches('*').count() != 1 {
-      return None;
-    }
-    let (head, tail) = trimmed.split_once('.')?;
-    if !head.contains('*') || tail.contains('*') || !tail.contains('.') {
-      return None;
-    }
-    crate::routing::normalize_hostname_bind(&trimmed.replacen('*', "abc123", 1))?;
-    return Some(trimmed);
-  }
-  crate::routing::normalize_hostname_bind(&trimmed)
-}
+/// Validates an organization hostname pattern; shared with the modules.
+pub use aperio_config::site_rules::normalize_org_hostname_pattern;
 
 /// Hostname patterns match the way sites match them: one function, shared
 /// with the modules that act on sites.

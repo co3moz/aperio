@@ -356,6 +356,7 @@ pub mod testkit {
         declared_name: None,
         tx,
         disconnect: Arc::new(tokio::sync::Notify::new()),
+        frame_codec: Default::default(),
         connected_at: std::time::Instant::now(),
         client_ip: "127.0.0.1".to_string(),
         declared_client_id: None,

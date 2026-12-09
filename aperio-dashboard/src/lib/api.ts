@@ -1106,7 +1106,7 @@ export const api = {
   /** `range` picks the span and its slice width: 15m / 2h / 1d. */
   activity: (range: '15m' | '2h' | '1d' = '15m') =>
     request<ActivitySeries>(`/activity?range=${range}`),
-  maintenance: () => request<MaintenanceEntry[]>('/maintenance'),
+  maintenance: () => request<MaintenanceEntry[]>('/modules/maintenance'),
   explain: (hostname: string) =>
     request<Explanation>(`/explain?hostname=${encodeURIComponent(hostname)}`),
   scaling: () => request<ScalingRecord[]>('/scaling'),
@@ -1123,7 +1123,7 @@ export const api = {
     hostname: string,
     enabled: boolean,
     extra?: { reason?: string; ttl_seconds?: number },
-  ) => mutate('/maintenance', json('POST', { hostname, enabled, ...extra })),
+  ) => mutate('/modules/maintenance', json('POST', { hostname, enabled, ...extra })),
   subscribers: () => request<Subscriber[]>('/subscribers'),
   publish: (payload: { topic: string; payload?: string; qos?: number }) =>
     request<{ topic: string; qos: number; clients: number; connections: number }>(

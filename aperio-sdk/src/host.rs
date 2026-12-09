@@ -172,6 +172,17 @@ impl Host {
     );
   }
 
+  /// True when organization `org` (`None` = master) may act on `hostname`,
+  /// by the same rule the server applies to its own tenant features.
+  pub fn scope_allows(&self, org: Option<&str>, hostname: &str) -> bool {
+    let Some(api) = self.api() else { return false };
+    (api.scope_allows)(
+      api.host_ctx,
+      AperioSlice::from_str(org.unwrap_or("")),
+      AperioSlice::from_str(hostname),
+    ) == 1
+  }
+
   /// Reads a live metrics snapshot from the host server.
   pub fn read_metrics(&self) -> Option<MetricsSnapshot> {
     let api = self.api()?;

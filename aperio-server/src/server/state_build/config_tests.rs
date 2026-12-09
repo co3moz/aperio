@@ -136,7 +136,7 @@ fn sites_that_leave_their_optional_fields_out_build() {
   assert_eq!(c.sites.all().len(), 5);
   assert!(c.sites.rate_limit_for(None, "/login", None).is_some());
   assert!(c.sites.all().iter().any(|s| s.waf));
-  assert!(c.sites.has_maintenance());
+  assert!(c.sites.all().iter().any(|s| s.maintenance));
 }
 
 #[test]

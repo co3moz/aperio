@@ -329,6 +329,8 @@ fn dynamic_security_codec_and_traffic_modules_work_end_to_end() {
     "rate-limit".to_string(),
     serde_json::json!({ "burst": 2.0, "per_second": 0.01 }),
   );
+  // Pinning only runs when configured (or with `security.token_pinning`).
+  cfg.insert("guard-pinning".to_string(), serde_json::json!({}));
   cfg.insert(
     "quotas".to_string(),
     serde_json::json!({ "host_request_limits": { "limited.example.com": 1 } }),

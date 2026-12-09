@@ -789,6 +789,7 @@ pub(crate) async fn handle_socket(
         declared_name: None,
         tx: tx_write.clone(),
         disconnect: disconnect.clone(),
+        frame_codec: codec.clone(),
         connected_at: Instant::now(),
         client_ip: client_ip.clone(),
         declared_client_id: None,
@@ -882,8 +883,11 @@ pub(crate) async fn handle_socket(
   }
 
   // Offer tunnel compression; frames stay uncompressed until the client Acks.
+  // The codec is pinned before the offer goes out: the client compresses
+  // from the moment it accepts, its acknowledgement included.
   if state.config().tunnel_compression
-    && state.modules.frame_codec().is_some()
+    && let Some(frame_codec) = state.modules.frame_codec()
+    && codec.set(frame_codec).is_ok()
     && let Ok(json) = serde_json::to_string(&TunnelMessage::CompressionStart {})
   {
     let _ = tx_write.send(Message::Text(json.into())).await;

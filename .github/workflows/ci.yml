@@ -282,7 +282,10 @@ jobs:
       # well costs a no-op cargo invocation and buys a build failure that
       # says "build", instead of one buried in the test step's output.
       - name: Build the binaries the suite drives
-        run: cargo build -p aperio-server -p aperio-client -p mock-h2
+        # The official module libraries too: the fixture server loads them.
+        run: |
+          cargo build --workspace --lib
+          cargo build -p aperio-server -p aperio-client -p mock-h2
 
       - name: Install the E2E suite's dependencies
         working-directory: tests/e2e

@@ -327,7 +327,6 @@ pub(crate) fn test_state_with(config: ServerConfig) -> AppState {
     endpoint_stats: Mutex::new(crate::state::EndpointStats::default()),
     route_trends: Mutex::new(crate::state::RouteTrends::default()),
     activity: Mutex::new(crate::state::Activity::default()),
-    maintenance: Mutex::new(HashMap::new()),
     access_log: None,
     duration_histogram: DurationHistogram::default(),
     limit_counters: Default::default(),
@@ -347,6 +346,7 @@ pub(crate) fn mock_client(hostname_bind: Option<&str>, path_bind: Option<&str>) 
     drain_secs: None,
     tx,
     disconnect: Arc::new(tokio::sync::Notify::new()),
+    frame_codec: Default::default(),
     connected_at: Instant::now(),
     client_ip: "127.0.0.1".to_string(),
     declared_client_id: None,
@@ -587,4 +587,38 @@ pub(crate) fn sites(yaml: &str) -> crate::sites::Sites {
   let raw: Vec<aperio_config::Site> =
     serde_yaml::from_str(yaml).unwrap_or_else(|e| panic!("sites: {e}"));
   crate::sites::Sites::compile(&raw).unwrap_or_else(|e| panic!("sites: {e}"))
+}
+
+/// Loads the official `maintenance` module into `state` if it is not
+/// running yet; `false` when its library is skipped on purpose.
+pub(crate) fn ensure_maintenance_module(state: &AppState) -> bool {
+  if state.modules.has_dynamic_module("maintenance") {
+    return true;
+  }
+  let Some(path) = crate::modules::tests::compiled_cdylib("aperio_mod_maintenance") else {
+    return false;
+  };
+  state
+    .modules
+    .load_dynamic_file(&path, true)
+    .expect("load maintenance");
+  true
+}
+
+/// Puts `pattern` into maintenance through the `maintenance` module, loading
+/// it first; `false` when its library is skipped on purpose. `flag` may set
+/// `org`, `reason`, `until`, `actor`.
+pub(crate) fn put_in_maintenance(
+  state: &AppState,
+  pattern: &str,
+  mut flag: serde_json::Value,
+) -> bool {
+  if !ensure_maintenance_module(state) {
+    return false;
+  }
+  flag["pattern"] = serde_json::Value::String(pattern.to_string());
+  state
+    .modules
+    .query("maintenance", "maintenance.put", &flag)
+    .is_some()
 }

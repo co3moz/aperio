@@ -208,7 +208,7 @@ settings:
 
 ## `maintenance`
 
-**What it does:** Lets operators flip a live `503` maintenance switch per hostname (with reason and TTL) and configure recurring timezone maintenance windows on `sites`.
+**What it does:** Lets operators flip a live `503` maintenance switch per hostname (with reason and TTL) and configure recurring timezone maintenance windows on `sites`, answered with the site's `pages.maintenance`. The switches live in this module (cleared by a restart, as before); the dashboard and `aperio-client api maintenance` use `/aperio/api/modules/maintenance`. The server keeps no maintenance mode of its own: without this module, neither switches nor windows take a hostname down.
 
 **Enable:** `aperio-server module enable maintenance`
 

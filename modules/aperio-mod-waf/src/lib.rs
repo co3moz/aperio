@@ -176,7 +176,13 @@ impl AperioPlugin for WafModule {
   const PRIORITY: i32 = -50;
 
   fn new(host: Host) -> Self {
-    let compiled = CompiledRules::compile(WafConfig::default()).expect("default waf rules");
+    // Its own global rules are off until `modules.config.waf` sets them, so
+    // loading the module changes nothing a site's rules do not ask for.
+    let compiled = CompiledRules::compile(WafConfig {
+      enabled: false,
+      ..WafConfig::default()
+    })
+    .expect("default waf rules");
     Self {
       host,
       rules: RwLock::new(compiled),
@@ -224,11 +230,14 @@ impl AperioPlugin for WafModule {
       *guard = site_rules;
     }
     let value = settings.config;
-    if value.is_null() {
-      return Ok(());
-    }
-    let cfg: WafConfig =
-      serde_json::from_value(value).map_err(|e| format!("invalid waf settings: {e}"))?;
+    let cfg: WafConfig = if value.is_null() {
+      WafConfig {
+        enabled: false,
+        ..WafConfig::default()
+      }
+    } else {
+      serde_json::from_value(value).map_err(|e| format!("invalid waf settings: {e}"))?
+    };
     let compiled = CompiledRules::compile(cfg)?;
     if let Ok(mut guard) = self.rules.write() {
       *guard = compiled;

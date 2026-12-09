@@ -56,6 +56,9 @@ pub const CAP_RESPONSE_STREAM: u64 = 1 << 12;
 pub const CAP_REQUEST_ADMITTED: u64 = 1 << 13;
 /// Decides on a request once its body length is known (`on_request_body`).
 pub const CAP_REQUEST_BODY: u64 = 1 << 14;
+/// Answers named questions the host asks it (`on_query`), such as whether a
+/// hostname is in maintenance.
+pub const CAP_QUERY: u64 = 1 << 15;
 
 /// Borrowed read-only byte slice valid only for the duration of the FFI call.
 #[repr(C)]
@@ -316,6 +319,12 @@ pub struct AperioHostApi {
   /// `"maintenance"`, ...) changed for `org` (empty = master), so they fetch
   /// it again. Unknown topics are ignored.
   pub notify_changed: extern "C" fn(host: *const c_void, org: AperioSlice, topic: AperioSlice),
+
+  /// True (`1`) when organization `org` (empty = master) may act on
+  /// `hostname`: the same check the server applies to its own features that
+  /// take a hostname from a tenant (a share link, a maintenance flag).
+  pub scope_allows:
+    extern "C" fn(host: *const c_void, org: AperioSlice, hostname: AperioSlice) -> i32,
 }
 
 // Safety: `AperioHostApi` is an immutable vtable of thread-safe C functions
@@ -355,6 +364,16 @@ pub struct AperioModuleDescriptor {
   /// (`CAP_REQUEST_BODY`). Streamed bodies never reach it.
   pub on_request_body: Option<
     extern "C" fn(instance: *mut c_void, req_json: AperioSlice, body_len: u64) -> AperioResult,
+  >,
+  /// Answers a named question from the host (`CAP_QUERY`): `name` says what
+  /// is asked, `input_json` carries its arguments. An unknown name answers
+  /// `APERIO_ERR_NOT_FOUND`.
+  pub on_query: Option<
+    extern "C" fn(
+      instance: *mut c_void,
+      name: AperioSlice,
+      input_json: AperioSlice,
+    ) -> AperioResult,
   >,
   /// Post-response HTTP transaction hook (`CAP_REQUEST_POST`).
   pub on_request_post: Option<extern "C" fn(instance: *mut c_void, tx_json: AperioSlice)>,

@@ -200,59 +200,29 @@ fn is_safe_request_id(v: &str) -> bool {
       .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':' | b'/' | b'+'))
 }
 
-/// Builds the 503 maintenance response: the `pages.maintenance` of the most
-/// specific site covering the hostname that sets one, then plain text.
-///
-/// The flag's reason reaches the visitor: a maintenance page that says why,
-/// and until when, is the difference between "this is broken" and "this is
-/// planned". A custom page opts in by writing `{reason}` and `{until}` where
-/// it wants them, so an existing page is unchanged.
-fn maintenance_response(
-  state: &AppState,
-  request_host: Option<&str>,
-  flag: &crate::state::MaintenanceFlag,
-) -> Response {
-  let config = state.config();
-  let now = crate::store::tokens::now_secs();
-  let reason = flag.reason.clone().unwrap_or_default();
-  let until = flag
-    .until
-    .map(|end| {
-      chrono::DateTime::from_timestamp(end as i64, 0)
-        .map(|t| t.to_rfc3339())
-        .unwrap_or_default()
-    })
-    .unwrap_or_default();
-  let html = config.sites.page_503(request_host);
-  let mut resp = match html {
-    Some(html) => (
-      StatusCode::SERVICE_UNAVAILABLE,
-      [("content-type", "text/html; charset=utf-8")],
-      html.replace("{reason}", &reason).replace("{until}", &until),
-    )
-      .into_response(),
-    None => {
-      let mut text =
-        "503 Service Unavailable - This site is temporarily down for maintenance".to_string();
-      if !reason.is_empty() {
-        text.push_str("\n\n");
-        text.push_str(&reason);
-      }
-      if !until.is_empty() {
-        text.push_str("\n\nExpected back at ");
-        text.push_str(&until);
-      }
-      text.push('\n');
-      (StatusCode::SERVICE_UNAVAILABLE, text).into_response()
+/// The 503 the `maintenance` module answers for a hostname in maintenance
+/// (`maintenance.respond`), for HTTP and WebSocket alike.
+fn maintenance_response(state: &AppState, request_host: Option<&str>) -> Option<Response> {
+  let answer = state.modules.query(
+    "maintenance",
+    "maintenance.respond",
+    &serde_json::json!({ "host": request_host }),
+  )?;
+  let status = StatusCode::from_u16(answer["status"].as_u64()? as u16).ok()?;
+  let body = answer["body"].as_str().unwrap_or_default().to_string();
+  let mut resp = (status, body).into_response();
+  for pair in answer["headers"].as_array().into_iter().flatten() {
+    let (Some(name), Some(value)) = (pair[0].as_str(), pair[1].as_str()) else {
+      continue;
+    };
+    if let (Ok(name), Ok(value)) = (
+      axum::http::HeaderName::from_bytes(name.as_bytes()),
+      HeaderValue::from_str(value),
+    ) {
+      resp.headers_mut().insert(name, value);
     }
-  };
-  // A window that is known is a truthful Retry-After; without one, the fixed
-  // fallback, which promises nothing in particular.
-  let seconds = flag.retry_after(now).unwrap_or(300);
-  if let Ok(value) = HeaderValue::from_str(&seconds.to_string()) {
-    resp.headers_mut().insert("retry-after", value);
   }
-  resp
+  Some(resp)
 }
 
 /// Proxy handler for forwarding all incoming HTTP requests to active client.
@@ -285,8 +255,8 @@ pub(crate) async fn proxy_handler(
   // Maintenance mode wins over everything else (including WS upgrades):
   // visitors get the 503 page even while tunnel clients stay connected.
   let host_for_maintenance = extract_request_host(&headers);
-  if let Some(flag) = state.maintenance_for(host_for_maintenance.as_deref()).await {
-    return maintenance_response(&state, host_for_maintenance.as_deref(), &flag);
+  if let Some(resp) = maintenance_response(&state, host_for_maintenance.as_deref()) {
+    return resp;
   }
 
   // A site that answers by itself (`redirect`, `respond`): answered straight

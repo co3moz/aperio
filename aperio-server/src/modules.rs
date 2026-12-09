@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use aperio_abi::{
   APERIO_ABI_VERSION, APERIO_ERR_PANIC, AperioResult, AperioSlice, CAP_CLIENT_DECLARE, CAP_EVENTS,
-  CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_REQUEST_ADMITTED, CAP_REQUEST_BODY,
+  CAP_EXPLAIN, CAP_FRAME_CODEC, CAP_HTTP_API, CAP_QUERY, CAP_REQUEST_ADMITTED, CAP_REQUEST_BODY,
   CAP_REQUEST_POST, CAP_REQUEST_PRE, CAP_SETTINGS, CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
 };
 use aperio_config::modules::{
@@ -845,6 +845,42 @@ impl ModuleHost {
         remove: merged_remove,
       }
     }
+  }
+
+  /// Asks module `id` a named question (`CAP_QUERY`). `None` while the
+  /// module is not active, does not answer queries, or does not know `name`.
+  pub(crate) fn query(
+    &self,
+    id: &str,
+    name: &str,
+    input: &serde_json::Value,
+  ) -> Option<serde_json::Value> {
+    let module = {
+      let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+      if inner.states.get(id) != Some(&ModuleLifecycle::Active) {
+        return None;
+      }
+      inner
+        .dynamic
+        .iter()
+        .find(|m| m.id == id && (m.capabilities & CAP_QUERY) != 0)
+        .cloned()?
+    };
+    let hook = module.desc().on_query?;
+    let input = input.to_string();
+    let res = hook(
+      module.instance,
+      AperioSlice::from_str(name),
+      AperioSlice::from_str(&input),
+    );
+    if res.code == APERIO_ERR_PANIC {
+      self.mark_faulted(id, format!("panic in on_query({name})"));
+      return None;
+    }
+    if !res.is_ok() {
+      return None;
+    }
+    serde_json::from_str(&res.payload.into_local_string().ok()?).ok()
   }
 
   /// Runs `on_request_admitted` across active modules carrying

@@ -15,6 +15,7 @@ pub mod expose;
 pub mod expose_policy;
 pub mod layers;
 pub mod loader;
+pub mod maintenance_window;
 pub mod modules;
 pub mod pairing;
 pub mod redact;
