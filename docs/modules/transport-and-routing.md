@@ -6,7 +6,7 @@ Optional modules for compression, public TCP/UDP ports, direct server targets, P
 
 ## `compression`
 
-**What it does:** Compresses JSON tunnel control frames with zlib to save bandwidth on slow or metered links (binary bodies over 32 KB always stream uncompressed).
+**What it does:** Compresses JSON tunnel control frames with zlib to save bandwidth on slow or metered links (binary bodies over 32 KB always stream uncompressed). The server has no codec of its own: `advanced.compression: true` offers compression only while this module is loaded, and a connection that agreed to compress keeps the module's codec until it ends.
 
 **Enable:** `aperio-server module enable compression`
 

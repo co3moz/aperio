@@ -112,11 +112,34 @@ fn find_compiled_cdylib(crate_stem: &str) -> Option<PathBuf> {
   candidates.into_iter().find(|p| p.is_file())
 }
 
+/// Loads the official `compression` module into `host`; `false` only when
+/// the library is skipped on purpose (`APERIO_SKIP_CDYLIB_TESTS=1`).
+pub(crate) fn load_compression(host: &ModuleHost) -> bool {
+  let Some(path) = compiled_cdylib("aperio_mod_compression") else {
+    return false;
+  };
+  host
+    .load_dynamic_file(&path, true)
+    .expect("load compression");
+  true
+}
+
+/// The frame codec of a freshly loaded `compression` module, kept alive by
+/// the codec itself after the host that loaded it is gone.
+pub(crate) fn compression_codec() -> Option<FrameCodec> {
+  let dir = temp_data_dir("codec");
+  let host = ModuleHost::with_modules(&ModulesSettings::default(), &dir);
+  if !load_compression(&host) {
+    return None;
+  }
+  host.frame_codec()
+}
+
 /// A module library the workspace build produced, for the tests that load
 /// real ones. Missing, it fails the test with the command that builds it: a
 /// test that returned early here would pass having tested nothing.
 /// `APERIO_SKIP_CDYLIB_TESTS=1` skips on purpose, for a single-crate run.
-fn compiled_cdylib(crate_stem: &str) -> Option<PathBuf> {
+pub(crate) fn compiled_cdylib(crate_stem: &str) -> Option<PathBuf> {
   if let Some(path) = find_compiled_cdylib(crate_stem) {
     return Some(path);
   }
@@ -372,13 +395,15 @@ fn dynamic_security_codec_and_traffic_modules_work_end_to_end() {
 
   // 3. Compression codec round-trips across FFI.
   let payload = b"aperio dynamic codec payload ".repeat(48);
-  let encoded = host
-    .codec_encode(&payload)
+  let codec = host
+    .frame_codec()
+    .expect("compression module is the frame codec");
+  let encoded = codec
+    .encode(&payload)
     .expect("compression module encoded payload");
   assert!(encoded.len() < payload.len());
-  let decoded = host
-    .codec_decode(&encoded, payload.len() + 32)
-    .expect("compression module decoded payload")
+  let decoded = codec
+    .decode(&encoded, payload.len() + 32)
     .expect("valid zlib payload");
   assert_eq!(decoded, payload);
 
@@ -722,8 +747,9 @@ fn a_loaded_compression_module_encodes_the_tunnel_frames_the_client_can_inflate(
     .expect("load compression");
 
   let text = format!("{{\"type\":\"ping\",\"pad\":\"{}\"}}", "a".repeat(512));
+  let codec = host.frame_codec().expect("compression is the frame codec");
   let Message::Binary(frame) =
-    crate::tunnel::ws::writer_transform(Message::Text(text.clone().into()), true, Some(&host))
+    crate::tunnel::ws::writer_transform(Message::Text(text.clone().into()), Some(&codec))
   else {
     panic!("a compressed text frame goes out binary");
   };
@@ -734,7 +760,7 @@ fn a_loaded_compression_module_encodes_the_tunnel_frames_the_client_can_inflate(
   );
   // And the module reads what the built-in writer makes.
   let builtin = crate::protocol::compress_frame(&text);
-  let decoded = host.codec_decode(&builtin, 1 << 20).unwrap().unwrap();
+  let decoded = codec.decode(&builtin, 1 << 20).unwrap();
   assert_eq!(decoded, text.as_bytes());
   let _ = std::fs::remove_dir_all(&dir);
 }
@@ -770,4 +796,12 @@ fn a_module_is_handed_only_its_own_config_and_catalog_sections() {
 
   // A module with no config gets null, never another module's.
   assert!(settings_envelope(&doc, "waf")["config"].is_null());
+}
+
+#[test]
+fn without_the_compression_module_the_server_has_no_frame_codec() {
+  let dir = temp_data_dir("no-codec");
+  let host = ModuleHost::with_modules(&ModulesSettings::default(), &dir);
+  assert!(host.frame_codec().is_none());
+  let _ = std::fs::remove_dir_all(&dir);
 }

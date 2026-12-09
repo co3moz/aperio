@@ -1038,40 +1038,15 @@ impl ModuleHost {
     serde_json::from_str(&raw).ok()
   }
 
-  /// Encodes a binary payload through an active `CAP_FRAME_CODEC` module.
-  pub(crate) fn codec_encode(&self, input: &[u8]) -> Option<Vec<u8>> {
-    for m in self.active_dynamic_with_cap(CAP_FRAME_CODEC) {
-      if let Some(hook) = m.desc().codec_encode {
-        let res = hook(m.instance, AperioSlice::from_bytes(input));
-        if res.is_ok() {
-          return Some(res.payload.into_local_vec());
-        }
-      }
-    }
-    None
-  }
-
-  /// Decodes a binary payload through an active `CAP_FRAME_CODEC` module.
-  pub(crate) fn codec_decode(
-    &self,
-    input: &[u8],
-    max_out: usize,
-  ) -> Option<Result<Vec<u8>, String>> {
-    for m in self.active_dynamic_with_cap(CAP_FRAME_CODEC) {
-      if let Some(hook) = m.desc().codec_decode {
-        let res = hook(m.instance, AperioSlice::from_bytes(input), max_out);
-        if res.is_ok() {
-          return Some(Ok(res.payload.into_local_vec()));
-        }
-        return Some(Err(
-          res
-            .payload
-            .into_local_string()
-            .unwrap_or_else(|_| "decode failed".to_string()),
-        ));
-      }
-    }
-    None
+  /// The tunnel frame codec of the active `compression` module, if one is
+  /// loaded. The server has no codec of its own: without this, tunnel
+  /// compression is not offered.
+  pub(crate) fn frame_codec(&self) -> Option<FrameCodec> {
+    self
+      .active_dynamic_with_cap(CAP_FRAME_CODEC)
+      .into_iter()
+      .find(|m| m.desc().codec_encode.is_some() && m.desc().codec_decode.is_some())
+      .map(FrameCodec)
   }
 
   /// Returns dynamic module settings schemas keyed by module id for currently
@@ -1103,6 +1078,46 @@ impl ModuleHost {
       }
     }
     out
+  }
+}
+
+/// The frame codec one tunnel connection compresses with, pinned when the
+/// connection agreed to compress. Holding the module keeps its library
+/// loaded until the connection ends, whatever happens to the module in the
+/// meantime: the peer keeps sending frames only this codec can read.
+#[derive(Clone)]
+pub(crate) struct FrameCodec(Arc<DynamicModule>);
+
+impl FrameCodec {
+  /// Encodes `input`; `None` when the module declines or fails, in which case
+  /// the frame goes out uncompressed.
+  pub(crate) fn encode(&self, input: &[u8]) -> Option<Vec<u8>> {
+    let hook = self.0.desc().codec_encode?;
+    let res = hook(self.0.instance, AperioSlice::from_bytes(input));
+    res.is_ok().then(|| res.payload.into_local_vec())
+  }
+
+  /// Decodes `input` into at most `max_out` bytes.
+  pub(crate) fn decode(&self, input: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
+    let hook = self
+      .0
+      .desc()
+      .codec_decode
+      .ok_or_else(|| "the codec module has no decoder".to_string())?;
+    let res = hook(self.0.instance, AperioSlice::from_bytes(input), max_out);
+    if !res.is_ok() {
+      return Err(
+        res
+          .payload
+          .into_local_string()
+          .unwrap_or_else(|_| "decode failed".to_string()),
+      );
+    }
+    let out = res.payload.into_local_vec();
+    if out.len() > max_out {
+      return Err("decompressed size exceeds limit".to_string());
+    }
+    Ok(out)
   }
 }
 
@@ -1219,4 +1234,4 @@ fn build_module_view(id: &str, state: ModuleLifecycle, inner: &HostInner) -> Mod
 
 #[cfg(test)]
 #[path = "modules_tests.rs"]
-mod tests;
+pub(crate) mod tests;

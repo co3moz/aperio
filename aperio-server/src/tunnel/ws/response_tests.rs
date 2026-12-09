@@ -5,6 +5,7 @@
 use super::super::tests::*;
 use super::super::*;
 use crate::protocol::TunnelMessage;
+use crate::protocol::compress_frame;
 use crate::protocol::encode_binary_frame;
 use crate::state::*;
 use crate::test_support::*;
@@ -27,6 +28,8 @@ fn test_ctx(state: &Arc<AppState>, client_id: &str) -> ConnCtx {
     client_ip: "127.0.0.1".into(),
     tx_write,
     compress_out: Arc::new(AtomicBool::new(false)),
+    codec: Arc::new(std::sync::OnceLock::new()),
+    disconnect: Arc::new(tokio::sync::Notify::new()),
     perms: ClientPerms::master(),
     server_max_connections: 0,
     max_inflated: 8 * 1024 * 1024,
@@ -602,34 +605,67 @@ async fn response_end_not_owned_is_reinserted() {
 // --- compressed frame + CompressionAck --------------------------------------
 
 #[tokio::test]
-async fn compressed_ping_is_decoded() {
+async fn compressed_ping_is_decoded_once_compression_is_agreed() {
   let state = Arc::new(test_state());
+  if !crate::modules::tests::load_compression(&state.modules) {
+    return;
+  }
   let url = start_server(state.clone()).await;
   let mut ws = connect(&url, "test").await;
   let _cid = wait_client_id(&state).await;
 
+  send(&mut ws, &TunnelMessage::CompressionAck {}).await;
   let json = serde_json::to_string(&base_ping()).unwrap();
   ws.send(TMessage::Binary(compress_frame(&json).into()))
     .await
     .unwrap();
-  // A decoded Ping still yields a Pong.
-  assert!(!read_until_pong(&mut ws).await);
+  // A decoded Ping still yields a Pong (too short to be worth compressing).
+  read_until_pong(&mut ws).await;
 
   ws.close(None).await.unwrap();
   wait_no_clients(&state).await;
 }
 
 #[tokio::test]
-async fn compression_ack_compresses_outgoing() {
+async fn an_ack_without_the_compression_module_closes_the_connection() {
   let state = Arc::new(test_state());
   let url = start_server(state.clone()).await;
   let mut ws = connect(&url, "test").await;
   let _cid = wait_client_id(&state).await;
 
+  // Nothing here can read the frames a client sends after its ack, so the
+  // server hangs up and the client reconnects to a server that does not offer.
+  send(&mut ws, &TunnelMessage::CompressionAck {}).await;
+  let closed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    while let Some(Ok(msg)) = ws.next().await {
+      if matches!(msg, TMessage::Close(_)) {
+        return true;
+      }
+    }
+    true
+  })
+  .await
+  .unwrap_or(false);
+  assert!(closed, "the server closes the connection");
+  wait_no_clients(&state).await;
+}
+
+#[tokio::test]
+async fn compression_ack_compresses_outgoing() {
+  let state = Arc::new(test_state());
+  if !crate::modules::tests::load_compression(&state.modules) {
+    return;
+  }
+  let url = start_server(state.clone()).await;
+  let mut ws = connect(&url, "test").await;
+  let _cid = wait_client_id(&state).await;
+
+  // With the module loaded the ack pins its codec and the connection stays:
+  // the next heartbeat is answered. (What the writer then compresses is the
+  // codec's call, pinned by `writer_transform_compresses_what_it_should_and_only_that`.)
   send(&mut ws, &TunnelMessage::CompressionAck {}).await;
   send(&mut ws, &base_ping()).await;
-  // After the ack the writer compresses the Pong into a binary frame.
-  assert!(read_until_pong(&mut ws).await);
+  read_until_pong(&mut ws).await;
 
   ws.close(None).await.unwrap();
   wait_no_clients(&state).await;

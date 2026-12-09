@@ -118,7 +118,7 @@ use tracing::{error, info, warn};
 use crate::auth::authorize_tunnel_token;
 use crate::protocol::{
   FRAME_RESPONSE_CHUNK, FRAME_RESPONSE_FULL, FRAME_RESPONSE_FULL_ZLIB, PROTOCOL_VERSION,
-  TunnelMessage, compress_frame, decode_binary_frame, decompress_frame,
+  TunnelMessage, decode_binary_frame,
 };
 use crate::routing::{
   extract_client_ip, random_subdomain_hostname, random_subdomain_hostname_seeded,
@@ -475,34 +475,32 @@ impl Drop for TunnelSlot {
   }
 }
 
-/// The writer task's one transformation: an outgoing frame, compressed the
-/// way this connection negotiated. Text frames deflate whole; a v6
-/// full-request frame is binary, so the text path above never sees it, and
-/// it is re-encoded under its zlib tag here, only when deflating wins, so
-/// the negotiated flag lives in one place. Everything else passes through.
+/// The writer task's one transformation: an outgoing frame, compressed with
+/// the codec this connection agreed on (`None` while it has not). Text frames
+/// deflate whole; a v6 full-request frame is binary, so the text path above
+/// never sees it, and it is re-encoded under its zlib tag here, only when
+/// deflating wins. Everything else passes through.
 ///
-/// A loaded `compression` module (`CAP_FRAME_CODEC`) deflates the text
-/// frames in place of the built-in zlib. Both speak zlib, which is what the
-/// client inflates, so the module changes how a frame is made (its level),
-/// never whether the client can read it.
+/// The codec is the `compression` module's (`CAP_FRAME_CODEC`); the server
+/// has none of its own. It speaks zlib, which is what the client inflates.
 pub(crate) fn writer_transform(
   msg: Message,
-  compress: bool,
-  modules: Option<&crate::modules::ModuleHost>,
+  codec: Option<&crate::modules::FrameCodec>,
 ) -> Message {
-  if !compress {
+  let Some(codec) = codec else {
     return msg;
-  }
+  };
   match msg {
-    Message::Text(t) => {
-      let encoded = modules
-        .and_then(|m| m.codec_encode(t.as_bytes()))
-        .unwrap_or_else(|| compress_frame(&t));
-      Message::Binary(encoded.into())
-    }
+    Message::Text(t) => match codec.encode(t.as_bytes()) {
+      Some(encoded) => Message::Binary(encoded.into()),
+      None => Message::Text(t),
+    },
     Message::Binary(b) if b.first() == Some(&crate::protocol::FRAME_REQUEST_FULL) => {
       match crate::protocol::decode_binary_frame(&b) {
-        Some((_, id, payload)) => match crate::protocol::deflate_payload(payload) {
+        Some((_, id, payload)) => match codec
+          .encode(payload)
+          .filter(|deflated| deflated.len() < payload.len())
+        {
           Some(deflated) => match crate::protocol::encode_binary_frame(
             crate::protocol::FRAME_REQUEST_FULL_ZLIB,
             id,
@@ -560,6 +558,11 @@ struct ConnCtx {
   client_ip: String,
   tx_write: mpsc::Sender<Message>,
   compress_out: Arc<AtomicBool>,
+  /// The codec this connection compresses with, set when the client
+  /// acknowledges compression, shared with the writer task.
+  codec: Arc<std::sync::OnceLock<crate::modules::FrameCodec>>,
+  /// Ends this connection's read loop, the way a token revoke does.
+  disconnect: Arc<Notify>,
   perms: ClientPerms,
   server_max_connections: u32,
   max_inflated: usize,
@@ -639,8 +642,9 @@ pub(crate) async fn handle_socket(
   // Spawn a writer task for this connection
   let writer_client_id = client_id.clone();
   let compress_out_writer = compress_out.clone();
+  let codec = Arc::new(std::sync::OnceLock::<crate::modules::FrameCodec>::new());
+  let codec_writer = codec.clone();
   let bandwidth_writer = bandwidth_bps.clone();
-  let writer_modules = state.modules.clone();
   let writer_task = tokio::spawn(async move {
     // Bandwidth shaping: when the client announced a limited link, pace all
     // outgoing tunnel frames with a token bucket (1 s burst, average rate =
@@ -658,8 +662,9 @@ pub(crate) async fn handle_socket(
     'writer: while let Some(msg) = rx_write.recv().await {
       let mut msg = writer_transform(
         msg,
-        compress_out_writer.load(Ordering::SeqCst),
-        Some(&writer_modules),
+        codec_writer
+          .get()
+          .filter(|_| compress_out_writer.load(Ordering::SeqCst)),
       );
       loop {
         // The pacer is spent per frame even inside a batch: it exists to keep
@@ -699,8 +704,9 @@ pub(crate) async fn handle_socket(
             }
             msg = writer_transform(
               next,
-              compress_out_writer.load(Ordering::SeqCst),
-              Some(&writer_modules),
+              codec_writer
+                .get()
+                .filter(|_| compress_out_writer.load(Ordering::SeqCst)),
             );
           }
           Err(_) => {
@@ -877,6 +883,7 @@ pub(crate) async fn handle_socket(
 
   // Offer tunnel compression; frames stay uncompressed until the client Acks.
   if state.config().tunnel_compression
+    && state.modules.frame_codec().is_some()
     && let Ok(json) = serde_json::to_string(&TunnelMessage::CompressionStart {})
   {
     let _ = tx_write.send(Message::Text(json.into())).await;
@@ -895,6 +902,8 @@ pub(crate) async fn handle_socket(
     client_ip: client_ip.clone(),
     tx_write: tx_write.clone(),
     compress_out: compress_out.clone(),
+    codec,
+    disconnect: disconnect.clone(),
     perms,
     server_max_connections,
     max_inflated,

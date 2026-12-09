@@ -221,25 +221,32 @@ pub(super) async fn ws_handler_rejects_when_tunnels_full() {
 pub(super) fn writer_transform_compresses_what_it_should_and_only_that() {
   use crate::protocol::{FRAME_REQUEST_FULL, FRAME_REQUEST_FULL_ZLIB, encode_full_request_frame};
 
-  // Off: everything passes through untouched.
+  // Off (no codec agreed): everything passes through untouched.
   let text = Message::Text("{\"type\":\"Pong\"}".to_string().into());
-  assert!(matches!(
-    writer_transform(text, false, None),
-    Message::Text(_)
-  ));
+  assert!(matches!(writer_transform(text, None), Message::Text(_)));
 
-  // On: a text frame goes out deflated as binary.
-  let text = Message::Text("{\"type\":\"Pong\"}".to_string().into());
-  let out = writer_transform(text, true, None);
+  // On: the codec is the `compression` module's; the server has none.
+  let Some(codec) = crate::modules::tests::compression_codec() else {
+    return;
+  };
+  let codec = Some(&codec);
+
+  // On: a text frame that deflates goes out deflated as binary.
+  let long = format!("{{\"type\":\"Pong\",\"pad\":\"{}\"}}", "a".repeat(256));
+  let out = writer_transform(Message::Text(long.into()), codec);
   let Message::Binary(b) = out else {
     panic!("a compressed text frame is binary");
   };
   assert_eq!(b.first(), Some(&0x78), "a zlib stream, tag byte and all");
 
+  // One too short to win stays text, which the client reads as it is.
+  let short = Message::Text("{\"type\":\"Pong\"}".to_string().into());
+  assert!(matches!(writer_transform(short, codec), Message::Text(_)));
+
   // A v6 full-request frame with a compressible body is re-tagged zlib.
   let body = vec![b'a'; 4096];
   let frame = encode_full_request_frame(FRAME_REQUEST_FULL, "req-1", "{}", &body).unwrap();
-  let out = writer_transform(Message::Binary(frame.into()), true, None);
+  let out = writer_transform(Message::Binary(frame.into()), codec);
   let Message::Binary(b) = out else {
     panic!("still binary");
   };
@@ -260,7 +267,7 @@ pub(super) fn writer_transform_compresses_what_it_should_and_only_that() {
     })
     .collect();
   let frame = encode_full_request_frame(FRAME_REQUEST_FULL, "req-2", "{}", &noise).unwrap();
-  let out = writer_transform(Message::Binary(frame.clone().into()), true, None);
+  let out = writer_transform(Message::Binary(frame.clone().into()), codec);
   let Message::Binary(b) = out else {
     panic!("still binary");
   };
@@ -271,7 +278,7 @@ pub(super) fn writer_transform_compresses_what_it_should_and_only_that() {
   let chunk =
     crate::protocol::encode_binary_frame(crate::protocol::FRAME_RESPONSE_CHUNK, "id", b"data")
       .unwrap();
-  let out = writer_transform(Message::Binary(chunk.clone().into()), true, None);
+  let out = writer_transform(Message::Binary(chunk.clone().into()), codec);
   let Message::Binary(b) = out else {
     panic!("still binary");
   };

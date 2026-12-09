@@ -641,7 +641,9 @@ pub struct Advanced {
   /// Per-stream flow control for streamed responses, WebSockets and TCP.
   pub stream: Stream,
   /// Offer per-message zlib compression to clients. Worth it on a slow or
-  /// metered link carrying text; it costs CPU on both ends. Default `false`.
+  /// metered link carrying text; it costs CPU on both ends. The codec is the
+  /// `compression` module's: with the module not loaded, nothing is offered.
+  /// Default `false`.
   pub compression: bool,
 }
 

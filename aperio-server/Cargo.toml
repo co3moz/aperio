@@ -108,7 +108,6 @@ reqwest = { version = "0.13", default-features = false, features = [
 # last consumers of rand 0.8 and rand_chacha 0.3.
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 url = "2.5"
-flate2 = "1"
 # OpenTelemetry OTLP trace export (opt-in via `otel.enabled`). Both transports the
 # OTLP spec defines are built in and picked by `otel.protocol`: HTTP/protobuf
 # over reqwest+rustls (the default), and gRPC over tonic for collectors that
@@ -160,6 +159,10 @@ jsonwebtoken = { version = "12", default-features = false, features = ["rust_cry
 vendored-openssl = ["dep:openssl", "openssl/vendored"]
 
 [dev-dependencies]
+# Test-only: the fake client in the tests inflates and deflates tunnel
+# frames the way a real client does. The server itself has no zlib; the
+# `compression` module brings it.
+flate2 = "1"
 # `start_paused` in tests: the live stream ticks every two seconds, and a test
 # that actually waits them is a test nobody runs.
 tokio = { version = "1.38", features = ["full", "test-util"] }

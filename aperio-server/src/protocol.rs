@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use tracing::warn;
 
 /// Version of the tunnel wire protocol. Bumped on breaking changes to
@@ -138,6 +139,7 @@ pub fn split_full_response(payload: &[u8]) -> Option<(&str, &[u8])> {
 /// smaller.
 pub const FRAME_RESPONSE_FULL_ZLIB: u8 = 4;
 
+#[cfg(test)]
 /// Deflates a frame payload. Returns `None` when the result is not smaller,
 /// which is the normal answer for an already-compressed or random body: there
 /// is no point paying for the bytes twice, and the reader takes either tag.
@@ -150,6 +152,7 @@ pub fn deflate_payload(payload: &[u8]) -> Option<Vec<u8>> {
   (out.len() < payload.len()).then_some(out)
 }
 
+#[cfg(test)]
 /// Inflates a frame payload, bounded like every other decompression on this
 /// path so a small frame cannot ask for an unbounded allocation.
 pub fn inflate_payload(data: &[u8], max_out: usize) -> Option<Vec<u8>> {
@@ -827,6 +830,7 @@ pub enum TunnelMessage {
   PublishAck { id: String },
 }
 
+#[cfg(test)]
 /// Compresses a tunnel text frame into a zlib binary frame.
 pub(crate) fn compress_frame(text: &str) -> Vec<u8> {
   use flate2::{Compression, write::ZlibEncoder};
@@ -836,6 +840,7 @@ pub(crate) fn compress_frame(text: &str) -> Vec<u8> {
   enc.finish().unwrap_or_default()
 }
 
+#[cfg(test)]
 /// Inflates a zlib binary frame back into a text frame, bounding the output
 /// size to protect against decompression bombs.
 pub(crate) fn decompress_frame(data: &[u8], max_out: usize) -> Option<String> {

@@ -191,8 +191,12 @@ impl ConnCtx {
             // unbounded allocation. A payload that will not inflate is a
             // corrupt frame: dropped, and the request behind it times out
             // rather than being answered with nonsense.
-            let inflated = (tag == FRAME_RESPONSE_FULL_ZLIB)
-              .then(|| crate::protocol::inflate_payload(payload, max_inflated));
+            let inflated = (tag == FRAME_RESPONSE_FULL_ZLIB).then(|| {
+              self
+                .codec
+                .get()
+                .and_then(|codec| codec.decode(payload, max_inflated).ok())
+            });
             let payload = match &inflated {
               Some(Some(bytes)) => bytes.as_slice(),
               Some(None) => {
@@ -229,19 +233,22 @@ impl ConnCtx {
               }
             }
           }
-          _ => match state.modules.codec_decode(&b, max_inflated) {
-            // A loaded `compression` module inflates in place of the
-            // built-in, held to the same bound.
-            Some(Ok(out)) if out.len() <= max_inflated => String::from_utf8(out).ok(),
-            Some(Ok(_)) => {
-              warn!("Dropped tunnel frame: decompressed size exceeds limit");
+          // A whole text frame, compressed with the codec this connection
+          // pinned when it agreed to compress.
+          _ => match self.codec.get() {
+            Some(codec) => match codec.decode(&b, max_inflated) {
+              Ok(out) => String::from_utf8(out).ok(),
+              Err(e) => {
+                warn!("Client {client_id} sent a compressed frame that would not decode: {e}");
+                None
+              }
+            },
+            None => {
+              warn!(
+                "Client {client_id} sent a compressed frame on a connection that never agreed to compress; dropping it"
+              );
               None
             }
-            Some(Err(e)) => {
-              warn!("Client {client_id} sent a frame the compression module refused: {e}");
-              None
-            }
-            None => decompress_frame(&b, max_inflated),
           },
         }
       }

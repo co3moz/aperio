@@ -37,6 +37,8 @@ project follows semantic versioning per release tag.
 
 ### Changed
 
+- **Breaking: tunnel compression needs the `compression` module.** The server no longer carries its own zlib codec: `advanced.compression: true` offers compression to clients only while the `compression` module is loaded, and each connection that agrees keeps that module's codec until it closes. A server that had compression on and does not load the module now runs its tunnels uncompressed. Short frames that would not shrink go out as plain text, which clients have always accepted.
+
 - **Breaking: default server visitor `access` is now `aperio`, and default server limits are relaxed.** Undeclared routes now default to requiring an Aperio dashboard login (`access: aperio`) instead of refusing all traffic (`access: deny`), while `access: deny` remains available for strict closed-by-default deployments. Default `limits` ceilings increase to `request_body: 100MB` (was `10MB`), `concurrent_requests: 1000` (was `100`), `tunnels: 256` (was `64`), and `ip_rate` `burst: 500` / `per_second: 50` (was `100` / `5`).
 
 - **Breaking: Linux release binaries and container images move from static `musl` to dynamic `glibc` (`linux-gnu` on `debian:bookworm-slim`).** Dynamic `.so` module loading requires `dlopen` support unavailable in fully static musl binaries; the release workflow continues to publish one `aperio-server:<version>` image line alongside `aperio-modules-<target>` archives.

@@ -174,7 +174,7 @@ What the defaults are chosen for and almost nobody needs to touch: per-stream fl
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| `advanced.compression` | Offer per-message zlib compression to clients. Worth it on a slow or metered link carrying text; it costs CPU on both ends. | `false` |
+| `advanced.compression` | Offer per-message zlib compression to clients. Worth it on a slow or metered link carrying text; it costs CPU on both ends. The codec is the `compression` module's: with the module not loaded, nothing is offered. | `false` |
 | `advanced.stream` | Per-stream flow control for streamed responses, WebSockets and TCP. |  |
 | `advanced.stream.backlog_limit` | Backlog past which a stream whose client ignores the pause is dropped. | `16MB` |
 | `advanced.stream.min_throughput` | Bytes per second a stream's reader must take while data waits for it, or the stream is ended. `0` = no floor. | `0` |

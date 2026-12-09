@@ -4173,7 +4173,7 @@
         "type": "object",
         "properties": {
           "compression": {
-            "description": "Offer per-message zlib compression to clients. Worth it on a slow or\nmetered link carrying text; it costs CPU on both ends. Default `false`.",
+            "description": "Offer per-message zlib compression to clients. Worth it on a slow or\nmetered link carrying text; it costs CPU on both ends. The codec is the\n`compression` module's: with the module not loaded, nothing is offered.\nDefault `false`.",
             "type": "boolean",
             "default": false
           },

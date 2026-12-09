@@ -140,13 +140,28 @@ impl ConnCtx {
     }
   }
 
-  /// Handles the tunnel compression acknowledgement.
+  /// Handles the tunnel compression acknowledgement: pins the `compression`
+  /// module's codec to this connection and starts compressing with it.
+  ///
+  /// From the ack on, the client sends compressed frames. If the module was
+  /// unloaded since the offer, nothing here can read them, so the connection
+  /// is closed and the client reconnects to a server that no longer offers.
   pub(super) fn on_compression_ack(&self) {
     let client_id = &self.client_id;
-    let compress_out = &self.compress_out;
-
+    let Some(codec) = self.state.modules.frame_codec() else {
+      warn!(
+        "Client {} acknowledged tunnel compression, but the compression module is no longer loaded; closing the connection so it reconnects uncompressed",
+        client_id
+      );
+      let _ = self
+        .tx_write
+        .try_send(axum::extract::ws::Message::Close(None));
+      self.disconnect.notify_one();
+      return;
+    };
+    let _ = self.codec.set(codec);
     info!("Client {} acknowledged tunnel compression", client_id);
-    compress_out.store(true, Ordering::SeqCst);
+    self.compress_out.store(true, Ordering::SeqCst);
   }
 
   /// Tells the client, once per connection, why its OTel exports go nowhere.

@@ -221,11 +221,18 @@ pub(crate) async fn apply_settings(
   // The egress (`outbound.proxy`) is fixed for the life of the process,
   // since the clients built from it are kept; it is a restart path.
   // Off the runtime: applying may read, hash and open module libraries.
+  let had_codec = state.modules.frame_codec().is_some();
   let modules = state.modules.clone();
   let module_settings = new.clone();
   let _ = tokio::task::spawn_blocking(move || modules.apply_settings(&module_settings)).await;
+  let compression_already_on = state.config().tunnel_compression;
   crate::live::set(new);
   swap_config(state, config).await;
+  // Compression already switched on, and the module that does it just came
+  // up: the clients connected meanwhile were never offered it.
+  if compression_already_on && !had_codec && state.modules.frame_codec().is_some() {
+    offer_compression_to_connected(state).await;
+  }
   Ok(Applied { changed })
 }
 
@@ -333,7 +340,7 @@ async fn offer_compression_to_connected(state: &Arc<AppState>) {
     let clients = state.clients.read().await;
     clients.values().map(|c| c.tx.clone()).collect()
   };
-  if txs.is_empty() {
+  if txs.is_empty() || state.modules.frame_codec().is_none() {
     return;
   }
   info!(
