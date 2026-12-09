@@ -423,9 +423,12 @@ fn dynamic_security_codec_and_traffic_modules_work_end_to_end() {
     module_config: serde_json::Value::Null,
   };
   let has_veto = |decisions: &[(String, DeclareDecision)]| {
-    decisions
-      .iter()
-      .any(|(_, d)| matches!(d, DeclareDecision::Veto { .. }))
+    decisions.iter().any(|(_, d)| {
+      matches!(
+        d,
+        DeclareDecision::Veto { .. } | DeclareDecision::Disconnect { .. }
+      )
+    })
   };
   assert!(!has_veto(&host.run_client_declare(&base_decl)));
   assert!(!has_veto(&host.run_client_declare(&base_decl)));

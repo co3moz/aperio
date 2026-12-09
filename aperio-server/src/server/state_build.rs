@@ -54,6 +54,12 @@ pub(crate) async fn build_state(
       return None;
     }
   };
+  // Device pins an older release kept on the tokens themselves go to the
+  // `guard-pinning` module that owns pinning now, once.
+  let mut token_store = token_store;
+  for (token_id, key) in token_store.take_pins() {
+    modules.adopt_kv("guard-pinning", &format!("pin:{token_id}"), &key);
+  }
   crate::outbound::set_egress(config.outbound_policy.egress.clone());
   let metrics_enabled = settings.metrics.enabled;
 

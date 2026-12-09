@@ -216,8 +216,19 @@ pub struct DeclareView {
 #[serde(tag = "action", rename_all = "kebab-case")]
 pub enum DeclareDecision {
   Allow,
-  Notice { message: String },
-  Veto { reason: String },
+  Notice {
+    message: String,
+  },
+  /// Refuse this one service; the connection and its other services stay.
+  Veto {
+    reason: String,
+  },
+  /// Refuse the whole connection: the host closes it. For a decision about
+  /// the client itself rather than one of its services (a device key that
+  /// does not match its token's pin).
+  Disconnect {
+    reason: String,
+  },
 }
 
 /// Server event delivered to event subscribers (`CAP_EVENTS`).

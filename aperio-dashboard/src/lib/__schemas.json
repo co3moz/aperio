@@ -6481,7 +6481,7 @@
             ]
           },
           "token_pinning": {
-            "description": "Pin a dynamic token to the first device key that presents it. Default\n`false`.",
+            "description": "Pin a dynamic token to the first device key that presents it, and refuse\na client that announces no device key. Enforced by the `guard-pinning`\nmodule: with this on and the module not running, dynamic-token clients\nare refused rather than admitted unpinned. Default `false`.",
             "type": "boolean",
             "default": false
           }

@@ -352,8 +352,10 @@ pub struct Security {
   #[serde(skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = [true]))]
   pub secure_cookies: Option<bool>,
-  /// Pin a dynamic token to the first device key that presents it. Default
-  /// `false`.
+  /// Pin a dynamic token to the first device key that presents it, and refuse
+  /// a client that announces no device key. Enforced by the `guard-pinning`
+  /// module: with this on and the module not running, dynamic-token clients
+  /// are refused rather than admitted unpinned. Default `false`.
   pub token_pinning: bool,
   /// How long before a token expires the `token_expiring` event fires. `0s`
   /// = never. Default `1d`.

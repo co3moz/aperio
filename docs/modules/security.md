@@ -34,7 +34,7 @@ settings:
 
 ## `guard-pinning`
 
-**What it does:** Binds each tunnel token to the first client machine's `device_key` (trust-on-first-use). Connections from another machine are refused and audited as `token_pin_mismatch`.
+**What it does:** Binds each tunnel token to the first client machine's `device_key` (trust-on-first-use). A client that presents a different key, or none, has its connection closed and is audited as `token_pin_mismatch`. Rotating or revoking a token drops its pin, so the next machine to connect with it pins. `security.token_pinning: true` also refuses clients that announce no device key; with that setting on and this module not loaded, the server refuses dynamic-token clients instead of admitting them unpinned. The pins are listed (and cleared) under `/aperio/api/modules/guard-pinning`.
 
 **Enable:** `aperio-server module enable guard-pinning`
 

@@ -209,6 +209,17 @@ impl ModuleHost {
     self.host_ctx.attach_state(state);
   }
 
+  /// Writes `key` into module `module_id`'s own KV namespace unless it is
+  /// already set: how data a feature kept in the server's own tables before
+  /// it became a module is handed to that module, once.
+  pub(crate) fn adopt_kv(&self, module_id: &str, key: &str, value: &str) {
+    if self.host_ctx.kv_get(module_id, key).is_none()
+      && !self.host_ctx.kv_put(module_id, key, value)
+    {
+      warn!("Could not hand `{key}` to module `{module_id}`");
+    }
+  }
+
   /// Recomputes the metrics snapshot modules read through `read_metrics`.
   pub(crate) async fn refresh_metrics(&self, state: &Arc<AppState>) {
     self.host_ctx.refresh_metrics(state).await;

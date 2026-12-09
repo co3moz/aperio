@@ -466,7 +466,7 @@ Fences around the server itself. Security-relevant.
 | `security.secure_cookies` | Mark session cookies `Secure`. Unset, they are when `proxy.trust` or `tls.enabled` is on. |  |
 | `security.server_side_targets` | Destinations (hosts, `*.suffix`, IPs or CIDRs) a client may ask this server to reach itself with `server_side: true`. Empty permits nothing. | `[]` |
 | `security.token_expiry_warning` | How long before a token expires the `token_expiring` event fires. `0s` = never. | `1d` |
-| `security.token_pinning` | Pin a dynamic token to the first device key that presents it. | `false` |
+| `security.token_pinning` | Pin a dynamic token to the first device key that presents it, and refuse a client that announces no device key. Enforced by the `guard-pinning` module: with this on and the module not running, dynamic-token clients are refused rather than admitted unpinned. | `false` |
 
 ### `shutdown`
 

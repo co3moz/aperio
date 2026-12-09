@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tracing::info;
+use tracing::{info, warn};
 
 /// A dynamic API token created from the dashboard. The secret itself is never
 /// stored, only its SHA-256 hash. Permissions restrict which hostname/path
@@ -102,23 +102,11 @@ pub struct ApiToken {
   /// being accepted (the rotation's grace deadline).
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub prev_expires_at: Option<u64>,
-  /// Trust-on-first-use device pin: the first client device key seen for this
-  /// token (announced in the Ping). When token pinning is enabled, a later
-  /// connection that announces a different key is rejected, so a leaked token
-  /// replayed from another machine cannot serve. Cleared on rotation.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
+  /// A device pin written by a release that pinned tokens itself. Read only
+  /// to hand it to the `guard-pinning` module once ([`TokenStore::take_pins`]);
+  /// never written, so the next save drops it.
+  #[serde(default, skip_serializing)]
   pub pinned_key: Option<String>,
-}
-
-/// Result of pinning a client device key to a token.
-#[derive(Debug, PartialEq, Eq)]
-pub enum PinOutcome {
-  /// The token had no pin; this key is now pinned.
-  Pinned,
-  /// The announced key matches the existing pin.
-  Match,
-  /// The announced key differs from the existing pin, reject the connection.
-  Mismatch,
 }
 
 impl ApiToken {
@@ -428,26 +416,19 @@ impl TokenStore {
     })
   }
 
-  /// Trust-on-first-use pin: records `key` as the token's device pin when it
-  /// has none (persisting), reports a match when it equals the existing pin,
-  /// or a mismatch otherwise. Returns None for an unknown token id.
-  pub fn pin_key(&mut self, id: &str, key: &str) -> Result<PinOutcome, NotWritten> {
-    let Some(token) = self.tokens.iter().find(|t| t.id == id) else {
-      return Err(NotWritten::NoSuchRecord);
-    };
-    // Only a *new* pin is a change, so the two answers that read the existing
-    // pin never touch the disk and cannot fail on it.
-    match token.pinned_key.as_deref() {
-      Some(existing) if existing == key => return Ok(PinOutcome::Match),
-      Some(_) => return Ok(PinOutcome::Mismatch),
-      None => {}
+  /// Takes the device pins an older release stored on tokens, for the
+  /// `guard-pinning` module that now owns pinning, and rewrites the table
+  /// without them. Empty once done, so a later start finds nothing.
+  pub fn take_pins(&mut self) -> Vec<(String, String)> {
+    let pins: Vec<(String, String)> = self
+      .tokens
+      .iter_mut()
+      .filter_map(|t| t.pinned_key.take().map(|k| (t.id.clone(), k)))
+      .collect();
+    if !pins.is_empty() && !self.persist() {
+      warn!("Could not rewrite the tokens table after handing its device pins to guard-pinning");
     }
-    self.commit(|store| {
-      if let Some(token) = store.tokens.iter_mut().find(|t| t.id == id) {
-        token.pinned_key = Some(key.to_string());
-      }
-      PinOutcome::Pinned
-    })
+    pins
   }
 
   /// Rotates a token's secret in place: a fresh secret becomes current and
@@ -478,9 +459,6 @@ impl TokenStore {
       }
       token.token_hash = hash_token(&secret);
       token.token_prefix = secret.chars().take(12).collect();
-      // A rotated secret is a fresh trust anchor: drop the device pin so the
-      // next connecting client re-pins (e.g. after moving the token to a new box).
-      token.pinned_key = None;
       (token.clone(), secret)
     })
   }

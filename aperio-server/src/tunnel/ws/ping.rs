@@ -305,7 +305,14 @@ impl ConnCtx {
         handle.last_ping_at = Some(Instant::now());
 
         for (declaration, service_index) in declarations.iter().zip(indexes) {
-          self.apply_declaration(handle, declaration, service_index, &mut deferred, protocol);
+          self.apply_declaration(
+            handle,
+            declaration,
+            service_index,
+            &mut deferred,
+            protocol,
+            client_key.as_deref(),
+          );
         }
       }
       if let Some((group, ceiling)) = ceiling_ctx {
@@ -357,73 +364,30 @@ impl ConnCtx {
       return false;
     }
 
-    // Trust-on-first-use token pinning (security.token_pinning): pin the
-    // first device key seen for a dynamic token and reject a later
-    // connection that presents a different (or missing) key. Done
-    // outside the clients lock so we never hold two store locks.
+    // A module refused the client itself (guard-pinning: a device key that
+    // does not match its token's pin). Closing is the module's decision.
+    if let Some((module, reason)) = deferred.disconnect {
+      warn!(
+        "Client {} refused by module `{}`: {}; closing the connection",
+        client_id, module, reason
+      );
+      return false;
+    }
+
+    // `security.token_pinning` is the `guard-pinning` module's to enforce, and
+    // the server has no pinning of its own. With the setting on and the module
+    // not running, a dynamic-token client is refused rather than admitted
+    // unpinned: an operator who switched pinning on is told it is not held,
+    // instead of believing it is.
     if state.config().token_pinning
-      && let Some((token_id, token_name, org)) = deferred.pin
+      && perms.token_id.is_some()
+      && !state.modules.has_dynamic_module("guard-pinning")
     {
-      let verdict = {
-        let mut store = state.token_store.lock().await;
-        match client_key.as_deref() {
-          Some(key) => store.pin_key(&token_id, key),
-          // No key announced while pinning is required: reject (fail
-          // closed). A key-less client can never satisfy pinning, so
-          // enabling security.token_pinning requires every client to
-          // carry a device key (APERIO_DEVICE_KEY[_FILE]).
-          None => Ok(crate::store::tokens::PinOutcome::Mismatch),
-        }
-      };
-      match verdict {
-        Ok(crate::store::tokens::PinOutcome::Mismatch) => {
-          warn!(
-            "Token pinning: client {} presented token '{}' without a matching device key, rejecting the connection",
-            client_id, token_name
-          );
-          state
-            .audit_in(
-              "token_pin_mismatch",
-              &token_name,
-              client_ip,
-              org.clone(),
-              &format!("token={token_name} client={client_id}"),
-            )
-            .await;
-          state
-            .emit_event_in(
-              "token_pin_mismatch",
-              serde_json::json!({"token": token_name, "client_id": client_id}),
-              org,
-            )
-            .await;
-          return false;
-        }
-        Ok(crate::store::tokens::PinOutcome::Pinned) => {
-          info!(
-            "Token pinning: pinned token '{}' to the connecting device",
-            token_name
-          );
-        }
-        // The pin was made and rolled back because it could not be saved.
-        // **Refuse**, for the reason pinning exists: a pin that is not written
-        // down does not bind the next connection to this device, so admitting
-        // this one would leave the operator with a control that reports itself
-        // enabled and holds nothing. The same argument as an auth gate that
-        // opens when its check is unreachable.
-        Err(crate::store::tokens::NotWritten::NotPersisted) => {
-          warn!(
-            "Token pinning: could not record the pin for token '{}', refusing the connection",
-            token_name
-          );
-          return false;
-        }
-        // Match, or a token that disappeared between authorization and here.
-        // Both leave the store as it was, and neither is this block's decision
-        // to make.
-        Ok(crate::store::tokens::PinOutcome::Match)
-        | Err(crate::store::tokens::NotWritten::NoSuchRecord) => {}
-      }
+      warn!(
+        "Token pinning is on but the guard-pinning module is not loaded; refusing client {} (enable the module, or turn security.token_pinning off)",
+        client_id
+      );
+      return false;
     }
 
     // Autoscaling: arm (or refresh) one record per hostname this

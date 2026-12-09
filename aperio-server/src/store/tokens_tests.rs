@@ -192,7 +192,7 @@ fn test_canary_flag_create_update_persist() {
 }
 
 #[test]
-fn test_pin_key_tofu_and_clear_on_rotate() {
+fn device_pins_from_an_older_release_are_handed_over_once_and_dropped() {
   let dir = temp_dir();
   let mut store = TokenStore::load(&dir);
   let (record, _secret) = store
@@ -202,22 +202,24 @@ fn test_pin_key_tofu_and_clear_on_rotate() {
     })
     .expect("the test store can be written to");
 
-  // First key pins; the same key matches; a different key is a mismatch.
-  assert_eq!(store.pin_key(&record.id, "devA"), Ok(PinOutcome::Pinned));
-  assert_eq!(store.pin_key(&record.id, "devA"), Ok(PinOutcome::Match));
-  assert_eq!(store.pin_key(&record.id, "devB"), Ok(PinOutcome::Mismatch));
-  // The pin survives a reload.
-  let store2 = TokenStore::load(&dir);
-  assert_eq!(store2.list()[0].pinned_key.as_deref(), Some("devA"));
+  // What a release that pinned tokens itself left in the row.
+  let mut row = serde_json::to_value(&store.list()[0]).unwrap();
+  row["pinned_key"] = serde_json::Value::String("devA".to_string());
+  store
+    .conn
+    .execute(
+      "UPDATE tokens SET data = ?1 WHERE id = ?2",
+      rusqlite::params![row.to_string(), record.id],
+    )
+    .unwrap();
 
-  // Rotating the secret clears the pin so a new device can re-pin.
-  let mut store3 = TokenStore::load(&dir);
-  store3.rotate(&record.id, 0).unwrap();
-  assert!(store3.list()[0].pinned_key.is_none());
-  assert_eq!(store3.pin_key(&record.id, "devB"), Ok(PinOutcome::Pinned));
-
-  // Unknown ids pin nothing.
-  assert_eq!(store3.pin_key("nope", "x"), Err(NotWritten::NoSuchRecord));
+  let mut store = TokenStore::load(&dir);
+  assert_eq!(
+    store.take_pins(),
+    vec![(record.id.clone(), "devA".to_string())]
+  );
+  // Taken means gone: the table no longer carries it, even after a reload.
+  assert!(TokenStore::load(&dir).take_pins().is_empty());
 
   let _ = std::fs::remove_dir_all(&dir);
 }

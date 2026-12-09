@@ -302,13 +302,10 @@ pub(crate) struct ServerConfig {
   pub(crate) request_id_header: String,
   /// Adopt a visitor-supplied value instead of ignoring it.
   pub(crate) request_id_trust_inbound: bool,
-  /// Trust-on-first-use token pinning (`security.token_pinning`). When on, the
-  /// first client device key announced for a dynamic token is pinned, and a
-  /// later connection with a different (or missing) key for that token is
-  /// rejected, so a leaked token replayed from another machine cannot serve.
-  /// This effectively binds a pinned token to a single client device; moving
-  /// the token to another box means carrying its device key (or rotating the
-  /// token, which clears the pin). Env-only.
+  /// `security.token_pinning`. Pinning itself is the `guard-pinning`
+  /// module's; the server only refuses dynamic-token clients while this is on
+  /// and that module is not running, so the setting never reports a control
+  /// that nothing holds.
   pub(crate) token_pinning: bool,
   /// When true, services reached through their random subdomain are marked
   /// non-indexable: an `X-Robots-Tag: noindex, nofollow` response header

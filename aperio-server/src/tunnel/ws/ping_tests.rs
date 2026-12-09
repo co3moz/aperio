@@ -269,37 +269,14 @@ async fn a_tunnel_carrier_under_the_closed_default_is_not_told_to_open() {
 
 // --- Token pinning ----------------------------------------------------------
 
-#[tokio::test]
-async fn token_pinning_pins_then_rejects_mismatch() {
-  let mut cfg = test_config();
-  cfg.token_pinning = true;
-  let state = Arc::new(test_state_with(cfg));
-  let url = start_server(state.clone()).await;
-  let (secret, _id) = make_dynamic_token(&state, false).await;
-
-  // First connection pins the device key.
-  let mut ws = connect(&url, &secret).await;
-  let _cid = wait_client_id(&state).await;
-  let mut ping = base_ping();
-  if let TunnelMessage::Ping {
-    ref mut client_key, ..
-  } = ping
-  {
-    *client_key = Some("device-key-1".into());
-  }
-  send(&mut ws, &ping).await;
-  read_until_pong(&mut ws).await;
-  ws.close(None).await.unwrap();
-  wait_no_clients(&state).await;
-
-  // Second connection with no key: pinning fails closed and disconnects.
-  let mut ws2 = connect(&url, &secret).await;
-  wait_client_id(&state).await;
-  send(&mut ws2, &base_ping()).await; // no client_key -> Mismatch -> break
-  // The server force-closes (an abrupt reset counts as a disconnect); we must
-  // never receive a Pong before the connection ends.
+/// Waits for the server to end `ws` without ever answering a heartbeat.
+async fn expect_closed_without_pong(
+  ws: &mut tokio_tungstenite::WebSocketStream<
+    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+  >,
+) {
   loop {
-    let frame = tokio::time::timeout(Duration::from_secs(2), ws2.next())
+    let frame = tokio::time::timeout(Duration::from_secs(5), ws.next())
       .await
       .expect("frame timeout");
     match frame {
@@ -308,13 +285,73 @@ async fn token_pinning_pins_then_rejects_mismatch() {
         if let Ok(msg) = serde_json::from_str::<TunnelMessage>(&t) {
           assert!(
             !matches!(msg, TunnelMessage::Pong { .. }),
-            "unexpected pong after pin mismatch"
+            "unexpected pong from a refused client"
           );
         }
       }
       Some(Ok(_)) => {}
     }
   }
+}
+
+fn ping_with_key(key: Option<&str>) -> TunnelMessage {
+  let mut ping = base_ping();
+  if let TunnelMessage::Ping {
+    ref mut client_key, ..
+  } = ping
+  {
+    *client_key = key.map(str::to_string);
+  }
+  ping
+}
+
+#[tokio::test]
+async fn the_guard_pinning_module_pins_then_refuses_a_keyless_client() {
+  let mut cfg = test_config();
+  cfg.token_pinning = true;
+  let state = Arc::new(test_state_with(cfg));
+  let Some(path) = crate::modules::tests::compiled_cdylib("aperio_mod_guard_pinning") else {
+    return;
+  };
+  state.modules.load_dynamic_file(&path, true).unwrap();
+  let mut settings = aperio_config::server_settings::ServerSettings::default();
+  settings.security.token_pinning = true;
+  state.modules.apply_settings(&settings);
+
+  let url = start_server(state.clone()).await;
+  let (secret, _id) = make_dynamic_token(&state, false).await;
+
+  // First connection pins the device key.
+  let mut ws = connect(&url, &secret).await;
+  let _cid = wait_client_id(&state).await;
+  send(&mut ws, &ping_with_key(Some("device-key-1"))).await;
+  read_until_pong(&mut ws).await;
+  ws.close(None).await.unwrap();
+  wait_no_clients(&state).await;
+
+  // Second connection with no key: the module refuses the client, the
+  // server closes the connection.
+  let mut ws2 = connect(&url, &secret).await;
+  wait_client_id(&state).await;
+  send(&mut ws2, &ping_with_key(None)).await;
+  expect_closed_without_pong(&mut ws2).await;
+  wait_no_clients(&state).await;
+}
+
+#[tokio::test]
+async fn token_pinning_without_its_module_refuses_dynamic_token_clients() {
+  let mut cfg = test_config();
+  cfg.token_pinning = true;
+  let state = Arc::new(test_state_with(cfg));
+  let url = start_server(state.clone()).await;
+  let (secret, _id) = make_dynamic_token(&state, false).await;
+
+  // The setting is on and nothing enforces it: refused, never admitted
+  // unpinned.
+  let mut ws = connect(&url, &secret).await;
+  wait_client_id(&state).await;
+  send(&mut ws, &ping_with_key(Some("device-key-1"))).await;
+  expect_closed_without_pong(&mut ws).await;
   wait_no_clients(&state).await;
 }
 

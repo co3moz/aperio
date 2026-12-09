@@ -30,8 +30,8 @@ use tokio::sync::Semaphore;
 /// thing.
 #[derive(Default)]
 pub(super) struct Deferred {
-  /// The token this connection authenticated with, for trust-on-first-use.
-  pub(super) pin: Option<(String, String, Option<String>)>,
+  /// A module asked for the whole connection to be refused, and why.
+  pub(super) disconnect: Option<(String, String)>,
   /// The autoscaling block a service declared, with the binds it was for.
   pub(super) scaling: Option<ScalingBindCtx>,
 }
@@ -48,6 +48,7 @@ impl ConnCtx {
     service_index: usize,
     deferred: &mut Deferred,
     protocol: Option<u32>,
+    device_key: Option<&str>,
   ) {
     let state = &self.state;
     let client_id = &self.client_id;
@@ -857,7 +858,7 @@ impl ConnCtx {
       org_id: handle.perms.org_id.clone(),
       token_id: handle.perms.token_id.clone(),
       token_name: handle.perms.token_name.clone(),
-      device_key: None,
+      device_key: device_key.map(str::to_string),
       service_name: declaration.service.clone(),
       hostnames: handle
         .service_at(service_index)
@@ -888,6 +889,11 @@ impl ConnCtx {
             format!("[{mod_id}] {message}"),
           );
         }
+        aperio_sdk::types::DeclareDecision::Disconnect { reason } => {
+          if deferred.disconnect.is_none() {
+            deferred.disconnect = Some((mod_id.clone(), reason));
+          }
+        }
         aperio_sdk::types::DeclareDecision::Veto { reason } => {
           warn!(
             "Client {} service vetoed by module `{}`: {}",
@@ -903,14 +909,6 @@ impl ConnCtx {
           );
         }
       }
-    }
-    // Dynamic-token clients are subject to token pinning.
-    if let Some(id) = handle.perms.token_id.clone() {
-      deferred.pin = Some((
-        id,
-        handle.perms.token_name.clone().unwrap_or_default(),
-        handle.perms.org_id.clone(),
-      ));
     }
     if let Some(ref declared_scaling) = scaling {
       deferred.scaling = Some((

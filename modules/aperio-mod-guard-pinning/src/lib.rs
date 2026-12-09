@@ -23,7 +23,7 @@ pub struct GuardPinningModule {
 impl AperioPlugin for GuardPinningModule {
   const ID: &'static str = "guard-pinning";
   const VERSION: &'static str = env!("CARGO_PKG_VERSION");
-  const CAPABILITIES: u64 = CAP_SETTINGS | CAP_CLIENT_DECLARE | CAP_HTTP_API;
+  const CAPABILITIES: u64 = CAP_SETTINGS | CAP_CLIENT_DECLARE | CAP_EVENTS | CAP_HTTP_API;
 
   fn new(host: Host) -> Self {
     Self {
@@ -70,15 +70,17 @@ impl AperioPlugin for GuardPinningModule {
   }
 
   fn on_settings(&self, settings: ModuleSettings) -> Result<(), String> {
-    let value = settings.config;
-    if value.is_null() {
-      return Ok(());
-    }
-    let parsed: PinningSettings =
-      serde_json::from_value(value).map_err(|e| format!("invalid guard-pinning settings: {e}"))?;
-    self
-      .require_device_key
-      .store(parsed.require_device_key, Ordering::Relaxed);
+    let config: PinningSettings = settings.config()?;
+    // `security.token_pinning` is the server's switch for this module: on, a
+    // client that announces no device key cannot be pinned, so it is refused
+    // (fail closed), the way pinning has always behaved.
+    let server_requires = settings
+      .section::<bool>("security.token_pinning")?
+      .unwrap_or(false);
+    self.require_device_key.store(
+      config.require_device_key || server_requires,
+      Ordering::Relaxed,
+    );
     Ok(())
   }
 
@@ -86,6 +88,7 @@ impl AperioPlugin for GuardPinningModule {
     let Some(token_id) = decl.token_id.as_deref().filter(|s| !s.is_empty()) else {
       return DeclareDecision::Allow;
     };
+    let token_name = decl.token_name.as_deref().unwrap_or(token_id);
     let key_name = format!("pin:{token_id}");
     let presented = decl
       .device_key
@@ -93,38 +96,61 @@ impl AperioPlugin for GuardPinningModule {
       .map(str::trim)
       .filter(|s| !s.is_empty());
 
+    let refuse = |reason: String| {
+      self.host.audit_log(
+        decl.org_id.as_deref(),
+        "token_pin_mismatch",
+        token_name,
+        &decl.client_ip,
+        &format!("token={token_name} client={}", decl.client_id),
+      );
+      self.host.emit_event(
+        decl.org_id.as_deref(),
+        "token_pin_mismatch",
+        &serde_json::json!({ "token": token_name, "client_id": decl.client_id }),
+      );
+      DeclareDecision::Disconnect { reason }
+    };
+
     match (self.host.kv_get(KV_NS, &key_name), presented) {
       (Some(pinned), Some(given)) if pinned == given => DeclareDecision::Allow,
-      (Some(_pinned), Some(_given)) => {
-        self.host.audit_log(
-          decl.org_id.as_deref(),
-          "guard_pinning.mismatch",
-          decl.token_name.as_deref().unwrap_or(token_id),
-          &decl.client_ip,
-          &format!("device key mismatch for token {token_id}"),
-        );
-        DeclareDecision::Veto {
-          reason: format!(
-            "token '{token_id}' is pinned to another device key; unpin it first to move machines"
-          ),
-        }
-      }
-      (Some(_pinned), None) => DeclareDecision::Veto {
-        reason: format!("token '{token_id}' is pinned to a device key, but client announced none"),
-      },
+      (Some(_), Some(_)) => refuse(format!(
+        "token '{token_name}' is pinned to another device key; unpin it or rotate the token to move machines"
+      )),
+      (Some(_), None) => refuse(format!(
+        "token '{token_name}' is pinned to a device key, but the client announced none"
+      )),
       (None, Some(given)) => {
-        let _ = self.host.kv_put(KV_NS, &key_name, given);
-        DeclareDecision::Allow
-      }
-      (None, None) => {
-        if self.require_device_key.load(Ordering::Relaxed) {
-          DeclareDecision::Veto {
-            reason: "guard-pinning requires clients to present a device key".to_string(),
-          }
-        } else {
+        // A pin that is not written down binds nothing, so a failed write
+        // refuses rather than admits: the control must not report itself
+        // enabled while holding nothing.
+        if self.host.kv_put(KV_NS, &key_name, given) {
+          self.host.info(
+            "guard-pinning",
+            &format!("pinned token '{token_name}' to the connecting device"),
+          );
           DeclareDecision::Allow
+        } else {
+          DeclareDecision::Disconnect {
+            reason: format!("could not record the device pin for token '{token_name}'"),
+          }
         }
       }
+      (None, None) if self.require_device_key.load(Ordering::Relaxed) => refuse(
+        "token pinning requires clients to announce a device key (APERIO_DEVICE_KEY)".to_string(),
+      ),
+      (None, None) => DeclareDecision::Allow,
+    }
+  }
+
+  /// A rotated secret is a fresh trust anchor and a revoked token has none:
+  /// either drops the pin, so the next client to connect with the token pins.
+  fn on_event(&self, event: &EventView) {
+    if !matches!(event.event.as_str(), "token_rotated" | "token_revoked") {
+      return;
+    }
+    if let Some(id) = event.data.get("id").and_then(|v| v.as_str()) {
+      let _ = self.host.kv_delete(KV_NS, &format!("pin:{id}"));
     }
   }
 
