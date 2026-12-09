@@ -306,6 +306,11 @@ pub struct AperioHostApi {
     reply_cb: AperioReplyFn,
     reply_ctx: *mut c_void,
   ),
+
+  /// Tells open dashboards that the document of a stream topic (`"inbox"`,
+  /// `"maintenance"`, ...) changed for `org` (empty = master), so they fetch
+  /// it again. Unknown topics are ignored.
+  pub notify_changed: extern "C" fn(host: *const c_void, org: AperioSlice, topic: AperioSlice),
 }
 
 // Safety: `AperioHostApi` is an immutable vtable of thread-safe C functions

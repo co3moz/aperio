@@ -108,9 +108,6 @@ pub(crate) fn test_temp_root() -> std::path::PathBuf {
 pub(crate) fn test_user_store() -> crate::store::users::UserStore {
   crate::store::users::UserStore::load(&tmp("users"))
 }
-pub(crate) fn test_inbox_store() -> crate::store::inbox::InboxStore {
-  crate::store::inbox::InboxStore::load(&tmp("inbox"))
-}
 pub(crate) fn test_token_store() -> TokenStore {
   TokenStore::load(&tmp("store"))
 }
@@ -304,7 +301,6 @@ pub(crate) fn test_state_with(config: ServerConfig) -> AppState {
     pending_auth_asks: Mutex::new(HashMap::new()),
     token_store: Mutex::new(test_token_store()),
     admin_key_store: Mutex::new(test_admin_key_store()),
-    inbox_store: Mutex::new(test_inbox_store()),
     users: Mutex::new(test_user_store()),
     response_streams: Mutex::new(HashMap::new()),
     captured_requests: Mutex::new(VecDeque::new()),

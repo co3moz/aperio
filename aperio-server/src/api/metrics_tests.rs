@@ -178,7 +178,6 @@ fn build_state(config: ServerConfig) -> Arc<AppState> {
     admin_key_store: Mutex::new(crate::store::admin_keys::AdminKeyStore::load(&tmp_dir(
       "adminkeys",
     ))),
-    inbox_store: Mutex::new(crate::store::inbox::InboxStore::load(&tmp_dir("inbox"))),
     users: Mutex::new(crate::store::users::UserStore::load(&tmp_dir("users"))),
     response_streams: Mutex::new(HashMap::new()),
     captured_requests: Mutex::new(VecDeque::new()),

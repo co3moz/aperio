@@ -2,6 +2,7 @@
 //! and a secret ending up in the log or the dashboard.
 
 use super::*;
+use base64::prelude::*;
 
 #[test]
 fn test_uri_query_redaction() {

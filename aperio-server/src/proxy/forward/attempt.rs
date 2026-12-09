@@ -858,37 +858,8 @@ impl Attempt<'_> {
             body_truncated: capture_req_truncated || stream_request,
           });
 
-          // Webhook inbox: services that opted in (`webhook_inbox: true`) get
-          // every inbound POST persisted for browsing and re-firing when the
-          // `inbox` module is active (handled by the dynamic module if loaded).
-          if selected.webhook_inbox
-            && method_str.eq_ignore_ascii_case("POST")
-            && state.modules.builtin_should_run("inbox")
-          {
-            state
-              .inbox_store
-              .lock()
-              .await
-              .insert(crate::store::inbox::InboxEntry {
-                id: request_id.clone(),
-                timestamp: Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
-                method: method_str.clone(),
-                uri: uri_str.clone(),
-                host: request_host.clone(),
-                headers: capture_req_headers.clone(),
-                body: capture_req_body.clone(),
-                body_truncated: capture_req_truncated || stream_request,
-                status: tunnel_res.status,
-                service: selected.service_name.clone(),
-                org_id: selected.org_id.clone(),
-              });
-            // The inbox page is watching over the stream; a landed row is
-            // the one write here the audit log does not carry.
-            state.changed(
-              crate::api::clients::topics::Topic::Inbox,
-              selected.org_id.clone(),
-            );
-          }
+          // Webhook inbox: the `inbox` module keeps what it wants of this
+          // transaction, from the `on_request_post` above.
 
           // Streamed response: forward frames as they arrive without
           // buffering; a trailer block (e.g. gRPC's grpc-status) becomes the

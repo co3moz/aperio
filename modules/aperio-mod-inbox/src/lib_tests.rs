@@ -1,29 +1,36 @@
-//! Unit tests for the `aperio-mod-inbox` dynamic module.
+//! What the inbox module has to keep straight without a host: the key order
+//! that makes a listing newest first, and the settings it reads from the
+//! sections the host hands it.
 
 use super::*;
 
 #[test]
-fn manifest_declares_declarative_inbox_view() {
-  let host = Host::from_raw(std::ptr::null());
-  let module = InboxModule::new(host);
-  let m = module.manifest();
-  assert_eq!(m.id, "inbox");
-  assert!(m.settings_schema.is_some());
-  let ui = m.ui.expect("declarative ui present");
-  assert_eq!(ui.kind, UiKind::Declarative);
-  let view = ui.view.expect("declarative view");
-  assert_eq!(view.list_endpoint, "/");
-  assert_eq!(view.row_actions.len(), 2);
+fn keys_sort_newest_last_so_a_descending_listing_is_newest_first() {
+  let older = entry_key(1_700_000_000_000, "a");
+  let newer = entry_key(1_700_000_000_001, "b");
+  assert!(older < newer);
+  assert_eq!(arrived_ms(&newer), Some(1_700_000_000_001));
+  assert_eq!(arrived_ms("x:1:2"), None);
 }
 
 #[test]
-fn settings_validation_accepts_partial_config() {
-  let host = Host::from_raw(std::ptr::null());
-  let module = InboxModule::new(host);
-  module
-    .on_settings(serde_json::json!({ "max_entries": 120 }).into())
-    .expect("valid settings");
-  let cfg = module.settings.read().unwrap();
-  assert_eq!(cfg.max_entries, 120);
-  assert_eq!(cfg.max_body_bytes, DEFAULT_MAX_BODY_BYTES);
+fn redaction_and_retention_come_from_the_servers_sections() {
+  let m = InboxModule::new(Host::from_raw(std::ptr::null()));
+  let mut sections = std::collections::BTreeMap::new();
+  sections.insert("inspector.redact".to_string(), serde_json::json!(false));
+  sections.insert("retention.captures".to_string(), serde_json::json!("7d"));
+  m.on_settings(ModuleSettings {
+    config: serde_json::Value::Null,
+    sections,
+  })
+  .unwrap();
+  let s = m.settings.read().unwrap().clone();
+  assert!(!s.redact);
+  assert_eq!(s.keep_ms, Some(7 * 86_400 * 1000));
+
+  // Nothing set: redaction stays on, entries are kept up to the cap.
+  m.on_settings(ModuleSettings::default()).unwrap();
+  let s = m.settings.read().unwrap().clone();
+  assert!(s.redact);
+  assert_eq!(s.keep_ms, None);
 }

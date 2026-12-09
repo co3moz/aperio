@@ -12,5 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 aperio-sdk = { path = "../../aperio-sdk" }
+# Redaction shared with the server's inspector, and the settings types.
+aperio-config = { path = "../../aperio-config" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

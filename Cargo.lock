@@ -152,6 +152,7 @@ dependencies = [
 name = "aperio-config"
 version = "0.13.1"
 dependencies = [
+ "base64 0.22.1",
  "indexmap",
  "schemars",
  "serde",
@@ -212,6 +213,7 @@ dependencies = [
 name = "aperio-mod-inbox"
 version = "0.13.1"
 dependencies = [
+ "aperio-config",
  "aperio-sdk",
  "serde",
  "serde_json",

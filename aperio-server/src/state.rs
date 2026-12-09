@@ -474,8 +474,6 @@ pub(crate) struct AppState {
   /// Persistent store of programmatic admin API keys (Bearer auth for the
   /// dashboard API; scoped by role + organization).
   pub(crate) admin_key_store: Mutex<crate::store::admin_keys::AdminKeyStore>,
-  /// Persistent inbound-webhook inbox (`webhook_inbox: true` services).
-  pub(crate) inbox_store: Mutex<crate::store::inbox::InboxStore>,
   /// Dashboard users (role-based access; separate from tunnel tokens).
   pub(crate) users: Mutex<crate::store::users::UserStore>,
   /// In-flight streamed response bodies: request_id → chunk sender.

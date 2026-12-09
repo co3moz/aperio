@@ -380,15 +380,16 @@ pub(crate) async fn export_handler(
     );
   }
   if wants(Section::Inbox) {
-    let rows: Vec<_> = state
-      .inbox_store
-      .lock()
-      .await
-      .list_all()
+    // The inbox module's entries, oldest first, in the record format a dump
+    // has always carried.
+    let mut rows: Vec<crate::store::inbox::InboxEntry> = state
+      .modules
+      .module_kv_list(crate::store::inbox::MODULE, crate::store::inbox::KEY_PREFIX)
       .into_iter()
-      .filter(|e| keep(&e.org_id))
-      .cloned()
+      .filter_map(|(_, v)| serde_json::from_str(&v).ok())
+      .filter(|e: &crate::store::inbox::InboxEntry| keep(&e.org_id))
       .collect();
+    rows.reverse();
     counts.push(format!("inbox={}", rows.len()));
     put(
       Section::Inbox,
@@ -779,8 +780,33 @@ pub(crate) async fn apply_document(
     let n = imported!("uptime", state.uptime.lock().await.import(uptime));
     counts.insert("uptime".into(), n.into());
   }
-  if let Some(inbox) = dump.inbox {
-    let n = imported!("inbox", state.inbox_store.lock().await.import(inbox));
+  if let Some(mut inbox) = dump.inbox {
+    // Restored into the inbox module's storage, newest `MAX_ENTRIES` kept.
+    inbox.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
+    if inbox.len() > crate::store::inbox::MAX_ENTRIES {
+      inbox.drain(..inbox.len() - crate::store::inbox::MAX_ENTRIES);
+    }
+    let rows: Vec<(String, String)> = inbox
+      .iter()
+      .filter_map(|e| {
+        serde_json::to_string(e)
+          .ok()
+          .map(|json| (crate::store::inbox::module_key(e), json))
+      })
+      .collect();
+    let written = state.modules.module_kv_replace(
+      crate::store::inbox::MODULE,
+      crate::store::inbox::KEY_PREFIX,
+      &rows,
+    );
+    let n = imported!(
+      "inbox",
+      if written {
+        Ok(rows.len())
+      } else {
+        Err(crate::store::NotWritten::NotPersisted)
+      }
+    );
     counts.insert("inbox".into(), n.into());
   }
   if let Some(admin_keys) = dump.admin_keys {

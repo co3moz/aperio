@@ -980,12 +980,15 @@ export const api = {
   // The webhook inbox. Through `request` like everything else, so an expired
   // session redirects to the login page here too instead of leaving the pane
   // silently empty.
-  inbox: () => request<InboxSummary[]>('/inbox'),
-  inboxEntry: (id: string) => request<InboxDetail>(`/inbox/${encodeURIComponent(id)}`),
+  inbox: () => request<InboxSummary[]>('/modules/inbox'),
+  inboxEntry: (id: string) => request<InboxDetail>(`/modules/inbox/${encodeURIComponent(id)}`),
   inboxRefire: (id: string) =>
-    request<{ status: number }>(`/inbox/${encodeURIComponent(id)}/refire`, { method: 'POST' }),
-  inboxDelete: (id: string) => mutate(`/inbox/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  inboxClear: () => mutate('/inbox', { method: 'DELETE' }),
+    request<{ status: number }>(`/modules/inbox/${encodeURIComponent(id)}/refire`, {
+      method: 'POST',
+    }),
+  inboxDelete: (id: string) =>
+    mutate(`/modules/inbox/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  inboxClear: () => mutate('/modules/inbox', { method: 'DELETE' }),
   uptime: () => request<UptimeEntry[]>('/uptime'),
   topology: () => request<TopologyGraph>('/topology'),
   routeTrends: () => request<unknown[]>('/route-trends'),

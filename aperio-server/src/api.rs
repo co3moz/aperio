@@ -18,7 +18,6 @@ pub(crate) mod edge;
 pub(crate) mod explain;
 pub(crate) mod export;
 pub(crate) mod exposes;
-pub(crate) mod inbox;
 pub(crate) mod inspector;
 pub(crate) mod maintenance;
 pub(crate) mod metrics;

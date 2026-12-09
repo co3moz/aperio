@@ -17,6 +17,7 @@ pub mod layers;
 pub mod loader;
 pub mod modules;
 pub mod pairing;
+pub mod redact;
 pub mod removed;
 pub mod server_settings;
 pub mod units;

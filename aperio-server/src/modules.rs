@@ -220,6 +220,36 @@ impl ModuleHost {
     }
   }
 
+  /// Rows of module `module_id`'s KV namespace under `prefix`, newest key
+  /// first: for translating a module's data into a dump.
+  pub(crate) fn module_kv_list(&self, module_id: &str, prefix: &str) -> Vec<(String, String)> {
+    self
+      .host_ctx
+      .kv_list(module_id, prefix, 5000)
+      .into_iter()
+      .map(|r| (r.key, r.value))
+      .collect()
+  }
+
+  /// Replaces every row of module `module_id`'s namespace under `prefix`
+  /// with `rows`: how a dump's section is restored into the module that owns
+  /// it. `false` when any write failed.
+  pub(crate) fn module_kv_replace(
+    &self,
+    module_id: &str,
+    prefix: &str,
+    rows: &[(String, String)],
+  ) -> bool {
+    let mut ok = true;
+    for r in self.host_ctx.kv_list(module_id, prefix, 5000) {
+      ok &= self.host_ctx.kv_delete(module_id, &r.key);
+    }
+    for (key, value) in rows {
+      ok &= self.host_ctx.kv_put(module_id, key, value);
+    }
+    ok
+  }
+
   /// Recomputes the metrics snapshot modules read through `read_metrics`.
   pub(crate) async fn refresh_metrics(&self, state: &Arc<AppState>) {
     self.host_ctx.refresh_metrics(state).await;
@@ -1150,7 +1180,7 @@ pub(crate) fn settings_envelope(doc: &serde_json::Value, id: &str) -> serde_json
     .unwrap_or(serde_json::Value::Null);
   let mut sections = serde_json::Map::new();
   if let Some(entry) = find_module(id) {
-    for path in entry.settings_sections {
+    for path in entry.settings_sections.iter().chain(entry.reads) {
       let pointer = format!("/{}", path.replace('.', "/"));
       if let Some(value) = doc.pointer(&pointer) {
         sections.insert((*path).to_string(), value.clone());

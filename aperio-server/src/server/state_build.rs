@@ -43,7 +43,6 @@ pub(crate) async fn build_state(
     config,
     access_log,
     admin_key_store,
-    inbox_store,
     token_store,
   } = match config::resolve(&settings, &boot.token, &data_dir) {
     Ok(resolved) => resolved,
@@ -54,6 +53,17 @@ pub(crate) async fn build_state(
       return None;
     }
   };
+  // Webhook inbox rows an older release kept in the server's own table go
+  // to the `inbox` module that owns the inbox now, once.
+  for entry in crate::store::inbox::take_legacy_rows(&data_dir) {
+    if let Ok(json) = serde_json::to_string(&entry) {
+      modules.adopt_kv(
+        crate::store::inbox::MODULE,
+        &crate::store::inbox::module_key(&entry),
+        &json,
+      );
+    }
+  }
   // Device pins an older release kept on the tokens themselves go to the
   // `guard-pinning` module that owns pinning now, once.
   let mut token_store = token_store;
@@ -189,7 +199,6 @@ pub(crate) async fn build_state(
     pending_auth_asks: Mutex::new(HashMap::new()),
     token_store: Mutex::new(token_store),
     admin_key_store: Mutex::new(admin_key_store),
-    inbox_store: Mutex::new(inbox_store),
     users: Mutex::new(crate::store::users::UserStore::load(&data_dir)),
     response_streams: Mutex::new(HashMap::new()),
     captured_requests: Mutex::new(VecDeque::with_capacity(CAPTURE_MAX_ENTRIES)),

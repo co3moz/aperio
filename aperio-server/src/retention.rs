@@ -4,7 +4,8 @@
 //! Configuration, the `retention` settings (whole days count, unset or under
 //! a day = keep forever, the historical behavior):
 //!
-//! - `retention.captures`, inspector captures and webhook inbox entries
+//! - `retention.captures`, inspector captures (the `inbox` module reads the
+//!   same setting for its own entries)
 //! - `retention.access_log`, lines of the `logging.access_log` file
 //! - `retention.audit`, audit events (rotated generations whose newest event
 //!   expired are deleted whole; the active file only loses its leading
@@ -76,7 +77,6 @@ fn cutoff_ts(days: u64) -> u64 {
 #[derive(Default)]
 pub(crate) struct RetentionReport {
   pub(crate) captures: usize,
-  pub(crate) inbox: usize,
   pub(crate) access_log_lines: usize,
   pub(crate) audit_events: usize,
   pub(crate) stats_buckets: usize,
@@ -84,7 +84,7 @@ pub(crate) struct RetentionReport {
 
 impl RetentionReport {
   fn total(&self) -> usize {
-    self.captures + self.inbox + self.access_log_lines + self.audit_events + self.stats_buckets
+    self.captures + self.access_log_lines + self.audit_events + self.stats_buckets
   }
 }
 
@@ -127,7 +127,6 @@ pub(crate) async fn run_cycle(state: &Arc<AppState>) -> RetentionReport {
       });
       report.captures = before - captures.len();
     }
-    report.inbox = state.inbox_store.lock().await.prune_older_than(cutoff);
   }
 
   if let Some(days) = Surface::AccessLog.days() {
@@ -216,7 +215,6 @@ async fn disk_guard_cycle(state: &Arc<AppState>, cap: u64, data_dir: &std::path:
 
   // Over the cap: shed the lowest-priority stores, oldest first. Halving the
   // caps each cycle converges without wiping everything in one swing.
-  let inbox_removed = state.inbox_store.lock().await.truncate_oldest(100);
   let deliveries_removed = state.webhook_deliveries.lock().await.truncate_oldest(100);
   let stat_buckets_removed = state
     .persistent_stats
@@ -226,8 +224,8 @@ async fn disk_guard_cycle(state: &Arc<AppState>, cap: u64, data_dir: &std::path:
   state.persistent_stats.lock().await.vacuum();
   let after = db_size_bytes(data_dir);
   warn!(
-    "Disk guard: pruned inbox={} deliveries={} day_buckets={} and vacuumed: {} → {} bytes (cap {})",
-    inbox_removed, deliveries_removed, stat_buckets_removed, size, after, cap
+    "Disk guard: pruned deliveries={} day_buckets={} and vacuumed: {} → {} bytes (cap {})",
+    deliveries_removed, stat_buckets_removed, size, after, cap
   );
   state
     .audit(
@@ -235,8 +233,8 @@ async fn disk_guard_cycle(state: &Arc<AppState>, cap: u64, data_dir: &std::path:
       "system",
       "-",
       &format!(
-        "inbox={} deliveries={} day_buckets={} size_before={} size_after={} cap={}",
-        inbox_removed, deliveries_removed, stat_buckets_removed, size, after, cap
+        "deliveries={} day_buckets={} size_before={} size_after={} cap={}",
+        deliveries_removed, stat_buckets_removed, size, after, cap
       ),
     )
     .await;
@@ -244,7 +242,6 @@ async fn disk_guard_cycle(state: &Arc<AppState>, cap: u64, data_dir: &std::path:
     .emit_event(
       "disk_pruned",
       serde_json::json!({
-        "inbox_removed": inbox_removed,
         "deliveries_removed": deliveries_removed,
         "day_buckets_removed": stat_buckets_removed,
         "size_before_bytes": size,
@@ -286,10 +283,9 @@ pub(crate) fn spawn(state: Arc<AppState>) {
         let report = run_cycle(&state).await;
         if report.total() > 0 {
           info!(
-            "Retention pruned {} record(s): captures={} inbox={} access_log_lines={} audit_events={} stats_buckets={}",
+            "Retention pruned {} record(s): captures={} access_log_lines={} audit_events={} stats_buckets={}",
             report.total(),
             report.captures,
-            report.inbox,
             report.access_log_lines,
             report.audit_events,
             report.stats_buckets
@@ -300,12 +296,8 @@ pub(crate) fn spawn(state: Arc<AppState>) {
               "system",
               "-",
               &format!(
-                "captures={} inbox={} access_log_lines={} audit_events={} stats_buckets={}",
-                report.captures,
-                report.inbox,
-                report.access_log_lines,
-                report.audit_events,
-                report.stats_buckets
+                "captures={} access_log_lines={} audit_events={} stats_buckets={}",
+                report.captures, report.access_log_lines, report.audit_events, report.stats_buckets
               ),
             )
             .await;

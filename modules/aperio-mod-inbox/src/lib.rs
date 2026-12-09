@@ -1,87 +1,202 @@
-//! Official Aperio dynamic module: `inbox` (inbound webhook capture, storage,
-//! inspection, and one-click re-fire through live tunnels).
+//! Official Aperio dynamic module: `inbox` (the webhook inbox).
+//!
+//! Every inbound `POST` to a service that declared `webhook_inbox: true` is
+//! kept, newest first, for browsing and re-firing. Entries are scoped to the
+//! organization of the client that served them. The API under
+//! `/aperio/api/modules/inbox` answers in the shapes the dashboard's inbox
+//! page reads:
+//!
+//! - `GET /` lists entries without payloads.
+//! - `GET /{id}` returns one entry, redacted unless `inspector.redact` is
+//!   off.
+//! - `DELETE /` and `DELETE /{id}` remove entries.
+//! - `POST /{id}/refire` sends the raw capture through a tunnel again.
+//!
+//! Kept at most [`MAX_ENTRIES`], and no longer than `retention.captures`.
 
 use std::sync::RwLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use aperio_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const KV_NS: &str = "inbox";
-const DEFAULT_MAX_ENTRIES: usize = 500;
-const DEFAULT_MAX_BODY_BYTES: usize = 256 * 1024;
+/// Entries kept across all organizations, oldest dropped first.
+pub const MAX_ENTRIES: usize = 500;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
-struct InboxSettings {
-  max_entries: usize,
-  max_body_bytes: usize,
+/// One captured webhook, stored as the server's own inbox stored it, so a
+/// dump made before the inbox became a module imports unchanged.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InboxEntry {
+  pub id: String,
+  /// RFC3339 arrival time.
+  pub timestamp: String,
+  pub method: String,
+  /// Full request URI including the query string.
+  pub uri: String,
+  pub host: Option<String>,
+  /// Raw request headers (redacted at view time, so a re-fire is exact).
+  pub headers: Vec<(String, String)>,
+  /// Base64 request body (possibly truncated).
+  pub body: Option<String>,
+  pub body_truncated: bool,
+  /// Status the backend answered with at arrival.
+  pub status: u16,
+  pub service: Option<String>,
+  #[serde(default)]
+  pub org_id: Option<String>,
 }
 
-impl Default for InboxSettings {
+/// The storage key of an entry: arrival time first, zero-padded, so a
+/// newest-first listing is the store's descending key order.
+pub fn entry_key(arrived_ms: u64, id: &str) -> String {
+  format!("e:{arrived_ms:015}:{id}")
+}
+
+fn arrived_ms(key: &str) -> Option<u64> {
+  key.strip_prefix("e:")?.split(':').next()?.parse().ok()
+}
+
+fn now_ms() -> u64 {
+  SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .map(|d| d.as_millis() as u64)
+    .unwrap_or(0)
+}
+
+#[derive(Debug, Clone)]
+struct Settings {
+  redact: bool,
+  /// `retention.captures`, in milliseconds.
+  keep_ms: Option<u64>,
+}
+
+impl Default for Settings {
   fn default() -> Self {
-    Self {
-      max_entries: DEFAULT_MAX_ENTRIES,
-      max_body_bytes: DEFAULT_MAX_BODY_BYTES,
+    Settings {
+      redact: true,
+      keep_ms: None,
     }
   }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InboxRecord {
-  pub id: String,
-  pub timestamp: String,
-  pub org_id: String,
-  pub method: String,
-  pub hostname: String,
-  pub path: String,
-  pub status: u16,
-  pub duration_ms: u64,
-  pub caller_ip: String,
-  pub headers: Vec<(String, String)>,
-  pub body_b64: Option<String>,
-  pub body_truncated: bool,
-}
-
 pub struct InboxModule {
   host: Host,
-  settings: RwLock<InboxSettings>,
+  settings: RwLock<Settings>,
 }
 
 impl InboxModule {
-  fn org_prefix(org: Option<&str>) -> String {
-    let clean = org
-      .map(str::trim)
-      .filter(|s| !s.is_empty())
-      .unwrap_or("master");
-    format!("org:{clean}:")
-  }
-
-  fn record_key(org: Option<&str>, id: &str) -> String {
-    format!("{}{id}", Self::org_prefix(org))
-  }
-
-  fn list_records(&self, org: Option<&str>, limit: u32) -> Vec<InboxRecord> {
-    let prefix = Self::org_prefix(org);
-    let mut records: Vec<InboxRecord> = self
+  /// Every stored entry with its key, newest first.
+  fn all(&self) -> Vec<(String, InboxEntry)> {
+    self
       .host
-      .kv_list(KV_NS, &prefix, limit)
+      .kv_list(KV_NS, "e:", (MAX_ENTRIES * 2) as u32)
       .into_iter()
-      .filter_map(|e| serde_json::from_str::<InboxRecord>(&e.value).ok())
-      .collect();
-    records.sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| b.id.cmp(&a.id)));
-    records
+      .filter_map(|row| {
+        serde_json::from_str::<InboxEntry>(&row.value)
+          .ok()
+          .map(|e| (row.key, e))
+      })
+      .collect()
+  }
+
+  fn find(&self, id: &str, org: Option<&str>) -> Option<(String, InboxEntry)> {
+    self
+      .all()
+      .into_iter()
+      .find(|(_, e)| e.id == id && e.org_id.as_deref() == org)
+  }
+
+  /// Drops what is past the cap or past `retention.captures`.
+  fn prune(&self) {
+    let keep_ms = self.settings.read().map(|s| s.keep_ms).unwrap_or(None);
+    let cutoff = keep_ms.map(|k| now_ms().saturating_sub(k));
+    for (i, (key, _)) in self.all().into_iter().enumerate() {
+      let too_old = cutoff.is_some_and(|c| arrived_ms(&key).is_some_and(|t| t < c));
+      if i >= MAX_ENTRIES || too_old {
+        let _ = self.host.kv_delete(KV_NS, &key);
+      }
+    }
+  }
+
+  fn redacted(&self, e: &InboxEntry) -> serde_json::Value {
+    let redact = self.settings.read().map(|s| s.redact).unwrap_or(true);
+    let (uri, headers, body) = if redact {
+      (
+        aperio_config::redact::redact_uri(&e.uri),
+        aperio_config::redact::redact_headers(&e.headers),
+        e.body
+          .as_deref()
+          .map(aperio_config::redact::redact_body_b64),
+      )
+    } else {
+      (e.uri.clone(), e.headers.clone(), e.body.clone())
+    };
+    serde_json::json!({
+      "id": e.id,
+      "timestamp": e.timestamp,
+      "method": e.method,
+      "uri": uri,
+      "host": e.host,
+      "headers": headers,
+      "body": body,
+      "body_truncated": e.body_truncated,
+      "status": e.status,
+      "service": e.service,
+    })
+  }
+
+  fn refire(&self, req: &ApiRequest, id: &str) -> ApiResponse {
+    let org = req.org_id.as_deref();
+    let Some((_, entry)) = self.find(id, org) else {
+      return ApiResponse::not_found("Inbox entry not found");
+    };
+    if entry.body_truncated {
+      return ApiResponse::text(
+        400,
+        "The body was truncated at capture time; a re-fire would be incomplete",
+      );
+    }
+    let start = Instant::now();
+    let dispatch = DispatchRequest {
+      method: entry.method.clone(),
+      uri: entry.uri.clone(),
+      host: entry.host.clone(),
+      headers: entry.headers.clone(),
+      body_b64: entry.body.clone(),
+    };
+    match self.host.dispatch_request(org, &dispatch) {
+      Ok(resp) => {
+        self.host.audit_log(
+          org,
+          "webhook_refired",
+          &req.actor,
+          &req.caller_ip,
+          &format!(
+            "id={} {} {} -> {}",
+            id, entry.method, entry.uri, resp.status
+          ),
+        );
+        ApiResponse::ok_json(&serde_json::json!({
+          "refired_id": id,
+          "status": resp.status,
+          "duration_ms": start.elapsed().as_millis() as u64,
+        }))
+      }
+      Err(e) => ApiResponse::text(504, format!("Re-fire failed: {e}")),
+    }
   }
 }
 
 impl AperioPlugin for InboxModule {
   const ID: &'static str = "inbox";
   const VERSION: &'static str = env!("CARGO_PKG_VERSION");
-  const CAPABILITIES: u64 = CAP_SETTINGS | CAP_REQUEST_POST | CAP_HTTP_API | CAP_UI;
+  const CAPABILITIES: u64 = CAP_SETTINGS | CAP_REQUEST_POST | CAP_TICK | CAP_HTTP_API;
 
   fn new(host: Host) -> Self {
     Self {
       host,
-      settings: RwLock::new(InboxSettings::default()),
+      settings: RwLock::new(Settings::default()),
     }
   }
 
@@ -89,266 +204,159 @@ impl AperioPlugin for InboxModule {
     Manifest {
       id: Self::ID.to_string(),
       version: Self::VERSION.to_string(),
-      description: "Persistent inbound webhook inbox with inspection and re-fire".to_string(),
+      description: "Webhook inbox: keep, inspect and re-fire inbound webhooks".to_string(),
       requires: Vec::new(),
-      settings_schema: Some(serde_json::json!({
-        "type": "object",
-        "properties": {
-          "max_entries": {
-            "type": "integer",
-            "minimum": 10,
-            "maximum": 10000,
-            "default": DEFAULT_MAX_ENTRIES,
-            "description": "Maximum captured inbound webhooks kept per organization"
-          },
-          "max_body_bytes": {
-            "type": "integer",
-            "minimum": 1024,
-            "maximum": 10485760,
-            "default": DEFAULT_MAX_BODY_BYTES,
-            "description": "Maximum request body size stored per webhook"
-          }
-        }
-      })),
-      ui: Some(UiSpec {
-        placement: UiPlacement::SettingsPane,
-        label: "Webhook Inbox".to_string(),
-        icon: "inbox".to_string(),
-        min_role: "viewer".to_string(),
-        kind: UiKind::Declarative,
-        entry: None,
-        view: Some(DeclarativeView {
-          list_endpoint: "/".to_string(),
-          detail_endpoint: Some("/{id}".to_string()),
-          clear_endpoint: Some("/".to_string()),
-          columns: vec![
-            "timestamp".to_string(),
-            "method".to_string(),
-            "hostname".to_string(),
-            "path".to_string(),
-            "status".to_string(),
-          ],
-          row_actions: vec![
-            RowAction {
-              label: "Refire".to_string(),
-              method: "POST".to_string(),
-              endpoint: "/{id}/refire".to_string(),
-              min_role: "operator".to_string(),
-              confirm: false,
-            },
-            RowAction {
-              label: "Delete".to_string(),
-              method: "DELETE".to_string(),
-              endpoint: "/{id}".to_string(),
-              min_role: "operator".to_string(),
-              confirm: true,
-            },
-          ],
-        }),
-      }),
+      settings_schema: None,
+      // The dashboard's inbox page reads this module's API.
+      ui: None,
       ui_slots: Vec::new(),
       routes: vec![
         RouteSpec {
           method: "GET".to_string(),
           path: "/".to_string(),
           min_role: "viewer".to_string(),
-          description: "List captured inbound webhooks for the active organization".to_string(),
+          description: "Entries of the caller's organization, newest first, without payloads"
+            .to_string(),
         },
         RouteSpec {
           method: "GET".to_string(),
           path: "/{id}".to_string(),
           min_role: "viewer".to_string(),
-          description: "Fetch one captured inbound webhook including headers and body".to_string(),
-        },
-        RouteSpec {
-          method: "POST".to_string(),
-          path: "/{id}/refire".to_string(),
-          min_role: "operator".to_string(),
-          description: "Re-deliver a captured webhook through a connected client tunnel"
-            .to_string(),
-        },
-        RouteSpec {
-          method: "DELETE".to_string(),
-          path: "/{id}".to_string(),
-          min_role: "operator".to_string(),
-          description: "Delete one captured webhook".to_string(),
+          description: "One entry with redacted headers and payload".to_string(),
         },
         RouteSpec {
           method: "DELETE".to_string(),
           path: "/".to_string(),
           min_role: "operator".to_string(),
-          description: "Clear all captured webhooks for the active organization".to_string(),
+          description: "Delete every entry of the caller's organization".to_string(),
+        },
+        RouteSpec {
+          method: "DELETE".to_string(),
+          path: "/{id}".to_string(),
+          min_role: "operator".to_string(),
+          description: "Delete one entry".to_string(),
+        },
+        RouteSpec {
+          method: "POST".to_string(),
+          path: "/{id}/refire".to_string(),
+          min_role: "operator".to_string(),
+          description: "Send the captured request through a tunnel again".to_string(),
         },
       ],
-      i18n: std::collections::BTreeMap::from([(
-        "tr".to_string(),
-        std::collections::BTreeMap::from([
-          (
-            "Webhook Inbox".to_string(),
-            "Webhook Gelen Kutusu".to_string(),
-          ),
-          ("Refire".to_string(), "Yeniden Gönder".to_string()),
-          ("Delete".to_string(), "Sil".to_string()),
-        ]),
-      )]),
+      i18n: Default::default(),
     }
   }
 
   fn on_settings(&self, settings: ModuleSettings) -> Result<(), String> {
-    let value = settings.config;
-    if value.is_null() {
-      return Ok(());
-    }
-    let parsed: InboxSettings =
-      serde_json::from_value(value).map_err(|e| format!("invalid inbox settings: {e}"))?;
-    if let Ok(mut guard) = self.settings.write() {
-      *guard = parsed;
+    let redact = settings
+      .section::<bool>("inspector.redact")?
+      .unwrap_or(true);
+    let keep_ms = settings
+      .section::<aperio_config::units::Span>("retention.captures")?
+      .map(|s| s.0.as_millis() as u64);
+    if let Ok(mut s) = self.settings.write() {
+      *s = Settings { redact, keep_ms };
     }
     Ok(())
   }
 
   fn on_request_post(&self, tx: &TxView) {
-    if !tx.webhook_inbox {
+    if !tx.webhook_inbox || !tx.method.eq_ignore_ascii_case("POST") {
       return;
     }
-    if !matches!(tx.method.as_str(), "POST" | "PUT" | "PATCH") {
-      return;
-    }
-    let cfg = self.settings.read().map(|g| g.clone()).unwrap_or_default();
-    let max_b64_len = (cfg.max_body_bytes / 3 + 1) * 4;
-    let (body_b64, truncated) = match tx.request_body_b64.as_ref() {
-      Some(b64) if b64.len() > max_b64_len => (None, true),
-      Some(b64) => (Some(b64.clone()), tx.body_truncated),
-      None => (None, tx.body_truncated),
-    };
-    let org_id = tx
-      .org_id
-      .as_deref()
-      .filter(|s| !s.is_empty())
-      .unwrap_or("master")
-      .to_string();
-    let record = InboxRecord {
+    let entry = InboxEntry {
       id: tx.id.clone(),
       timestamp: tx.timestamp.clone(),
-      org_id: org_id.clone(),
       method: tx.method.clone(),
-      hostname: tx.host.clone().unwrap_or_default(),
-      path: tx.uri.clone(),
-      status: tx.status,
-      duration_ms: tx.duration_ms,
-      caller_ip: tx.caller_ip.clone(),
+      uri: tx.uri.clone(),
+      host: tx.host.clone(),
       headers: tx.request_headers.clone(),
-      body_b64,
-      body_truncated: truncated,
+      body: tx.request_body_b64.clone(),
+      body_truncated: tx.body_truncated,
+      status: tx.status,
+      service: tx.service.clone(),
+      org_id: tx.org_id.clone(),
     };
-    let Ok(json) = serde_json::to_string(&record) else {
+    let Ok(json) = serde_json::to_string(&entry) else {
       return;
     };
-    let key = Self::record_key(Some(&org_id), &record.id);
-    if !self.host.kv_put(KV_NS, &key, &json) {
-      self
-        .host
-        .warn("inbox", "failed to persist inbound webhook record");
-      return;
-    }
-    // Enforce max_entries cap by pruning oldest keys.
-    let existing = self.list_records(Some(&org_id), (cfg.max_entries + 64) as u32);
-    if existing.len() > cfg.max_entries {
-      for old in existing.iter().skip(cfg.max_entries) {
-        let old_key = Self::record_key(Some(&org_id), &old.id);
-        let _ = self.host.kv_delete(KV_NS, &old_key);
-      }
+    if self
+      .host
+      .kv_put(KV_NS, &entry_key(now_ms(), &entry.id), &json)
+    {
+      self.prune();
+      self.host.notify_changed(entry.org_id.as_deref(), "inbox");
     }
   }
 
+  fn on_tick(&self, _now_unix_ms: u64) {
+    self.prune();
+  }
+
   fn handle_api(&self, req: ApiRequest) -> ApiResponse {
-    let trimmed = req.path.trim_matches('/');
     let org = req.org_id.as_deref();
-    match (req.method.as_str(), trimmed) {
+    let path = req.path.trim_matches('/').to_string();
+    match (req.method.as_str(), path.as_str()) {
       ("GET", "") => {
-        let limit = req
-          .query
-          .get("limit")
-          .and_then(|s| s.parse::<u32>().ok())
-          .unwrap_or(200)
-          .min(1000);
-        let items = self.list_records(org, limit);
-        ApiResponse::ok_json(&items)
+        let rows: Vec<serde_json::Value> = self
+          .all()
+          .into_iter()
+          .filter(|(_, e)| e.org_id.as_deref() == org)
+          .map(|(_, e)| {
+            serde_json::json!({
+              "id": e.id,
+              "timestamp": e.timestamp,
+              "method": e.method,
+              "uri": e.uri,
+              "host": e.host,
+              "status": e.status,
+              "service": e.service,
+              "body_bytes": e.body.as_deref().map(|b| b.len() * 3 / 4).unwrap_or(0),
+              "body_truncated": e.body_truncated,
+            })
+          })
+          .collect();
+        ApiResponse::ok_json(&rows)
       }
       ("DELETE", "") => {
-        if req.role == "viewer" {
-          return ApiResponse::forbidden("operator or admin role required");
-        }
-        let items = self.list_records(org, 2000);
-        for item in &items {
-          let _ = self.host.kv_delete(KV_NS, &Self::record_key(org, &item.id));
-        }
+        let mine: Vec<String> = self
+          .all()
+          .into_iter()
+          .filter(|(_, e)| e.org_id.as_deref() == org)
+          .map(|(k, _)| k)
+          .collect();
+        let deleted = mine
+          .iter()
+          .filter(|k| self.host.kv_delete(KV_NS, k))
+          .count();
         self.host.audit_log(
           org,
-          "inbox.clear",
+          "inbox_cleared",
           &req.actor,
           &req.caller_ip,
-          &format!("cleared {} inbox entries", items.len()),
+          &format!("deleted={deleted}"),
         );
-        ApiResponse::ok_json(&serde_json::json!({ "deleted": items.len() }))
-      }
-      ("GET", id) if !id.contains('/') => {
-        let key = Self::record_key(org, id);
-        match self
-          .host
-          .kv_get(KV_NS, &key)
-          .and_then(|raw| serde_json::from_str::<InboxRecord>(&raw).ok())
-        {
-          Some(rec) => ApiResponse::ok_json(&rec),
-          None => ApiResponse::not_found("inbox entry not found"),
-        }
-      }
-      ("DELETE", id) if !id.contains('/') => {
-        if req.role == "viewer" {
-          return ApiResponse::forbidden("operator or admin role required");
-        }
-        let key = Self::record_key(org, id);
-        let _ = self.host.kv_delete(KV_NS, &key);
-        ApiResponse::ok_json(&serde_json::json!({ "deleted": id }))
+        self.host.notify_changed(org, "inbox");
+        ApiResponse::ok_json(&serde_json::json!({ "deleted": deleted }))
       }
       ("POST", rest) if rest.ends_with("/refire") => {
-        if req.role == "viewer" {
-          return ApiResponse::forbidden("operator or admin role required");
-        }
         let id = rest.trim_end_matches("/refire");
-        let key = Self::record_key(org, id);
-        let Some(rec) = self
-          .host
-          .kv_get(KV_NS, &key)
-          .and_then(|raw| serde_json::from_str::<InboxRecord>(&raw).ok())
-        else {
-          return ApiResponse::not_found("inbox entry not found");
-        };
-        let dispatch = DispatchRequest {
-          method: rec.method.clone(),
-          uri: rec.path.clone(),
-          host: (!rec.hostname.is_empty()).then_some(rec.hostname.clone()),
-          headers: rec.headers.clone(),
-          body_b64: rec.body_b64.clone(),
-        };
-        match self.host.dispatch_request(org, &dispatch) {
-          Ok(resp) => {
-            self.host.audit_log(
-              org,
-              "inbox.refire",
-              &req.actor,
-              &req.caller_ip,
-              &format!("refired {} -> HTTP {}", id, resp.status),
-            );
-            ApiResponse::ok_json(&serde_json::json!({
-              "id": id,
-              "status": resp.status,
-              "headers": resp.headers,
-            }))
-          }
-          Err(e) => ApiResponse::text(502, format!("refire failed: {e}")),
-        }
+        self.refire(&req, id)
       }
+      ("GET", id) if !id.contains('/') => match self.find(id, org) {
+        Some((_, e)) => ApiResponse::ok_json(&self.redacted(&e)),
+        None => ApiResponse::not_found("Inbox entry not found"),
+      },
+      ("DELETE", id) if !id.contains('/') => match self.find(id, org) {
+        Some((key, _)) => {
+          if !self.host.kv_delete(KV_NS, &key) {
+            return ApiResponse::text(500, "the entry could not be deleted");
+          }
+          self.host.notify_changed(org, "inbox");
+          ApiResponse::ok_json(&serde_json::json!({ "deleted": id }))
+        }
+        None => ApiResponse::not_found("Inbox entry not found"),
+      },
       _ => ApiResponse::not_found("unknown inbox endpoint"),
     }
   }

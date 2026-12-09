@@ -268,6 +268,7 @@ pub(crate) fn build_module_api(shared: &Arc<HostContext>, module_id: &str) -> Mo
     audit_log: host_audit_log,
     read_metrics: host_read_metrics,
     dispatch_request: host_dispatch_request,
+    notify_changed: host_notify_changed,
   });
   ModuleHostApi { _ctx: ctx, api }
 }
@@ -406,6 +407,23 @@ extern "C" fn host_audit_log(
   rt.spawn(async move {
     state.audit_in(&action, &actor, &ip, org_opt, &detail).await;
   });
+}
+
+extern "C" fn host_notify_changed(host: *const c_void, org: AperioSlice, topic: AperioSlice) {
+  let Some(ctx) = (unsafe { ctx_ref(host) }) else {
+    return;
+  };
+  let Some(topic) = unsafe { topic.as_str() }
+    .ok()
+    .and_then(crate::api::clients::topics::Topic::parse)
+  else {
+    return;
+  };
+  let Some(state) = ctx.shared.state.lock().ok().and_then(|g| g.upgrade()) else {
+    return;
+  };
+  let org = unsafe { org.as_str() }.unwrap_or("").trim().to_string();
+  state.changed(topic, (!org.is_empty()).then_some(org));
 }
 
 extern "C" fn host_read_metrics(host: *const c_void) -> AperioResult {

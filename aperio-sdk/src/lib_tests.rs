@@ -114,8 +114,11 @@ fn dummy_host_api() -> abi::AperioHostApi {
     audit_log: noop_audit,
     read_metrics: noop_metrics,
     dispatch_request: noop_dispatch,
+    notify_changed: noop_notify,
   }
 }
+
+extern "C" fn noop_notify(_host: *const c_void, _org: abi::AperioSlice, _topic: abi::AperioSlice) {}
 
 #[test]
 fn exported_descriptor_handles_requests_and_catches_panics() {

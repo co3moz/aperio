@@ -117,7 +117,7 @@ aperio-client api webhook create \
 
 ## `inbox`
 
-**What it does:** Stores the newest 500 inbound `POST` webhooks for any service with `webhook_inbox: true`, letting you inspect payloads and **re-fire** them after your backend recovers.
+**What it does:** Stores the newest 500 inbound `POST` webhooks for any service with `webhook_inbox: true`, letting you inspect payloads and **re-fire** them after your backend recovers. Entries follow `retention.captures` and are redacted in the view unless `inspector.redact` is off. The API lives under `/aperio/api/modules/inbox` (`GET /`, `GET /{id}`, `DELETE /`, `DELETE /{id}`, `POST /{id}/refire`); the server keeps no inbox of its own, so without this module nothing is captured.
 
 **Enable:** `aperio-server module enable inbox`
 

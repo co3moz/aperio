@@ -598,13 +598,21 @@ async fn the_history_sections_travel_and_stay_org_fenced() {
       .tick(crate::store::tokens::now_secs(), live);
   }
   {
-    let mut inbox = state.inbox_store.lock().await;
+    // The inbox is the `inbox` module's storage; a dump reads it from there.
     let mut master_row = inbox_entry("m1");
     master_row.org_id = None;
-    inbox.insert(master_row);
     let mut org_row = inbox_entry("a1");
     org_row.org_id = Some(org.clone());
-    inbox.insert(org_row);
+    let rows: Vec<(String, String)> = [master_row, org_row]
+      .iter()
+      .map(|e| {
+        (
+          crate::store::inbox::module_key(e),
+          serde_json::to_string(e).unwrap(),
+        )
+      })
+      .collect();
+    assert!(state.modules.module_kv_replace("inbox", "e:", &rows));
   }
   {
     let mut keys = state.admin_key_store.lock().await;
@@ -665,7 +673,7 @@ async fn the_history_sections_travel_and_stay_org_fenced() {
   .await;
   assert_eq!(resp.status(), StatusCode::OK);
   assert_eq!(target.uptime.lock().await.snapshot().len(), 2);
-  assert_eq!(target.inbox_store.lock().await.list_all().len(), 2);
+  assert_eq!(target.modules.module_kv_list("inbox", "e:").len(), 2);
   assert_eq!(target.admin_key_store.lock().await.list().len(), 2);
 }
 

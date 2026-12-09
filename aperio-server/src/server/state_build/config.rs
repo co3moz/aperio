@@ -22,7 +22,6 @@ pub(crate) struct Resolved {
   pub(crate) config: ServerConfig,
   pub(crate) access_log: Option<tokio::sync::mpsc::Sender<crate::access_log::AccessLogCmd>>,
   pub(crate) admin_key_store: crate::store::admin_keys::AdminKeyStore,
-  pub(crate) inbox_store: crate::store::inbox::InboxStore,
   pub(crate) token_store: TokenStore,
 }
 
@@ -68,7 +67,6 @@ pub(crate) fn resolve(
     config,
     access_log,
     admin_key_store: crate::store::admin_keys::AdminKeyStore::load(data_dir),
-    inbox_store: crate::store::inbox::InboxStore::load(data_dir),
     token_store: TokenStore::load(data_dir),
   })
 }

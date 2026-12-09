@@ -634,11 +634,6 @@ See [Public listeners](05-traffic-and-tunnels.md#public-listeners). What a calle
 
 | Endpoint | What it does | Credential |
 | --- | --- | --- |
-| `GET /aperio/api/inbox` | Inbound webhooks persisted for services with webhook_inbox: true (newest first, payloads omitted). | a dashboard session or admin key (viewer+) |
-| `DELETE /aperio/api/inbox` | Deletes every webhook inbox entry of the caller's organization. | a dashboard session or admin key (operator+) |
-| `GET /aperio/api/inbox/{id}` | One webhook inbox entry with redacted headers and payload. | a dashboard session or admin key (viewer+) |
-| `DELETE /aperio/api/inbox/{id}` | Deletes one webhook inbox entry. | a dashboard session or admin key (operator+) |
-| `POST /aperio/api/inbox/{id}/refire` | Re-dispatches a stored webhook to the currently connected client for its route. | a dashboard session or admin key (operator+) |
 | `GET /aperio/api/webhooks` | Lists webhook definitions (signing secrets are never exposed, only a signed flag). | a dashboard session or admin key (viewer+) |
 | `POST /aperio/api/webhooks` | Creates a webhook; an optional HMAC signing secret (16-128 chars) enables signed deliveries. | a dashboard session or admin key (operator+) |
 | `GET /aperio/api/webhooks/deliveries` | Recent webhook delivery outcomes (attempts, status, payload), newest first. | a dashboard session or admin key (viewer+) |

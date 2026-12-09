@@ -161,6 +161,17 @@ impl Host {
     );
   }
 
+  /// Tells open dashboards that a stream topic's document changed for `org`
+  /// (`None` = master), so they fetch it again.
+  pub fn notify_changed(&self, org: Option<&str>, topic: &str) {
+    let Some(api) = self.api() else { return };
+    (api.notify_changed)(
+      api.host_ctx,
+      AperioSlice::from_str(org.unwrap_or("")),
+      AperioSlice::from_str(topic),
+    );
+  }
+
   /// Reads a live metrics snapshot from the host server.
   pub fn read_metrics(&self) -> Option<MetricsSnapshot> {
     let api = self.api()?;

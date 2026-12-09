@@ -37,6 +37,10 @@ pub struct ModuleCatalogEntry {
   pub requires: &'static [&'static str],
   pub description: &'static str,
   pub settings_sections: &'static [&'static str],
+  /// Settings this module reads but does not own: handed to it with its own
+  /// sections, never pruned from the schema when it is inactive, because the
+  /// feature that owns them still needs them.
+  pub reads: &'static [&'static str],
 }
 
 /// Complete catalog of official Aperio server modules (4 default-enabled + 30 optional).
@@ -49,6 +53,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Private TCP and UDP peer tunnels (`aperio-client bind`)",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "inspector",
@@ -57,6 +62,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Live traffic stream, request inspector, and replay",
     settings_sections: &["inspector"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "stats",
@@ -65,6 +71,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Persistent traffic statistics, history charts, and CSV export",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "topology",
@@ -73,6 +80,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Live route, client, and backend topology graph",
     settings_sections: &[],
+    reads: &[],
   },
   // --- Optional Modules: Transport & Routing ---
   ModuleCatalogEntry {
@@ -82,6 +90,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Per-message zlib compression for tunnel frames",
     settings_sections: &["advanced.compression"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "exposes",
@@ -90,6 +99,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &["tunnels"],
     description: "Managed public TCP and UDP port listeners",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "exposes-policy",
@@ -98,6 +108,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &["exposes"],
     description: "Per-organization port allocations, reserved ports, and TCP/UDP bandwidth limits",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "server-side",
@@ -106,6 +117,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Direct server-side target proxying (`server_side: true`)",
     settings_sections: &["security.server_side_targets"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "preview",
@@ -114,6 +126,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Random subdomains, preview noindex, and ephemeral tunnel provisioning API",
     settings_sections: &["routing.random_subdomain", "routing.preview_noindex"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "alt-servers",
@@ -122,6 +135,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Alternate control-plane server failover list announced to clients",
     settings_sections: &["routing.alternate_servers"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "resilience-tuning",
@@ -130,6 +144,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Fine-grained failover and outlier ejection overrides beyond the resilience profile",
     settings_sections: &["resilience.failover", "resilience.outlier"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "sites",
@@ -138,6 +153,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Static site answers: redirects, fixed responses, fallbacks, and custom error pages",
     settings_sections: &["sites"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "canary",
@@ -146,6 +162,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Weighted and header-based canary traffic splitting",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "maintenance",
@@ -154,6 +171,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Manual maintenance mode switch and recurring timezone maintenance schedules",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "tls",
@@ -162,6 +180,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Built-in HTTPS listener, PEM hot-reload, and Let's Encrypt ACME TLS-ALPN-01",
     settings_sections: &["tls"],
+    reads: &[],
   },
   // --- Optional Modules: Identity & Sharing ---
   ModuleCatalogEntry {
@@ -171,6 +190,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Dashboard OIDC, per-org OIDC, visitor SSO gate, fenced login, and org panels",
     settings_sections: &["oidc", "dashboard.fenced_login", "dashboard.hostname"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "auth-passkeys",
@@ -179,6 +199,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "WebAuthn passkey sign-in for dashboard users",
     settings_sections: &["dashboard.webauthn"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "auth-totp",
@@ -187,6 +208,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "TOTP two-factor authentication and recovery codes",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "auth-jwt",
@@ -195,6 +217,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Visitor JWT gate with JWKS and HMAC verification",
     settings_sections: &["security.jwks"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "auth-forward",
@@ -203,6 +226,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Visitor forward authentication (server-side and via-client over tunnel)",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "share-links",
@@ -211,6 +235,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Signed temporary share links granting gate-free visitor access",
     settings_sections: &[],
+    reads: &[],
   },
   // --- Optional Modules: Guards & WAF ---
   ModuleCatalogEntry {
@@ -220,6 +245,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Regex WAF rules, global denied IPs, and per-service visitor IP allowlists",
     settings_sections: &["security.denied_ips"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "guard-pinning",
@@ -228,6 +254,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Trust-on-first-use device key token pinning",
     settings_sections: &["security.token_pinning"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "guard-canary",
@@ -236,6 +263,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Canary decoy tokens, token expiry early warnings, and new-IP detection",
     settings_sections: &["security.token_expiry_warning"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "guard-stealth",
@@ -244,6 +272,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Stealth 504 response masking for closed and IP-fenced routes",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "guard-strict",
@@ -252,6 +281,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Strict posture: allow_public gate, multi-client agreement, login lockout, re-auth, admin IP fence",
     settings_sections: &["security.login_lockout", "security.admin_allowed_ips"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "guard-outbound",
@@ -260,6 +290,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Outbound SSRF allowlist, private IP blocking, and callback HTTP proxy",
     settings_sections: &["outbound"],
+    reads: &[],
   },
   // --- Optional Modules: Rate Limits, Quotas & Cache ---
   ModuleCatalogEntry {
@@ -269,6 +300,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Per-visitor IP rate limit, per-site rate limit, streams-per-IP, and adaptive concurrency",
     settings_sections: &["limits.ip_rate", "limits.streams_per_ip"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "quotas",
@@ -277,6 +309,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Per-token RPS/daily quotas, per-organization monthly quotas, and client bandwidth pacing",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "cache",
@@ -285,6 +318,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Two-tier memory and disk HTTP response cache, path rules, Vary, Range slices, and 304 revalidation",
     settings_sections: &["cache"],
+    reads: &[],
   },
   // --- Optional Modules: Observability, Events & Automation ---
   ModuleCatalogEntry {
@@ -294,6 +328,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Stage latency stats, slow endpoints, route trends, bandwidth breakdown, and uptime SLA",
     settings_sections: &["uptime"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "logging-audit",
@@ -302,6 +337,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "JSONL file access log and tamper-evident audit hash chain verification",
     settings_sections: &["logging", "audit"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "otel",
@@ -310,6 +346,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "OpenTelemetry trace export and client OTLP tunnel bridge",
     settings_sections: &["otel"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "alerts",
@@ -318,6 +355,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Built-in threshold alerts and operator-defined alert rules DSL",
     settings_sections: &["alerts"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "webhooks",
@@ -326,6 +364,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Outbound signed webhook delivery with retries and delivery log",
     settings_sections: &["webhooks"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "inbox",
@@ -334,6 +373,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Inbound webhook persistence, inspection, and refire",
     settings_sections: &[],
+    reads: &["inspector.redact", "retention.captures"],
   },
   ModuleCatalogEntry {
     id: "pubsub",
@@ -342,6 +382,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Client-to-client topic messaging over the tunnel WebSocket",
     settings_sections: &[],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "scaling",
@@ -350,6 +391,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Autoscaling and scale-to-zero webhook orchestration",
     settings_sections: &["scaling"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "edge",
@@ -358,6 +400,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Traefik dynamic configuration and edge ask endpoints",
     settings_sections: &["edge"],
+    reads: &[],
   },
   ModuleCatalogEntry {
     id: "ops-data",
@@ -366,6 +409,7 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     requires: &[],
     description: "Scheduled encrypted database backups, retention pruning, and GDPR purge",
     settings_sections: &["backup", "retention"],
+    reads: &[],
   },
 ];
 

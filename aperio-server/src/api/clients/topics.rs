@@ -155,7 +155,7 @@ impl Topic {
       Topic::AdminKeys => "/api/admin-keys",
       Topic::Webhooks => "/api/webhooks",
       Topic::Deliveries => "/api/webhooks/deliveries",
-      Topic::Inbox => "/api/inbox",
+      Topic::Inbox => "/api/modules/inbox",
       Topic::Maintenance => "/api/maintenance",
       Topic::Scaling => "/api/scaling",
       Topic::Orgs => "/api/orgs",
@@ -327,7 +327,9 @@ impl Topic {
         .await
         .0,
       ),
-      Topic::Inbox => to_value(crate::api::inbox::inbox_list_handler(s, h).await.0),
+      Topic::Inbox => crate::api::modules::module_document(state, "inbox", "/", &h)
+        .await
+        .or_else(|| Some(serde_json::json!([]))),
       Topic::Maintenance => to_value(
         crate::api::maintenance::maintenance_list_handler(s, h)
           .await

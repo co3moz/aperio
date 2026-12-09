@@ -172,19 +172,6 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
         "/api/cache/stats",
         get(crate::api::purge::cache_stats_handler),
       )
-      .route(
-        "/api/inbox",
-        get(crate::api::inbox::inbox_list_handler).delete(crate::api::inbox::inbox_clear_handler),
-      )
-      .route(
-        "/api/inbox/{id}",
-        get(crate::api::inbox::inbox_detail_handler)
-          .delete(crate::api::inbox::inbox_delete_handler),
-      )
-      .route(
-        "/api/inbox/{id}/refire",
-        axum::routing::post(crate::api::inbox::inbox_refire_handler),
-      )
       .route("/api/requests/{id}", get(request_detail_handler))
       .route(
         "/api/requests/{id}/replay",

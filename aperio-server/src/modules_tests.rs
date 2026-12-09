@@ -181,7 +181,6 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
     .find(|m| m.id == "inbox")
     .expect("inbox in capabilities");
   assert_eq!(inbox_view.source, "dynamic");
-  assert!(inbox_view.ui.is_some());
 
   // Fire `on_request_post` across the FFI boundary -> persists into SQLite KV.
   host.run_request_post(&TxView {
@@ -483,44 +482,51 @@ fn inactive_modules_only_appear_in_inventory_and_unload_cleanly_on_disable() {
   assert!(inv_inbox.i18n.is_empty());
   assert!(inv_inbox.settings_schema.is_none());
 
-  // If the compiled cdylib exists, verify dynamic load -> active UI/i18n/schema
-  // -> disable truly unloads it and removes every runtime contribution.
-  if let Some(inbox_path) = compiled_cdylib("aperio_mod_inbox") {
-    host
-      .load_dynamic_file(&inbox_path, true)
-      .expect("load inbox cdylib");
-    assert!(host.has_dynamic_module("inbox"));
-    assert!(host.dynamic_settings_schemas().contains_key("inbox"));
-    let active_caps = host.capabilities();
-    let active_inbox = active_caps
-      .modules
-      .iter()
-      .find(|m| m.id == "inbox")
-      .expect("active inbox appears in capabilities");
-    assert!(active_inbox.ui.is_some());
-    assert!(!active_inbox.i18n.is_empty());
+  // A loaded module contributes its slots, translations and settings schema
+  // while active, and disabling it unloads it and takes every one away:
+  // `alerts` has a slot and translations, `waf` a settings schema.
+  let (Some(alerts_path), Some(waf_path)) = (
+    compiled_cdylib("aperio_mod_alerts"),
+    compiled_cdylib("aperio_mod_waf"),
+  ) else {
+    let _ = std::fs::remove_dir_all(&dir);
+    return;
+  };
+  host
+    .load_dynamic_file(&alerts_path, true)
+    .expect("load alerts");
+  host.load_dynamic_file(&waf_path, true).expect("load waf");
+  assert!(host.has_dynamic_module("alerts"));
+  assert!(host.dynamic_settings_schemas().contains_key("waf"));
+  let active_caps = host.capabilities();
+  let active_alerts = active_caps
+    .modules
+    .iter()
+    .find(|m| m.id == "alerts")
+    .expect("active alerts appears in capabilities");
+  assert!(!active_alerts.ui_slots.is_empty());
+  assert!(!active_alerts.i18n.is_empty());
 
-    // Disabling must unload the dynamic handle and drop all runtime metadata.
-    let after_disable = ModulesSettings {
-      enabled: vec!["tunnels".to_string()],
-      disabled: vec!["inbox".to_string()],
-      ..Default::default()
-    };
-    host.apply_modules(&after_disable);
-    assert!(!host.is_active("inbox"));
-    assert!(!host.has_dynamic_module("inbox"));
-    assert!(!host.dynamic_settings_schemas().contains_key("inbox"));
-    assert!(!host.capabilities().modules.iter().any(|m| m.id == "inbox"));
+  host.apply_modules(&ModulesSettings {
+    enabled: vec!["tunnels".to_string()],
+    disabled: vec!["alerts".to_string(), "waf".to_string()],
+    ..Default::default()
+  });
+  for id in ["alerts", "waf"] {
+    assert!(!host.is_active(id));
+    assert!(!host.has_dynamic_module(id));
+    assert!(!host.capabilities().modules.iter().any(|m| m.id == id));
     let inv_after = host.inventory();
-    let ref_inbox = inv_after
+    let reference = inv_after
       .modules
       .iter()
-      .find(|m| m.id == "inbox")
-      .expect("inbox remains catalog reference in inventory");
-    assert!(ref_inbox.ui.is_none());
-    assert!(ref_inbox.i18n.is_empty());
-    assert!(ref_inbox.settings_schema.is_none());
+      .find(|m| m.id == id)
+      .expect("a disabled module remains a catalog reference in inventory");
+    assert!(reference.ui_slots.is_empty());
+    assert!(reference.i18n.is_empty());
+    assert!(reference.settings_schema.is_none());
   }
+  assert!(!host.dynamic_settings_schemas().contains_key("waf"));
 
   let _ = std::fs::remove_dir_all(&dir);
 }

@@ -233,6 +233,38 @@ async fn dispatch_module_api(
   }
 }
 
+/// The JSON a module answers `GET path` with for the caller in `headers`,
+/// for a stream topic whose document is a module's. `None` while the module
+/// is not active or does not answer 200.
+pub(crate) async fn module_document(
+  state: &Arc<AppState>,
+  id: &str,
+  path: &str,
+  headers: &HeaderMap,
+) -> Option<serde_json::Value> {
+  let org_id = crate::auth::effective_org(state, headers).await;
+  let req = ApiRequest {
+    method: "GET".to_string(),
+    path: path.to_string(),
+    query: BTreeMap::new(),
+    org_id,
+    role: "viewer".to_string(),
+    actor: state.session_actor(headers).await,
+    caller_ip: String::new(),
+    body: None,
+  };
+  let modules = state.modules.clone();
+  let id = id.to_string();
+  let timeout = state.config().gateway_response_timeout;
+  let resp = tokio::task::spawn_blocking(move || modules.handle_api(&id, req, timeout))
+    .await
+    .ok()
+    .flatten()?;
+  (resp.status == 200)
+    .then(|| serde_json::from_str(&resp.body).ok())
+    .flatten()
+}
+
 /// Serves embedded static UI assets from a loaded dynamic module at
 /// `GET /aperio/api/modules/{id}/ui/{*path}`.
 pub(crate) async fn module_ui_asset_handler(

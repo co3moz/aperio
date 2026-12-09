@@ -79,22 +79,6 @@ fn capture_with(id: &str, timestamp: String) -> crate::state::CapturedRequest {
   }
 }
 
-fn inbox_entry_with(id: &str, timestamp: String) -> crate::store::inbox::InboxEntry {
-  crate::store::inbox::InboxEntry {
-    id: id.to_string(),
-    timestamp,
-    method: "POST".to_string(),
-    uri: "/hook".to_string(),
-    host: None,
-    headers: Vec::new(),
-    body: None,
-    body_truncated: false,
-    status: 200,
-    service: None,
-    org_id: None,
-  }
-}
-
 fn delivery_with(id: &str, created_at: u64) -> crate::store::webhooks::Delivery {
   crate::store::webhooks::Delivery {
     id: id.to_string(),
@@ -145,12 +129,11 @@ fn cutoff_ts_subtracts_and_saturates() {
 fn report_total_sums_every_surface() {
   let report = RetentionReport {
     captures: 1,
-    inbox: 2,
     access_log_lines: 3,
     audit_events: 4,
     stats_buckets: 5,
   };
-  assert_eq!(report.total(), 15);
+  assert_eq!(report.total(), 13);
   assert_eq!(RetentionReport::default().total(), 0);
 }
 
@@ -174,7 +157,7 @@ async fn run_cycle_is_a_noop_when_unconfigured() {
 }
 
 #[tokio::test]
-async fn run_cycle_prunes_captures_and_inbox() {
+async fn run_cycle_prunes_captures() {
   retention(&[("captures", "1d")]);
   let state = std::sync::Arc::new(test_state());
   {
@@ -182,20 +165,13 @@ async fn run_cycle_prunes_captures_and_inbox() {
     caps.push_back(capture_with("old", ts_old()));
     caps.push_back(capture_with("new", ts_now()));
   }
-  {
-    let mut inbox = state.inbox_store.lock().await;
-    inbox.insert(inbox_entry_with("old", ts_old()));
-    inbox.insert(inbox_entry_with("new", ts_now()));
-  }
 
   let report = run_cycle(&state).await;
 
   assert_eq!(report.captures, 1);
-  assert_eq!(report.inbox, 1);
   let caps = state.captured_requests.lock().await;
   assert_eq!(caps.len(), 1);
   assert_eq!(caps[0].id, "new");
-  assert_eq!(state.inbox_store.lock().await.list(&None).len(), 1);
 }
 
 #[tokio::test]
@@ -431,12 +407,6 @@ async fn disk_guard_prunes_over_the_cap() {
 
   // Seed more than the retained caps so the truncations actually remove rows.
   {
-    let mut inbox = state.inbox_store.lock().await;
-    for i in 0..120 {
-      inbox.insert(inbox_entry_with(&format!("i{i}"), ts_now()));
-    }
-  }
-  {
     let mut deliveries = state.webhook_deliveries.lock().await;
     for i in 0..120 {
       deliveries.record(delivery_with(&format!("d{i}"), now() + i));
@@ -447,7 +417,6 @@ async fn disk_guard_prunes_over_the_cap() {
   disk_guard_cycle(&state, 100, &dir).await;
 
   // Truncations keep at most 100 of each.
-  assert_eq!(state.inbox_store.lock().await.list(&None).len(), 100);
   assert_eq!(
     state.webhook_deliveries.lock().await.list(None, 1000).len(),
     100
