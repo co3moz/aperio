@@ -1,11 +1,9 @@
 //! `aperio-server module <action>`: offline and data-directory module
-//! management (list, packs, enable, disable, on-demand, install, remove).
+//! management (list, enable, disable, on-demand, install, remove).
 
 use std::path::{Path, PathBuf};
 
-use aperio_config::modules::{
-  META_PACKS, OFFICIAL_MODULES, find_module, resolve_with_dependencies,
-};
+use aperio_config::modules::{find_module, resolve_with_dependencies};
 use aperio_config::server_settings::ServerSettings;
 use clap::Subcommand;
 use sha2::{Digest, Sha256};
@@ -18,11 +16,9 @@ pub(crate) enum ModuleAction {
     #[arg(long)]
     json: bool,
   },
-  /// Show all built-in `@meta-packs` and the modules each expands to.
-  Packs,
-  /// Enable one or more module IDs or `@meta-packs` (resolving dependencies).
+  /// Enable one or more module IDs (resolving dependencies).
   Enable {
-    /// Module IDs or `@pack` names (for example `inbox`, `waf`, `@hardened`).
+    /// Module IDs to enable (for example `inbox`, `waf`, `cache`).
     #[arg(required = true)]
     items: Vec<String>,
   },
@@ -60,7 +56,6 @@ pub(crate) fn run(action: ModuleAction) -> i32 {
   let data_dir = crate::boot::data_dir();
   match action {
     ModuleAction::List { json } => list(&data_dir, json),
-    ModuleAction::Packs => packs(),
     ModuleAction::Enable { items } => mutate_mode(&data_dir, &items, TargetMode::Enable),
     ModuleAction::Disable { items } => mutate_mode(&data_dir, &items, TargetMode::Disable),
     ModuleAction::OnDemand { items } => mutate_mode(&data_dir, &items, TargetMode::OnDemand),
@@ -129,23 +124,6 @@ fn list(data_dir: &str, as_json: bool) -> i32 {
   0
 }
 
-fn packs() -> i32 {
-  println!("{:<18} {:<44} MODULES", "PACK", "DESCRIPTION");
-  for p in META_PACKS {
-    println!(
-      "{:<18} {:<44} {}",
-      p.name,
-      p.description,
-      if p.modules.is_empty() {
-        "(base only, default modules disabled)".to_string()
-      } else {
-        p.modules.join(", ")
-      }
-    );
-  }
-  0
-}
-
 pub(crate) fn apply_mode_change(
   settings: &mut ServerSettings,
   items: &[String],
@@ -172,19 +150,6 @@ pub(crate) fn apply_mode_change(
       TargetMode::Enable => settings.modules.enabled.push(id.clone()),
       TargetMode::Disable => settings.modules.disabled.push(id.clone()),
       TargetMode::OnDemand => settings.modules.on_demand.push(id.clone()),
-    }
-  }
-  // If the operator explicitly enabled `@minimal-prod`, also disable the 4
-  // default-enabled modules so the server runs strictly minimal.
-  if matches!(mode, TargetMode::Enable) && items.iter().any(|i| i.trim() == "@minimal-prod") {
-    for entry in OFFICIAL_MODULES {
-      if matches!(
-        entry.tier,
-        aperio_config::modules::ModuleTier::DefaultEnabled
-      ) && !settings.modules.disabled.iter().any(|d| d == entry.id)
-      {
-        settings.modules.disabled.push(entry.id.to_string());
-      }
     }
   }
   Ok(expanded)

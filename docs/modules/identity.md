@@ -1,12 +1,12 @@
 # Identity Modules
 
-Optional modules for enterprise SSO, passkeys, two-factor auth, JWT validation, forward auth, and temporary share links. All except `share-links` are bundled in `@enterprise-auth`.
+Optional modules for enterprise SSO, passkeys, two-factor auth, JWT validation, forward auth, and temporary share links.
 
 ---
 
 ## `auth-oidc`
 
-**What it does:** Adds OIDC login for dashboard operators (global and per-organization), per-hostname visitor SSO (`access: { method: sso }`), organization dashboard panels, and `dashboard.fenced_login`. Included in `@enterprise-auth`.
+**What it does:** Adds OIDC login for dashboard operators (global and per-organization), per-hostname visitor SSO (`access: { method: sso }`), organization dashboard panels, and `dashboard.fenced_login`.
 
 **Enable:** `aperio-server module enable auth-oidc`
 
@@ -36,7 +36,7 @@ settings:
 
 ## `auth-passkeys`
 
-**What it does:** Enables WebAuthn passkey registration and passwordless login for named dashboard users. Included in `@enterprise-auth`.
+**What it does:** Enables WebAuthn passkey registration and passwordless login for named dashboard users.
 
 **Enable:** `aperio-server module enable auth-passkeys`
 
@@ -56,7 +56,7 @@ settings:
 
 ## `auth-totp`
 
-**What it does:** Adds TOTP authenticator app 2FA and 8 single-use recovery codes for named dashboard users, with admin reset. Included in `@enterprise-auth`.
+**What it does:** Adds TOTP authenticator app 2FA and 8 single-use recovery codes for named dashboard users, with admin reset.
 
 **Enable:** `aperio-server module enable auth-totp`
 
@@ -66,7 +66,7 @@ settings:
 
 ## `auth-jwt`
 
-**What it does:** Verifies visitor JWTs in `Authorization: Bearer` or a cookie against a JWKS URL or `hmac_secret` (Cloudflare Access, AWS ALB OIDC, custom issuers). Included in `@enterprise-auth`.
+**What it does:** Verifies visitor JWTs in `Authorization: Bearer` or a cookie against a JWKS URL or `hmac_secret` (Cloudflare Access, AWS ALB OIDC, custom issuers).
 
 **Enable:** `aperio-server module enable auth-jwt`
 
@@ -91,7 +91,7 @@ services:
 
 ## `auth-forward`
 
-**What it does:** Delegates visitor authentication to an external HTTP endpoint (`auth_request` style), either called directly by the server or over the tunnel (`via: client`). Included in `@enterprise-auth`.
+**What it does:** Delegates visitor authentication to an external HTTP endpoint (`auth_request` style), either called directly by the server or over the tunnel (`via: client`).
 
 **Enable:** `aperio-server module enable auth-forward`
 

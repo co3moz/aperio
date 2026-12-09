@@ -41,7 +41,7 @@ pub(crate) fn data_dir() -> String {
     .unwrap_or_else(|| "./data".to_string())
 }
 
-/// Comma-separated module ids or `@meta-pack` names from `APERIO_MODULES`.
+/// Comma-separated module ids from `APERIO_MODULES`.
 pub(crate) fn boot_modules() -> Vec<String> {
   std::env::var("APERIO_MODULES")
     .ok()

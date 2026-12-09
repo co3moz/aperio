@@ -1,5 +1,5 @@
-//! Official module catalog, meta-packs, dependency resolution, and server
-//! `modules` configuration.
+//! Official module catalog, dependency resolution, and server `modules`
+//! configuration.
 //!
 //! Every optional or default-enabled capability of `aperio-server` is registered
 //! here under a stable kebab-case identifier so the server, CLI, client
@@ -37,14 +37,6 @@ pub struct ModuleCatalogEntry {
   pub requires: &'static [&'static str],
   pub description: &'static str,
   pub settings_sections: &'static [&'static str],
-}
-
-/// Named bundle expanding to a curated list of official modules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MetaPack {
-  pub name: &'static str,
-  pub description: &'static str,
-  pub modules: &'static [&'static str],
 }
 
 /// Complete catalog of official Aperio server modules (4 default-enabled + 30 optional).
@@ -377,74 +369,10 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
   },
 ];
 
-/// Curated meta-packs for single-command module setup.
-pub const META_PACKS: &[MetaPack] = &[
-  MetaPack {
-    name: "@starter",
-    description: "Default modules bundled with Base: tunnels, inspector, stats, topology",
-    modules: &["tunnels", "inspector", "stats", "topology"],
-  },
-  MetaPack {
-    name: "@minimal-prod",
-    description: "Lean production edge: built-in TLS, rate limiting, and WAF",
-    modules: &["tls", "rate-limit", "waf"],
-  },
-  MetaPack {
-    name: "@hardened",
-    description: "Zero-trust security posture: WAF, pinning, canary, stealth, strict policy, outbound",
-    modules: &[
-      "waf",
-      "guard-pinning",
-      "guard-canary",
-      "guard-stealth",
-      "guard-strict",
-      "guard-outbound",
-    ],
-  },
-  MetaPack {
-    name: "@enterprise-auth",
-    description: "Enterprise identity suite: OIDC/SSO, passkeys, TOTP, JWT, and forward auth",
-    modules: &[
-      "auth-oidc",
-      "auth-passkeys",
-      "auth-totp",
-      "auth-jwt",
-      "auth-forward",
-    ],
-  },
-  MetaPack {
-    name: "@saas",
-    description: "Multi-tenant SaaS operations: rate limiting, quotas, public exposes, and backups",
-    modules: &[
-      "rate-limit",
-      "quotas",
-      "exposes",
-      "exposes-policy",
-      "ops-data",
-    ],
-  },
-  MetaPack {
-    name: "@observability",
-    description: "Full observability and alerting: analytics, audit chain, OTel, alerts, webhooks",
-    modules: &["analytics", "logging-audit", "otel", "alerts", "webhooks"],
-  },
-];
-
 /// Looks up an official module entry by id.
 pub fn find_module(id: &str) -> Option<&'static ModuleCatalogEntry> {
   let needle = id.trim();
   OFFICIAL_MODULES.iter().find(|m| m.id == needle)
-}
-
-/// Looks up a meta-pack by name (with or without leading `@`).
-pub fn find_meta_pack(name: &str) -> Option<&'static MetaPack> {
-  let trimmed = name.trim();
-  let with_at = if trimmed.starts_with('@') {
-    trimmed.to_string()
-  } else {
-    format!("@{trimmed}")
-  };
-  META_PACKS.iter().find(|p| p.name == with_at)
 }
 
 /// Returns all default-enabled module identifiers.
@@ -461,8 +389,8 @@ pub fn all_official_module_ids() -> Vec<String> {
   OFFICIAL_MODULES.iter().map(|m| m.id.to_string()).collect()
 }
 
-/// Expands module names and `@meta-pack` aliases, resolving dependencies in
-/// topological order so required modules always precede dependents.
+/// Resolves module names and their dependencies in topological order so
+/// required modules always precede dependents.
 pub fn resolve_with_dependencies(specs: &[String]) -> Result<Vec<String>, String> {
   let mut expanded = Vec::new();
   for raw in specs {
@@ -470,21 +398,12 @@ pub fn resolve_with_dependencies(specs: &[String]) -> Result<Vec<String>, String
     if token.is_empty() {
       continue;
     }
-    if token == "@full" {
-      for m in OFFICIAL_MODULES {
-        expanded.push(m.id.to_string());
-      }
-      continue;
-    }
     if token.starts_with('@') {
-      let pack =
-        find_meta_pack(token).ok_or_else(|| format!("unknown module meta-pack `{token}`"))?;
-      for id in pack.modules {
-        expanded.push((*id).to_string());
-      }
-    } else {
-      expanded.push(token.to_string());
+      return Err(format!(
+        "module packs (`{token}`) are not supported; list module IDs directly"
+      ));
     }
+    expanded.push(token.to_string());
   }
 
   let mut resolved = Vec::new();
@@ -539,9 +458,9 @@ pub fn parse_require_spec(raw: &str) -> (String, bool) {
 #[derive(Deserialize, Serialize, Debug, Clone, Default, PartialEq, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModulesSettings {
-  /// Module identifiers or `@meta-pack` names enabled at startup, in addition
-  /// to the default-enabled starter modules.
-  #[schemars(extend("examples" = [["waf", "alerts", "@hardened"]]))]
+  /// Module identifiers enabled at startup, in addition to the four
+  /// default-enabled modules (`tunnels`, `inspector`, `stats`, `topology`).
+  #[schemars(extend("examples" = [["waf", "alerts"]]))]
   pub enabled: Vec<String>,
   /// Pre-approved module identifiers loaded lazily the first time an authorized
   /// client requests them via `requires:`.
@@ -567,12 +486,7 @@ pub struct ModulesSettings {
 }
 
 impl ModulesSettings {
-  /// Computes the effective set of enabled module ids, applying `@meta-packs`,
-  /// dependency resolution, and explicit `disabled` exclusions.
-  ///
-  /// When `enabled` is empty and `disabled` is empty, all official modules
-  /// remain available for backward-compatible configurations unless a module is
-  /// explicitly disabled or placed in `on_demand` only.
+  /// True when `id` is explicitly listed under `disabled`.
   pub fn is_explicitly_disabled(&self, id: &str) -> bool {
     self.disabled.iter().any(|d| d.trim() == id)
   }

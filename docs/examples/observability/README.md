@@ -1,8 +1,8 @@
 # Observability
 
-Enable `@observability` with Prometheus metrics, JSONL file access logs, OpenTelemetry traces, threshold alerts, and audit log rotation.
+Enable observability modules with Prometheus metrics, JSONL file access logs, OpenTelemetry traces, threshold alerts, and audit log rotation.
 
-- **Modules:** `@observability` ([`otel`](../../modules/observability-and-automation.md#otel), [`alerts`](../../modules/observability-and-automation.md#alerts), [`logging-audit`](../../modules/observability-and-automation.md#logging-audit))
+- **Modules:** [`otel`](../../modules/observability-and-automation.md#otel), [`alerts`](../../modules/observability-and-automation.md#alerts), [`logging-audit`](../../modules/observability-and-automation.md#logging-audit), [`webhooks`](../../modules/observability-and-automation.md#webhooks)
 - **Guide:** [06. Operations and Observability](../../06-operations-and-observability.md#part-3-metrics-logs-traces-alerts-and-webhooks)
 
 ## Run

@@ -24,7 +24,7 @@ settings:
 
 ## `exposes`
 
-**What it does:** Opens managed public TCP or UDP ports directly on `aperio-server` and relays traffic into a client's declared tunnel without needing `aperio-client bind`. Requires `tunnels` (resolved automatically). Included in `@saas`.
+**What it does:** Opens managed public TCP or UDP ports directly on `aperio-server` and relays traffic into a client's declared tunnel without needing `aperio-client bind`. Requires `tunnels` (resolved automatically).
 
 **Enable:** `aperio-server module enable exposes`
 
@@ -51,7 +51,7 @@ aperio-client api expose create --file expose.json
 
 ## `exposes-policy`
 
-**What it does:** Enforces per-organization port allocations (allowed bind addresses, port ranges, and connection/bandwidth ceilings) for `exposes`. Requires `exposes`. Included in `@saas`.
+**What it does:** Enforces per-organization port allocations (allowed bind addresses, port ranges, and connection/bandwidth ceilings) for `exposes`. Requires `exposes`.
 
 **Enable:** `aperio-server module enable exposes-policy`
 
@@ -232,7 +232,7 @@ settings:
 
 ## `tls`
 
-**What it does:** Terminates HTTPS directly on `aperio-server` (port 443) using hot-reloaded PEM files and/or automatic Let's Encrypt ACME TLS-ALPN-01 certificates (including on-demand certs for client hostnames). Included in `@minimal-prod`.
+**What it does:** Terminates HTTPS directly on `aperio-server` (port 443) using hot-reloaded PEM files and/or automatic Let's Encrypt ACME TLS-ALPN-01 certificates (including on-demand certs for client hostnames).
 
 **Enable:** `aperio-server module enable tls` (restart required after changing `tls` settings)
 

@@ -5544,14 +5544,13 @@
             }
           },
           "enabled": {
-            "description": "Module identifiers or `@meta-pack` names enabled at startup, in addition\nto the default-enabled starter modules.",
+            "description": "Module identifiers enabled at startup, in addition to the four\ndefault-enabled modules (`tunnels`, `inspector`, `stats`, `topology`).",
             "type": "array",
             "default": [],
             "examples": [
               [
                 "waf",
-                "alerts",
-                "@hardened"
+                "alerts"
               ]
             ],
             "items": {

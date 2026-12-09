@@ -1,5 +1,4 @@
-//! Tests pinning down the official module catalog, meta-pack expansion, and
-//! dependency ordering.
+//! Tests pinning down the official module catalog and dependency ordering.
 
 use super::*;
 
@@ -19,30 +18,24 @@ fn catalog_has_unique_ids_and_valid_dependencies() {
       );
     }
   }
-  for pack in META_PACKS {
-    assert!(pack.name.starts_with('@'));
-    for m in pack.modules {
-      assert!(
-        ids.contains(m),
-        "meta-pack {} lists unknown module {}",
-        pack.name,
-        m
-      );
-    }
-  }
+  assert_eq!(
+    default_enabled_modules(),
+    vec!["tunnels", "inspector", "stats", "topology"]
+  );
 }
 
 #[test]
-fn dependency_resolution_orders_exposes_chain_and_expands_packs() {
+fn dependency_resolution_orders_exposes_chain_and_rejects_pack_syntax() {
   let resolved =
-    resolve_with_dependencies(&["exposes-policy".to_string(), "@hardened".to_string()]).unwrap();
+    resolve_with_dependencies(&["exposes-policy".to_string(), "waf".to_string()]).unwrap();
   let t_idx = resolved.iter().position(|x| x == "tunnels").unwrap();
   let e_idx = resolved.iter().position(|x| x == "exposes").unwrap();
   let p_idx = resolved.iter().position(|x| x == "exposes-policy").unwrap();
   assert!(t_idx < e_idx && e_idx < p_idx);
   assert!(resolved.iter().any(|x| x == "waf"));
-  assert!(resolved.iter().any(|x| x == "guard-pinning"));
-  assert!(resolved.iter().any(|x| x == "guard-stealth"));
+
+  let err = resolve_with_dependencies(&["@hardened".to_string()]).unwrap_err();
+  assert!(err.contains("not supported"), "{err}");
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 Individual guide, activation command, and working example for every official Aperio module (4 enabled by default + 36 optional).
 
-To learn how enabling, disabling, `on_demand`, `@meta-packs`, and client `requires:` work, read [03. Modules](../03-modules.md) first.
+To learn how enabling, disabling, `on_demand`, and client `requires:` work, read [03. Modules](../03-modules.md) first.
 
 ## Categories
 

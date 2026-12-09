@@ -3,15 +3,16 @@
 #
 #   APERIO_SERVER_TOKEN=apr_modules_change_me APERIO_INIT_FILE=server-init.yaml aperio-server
 #
-# You can also enable modules or @meta-packs at boot with APERIO_MODULES:
+# You can also enable modules at boot with APERIO_MODULES:
 #
-#   APERIO_MODULES=@hardened,inbox APERIO_SERVER_TOKEN=apr_modules_change_me aperio-server
+#   APERIO_MODULES=waf,rate-limit,inbox APERIO_SERVER_TOKEN=apr_modules_change_me aperio-server
 
 settings:
   modules:
-    # Enable a curated meta-pack plus individual optional modules at startup.
+    # Enable individual optional modules at startup.
     enabled:
-      - "@hardened"
+      - waf
+      - rate-limit
       - inbox
     # Allow authorized clients to trigger lazy activation via `requires:`.
     on_demand:

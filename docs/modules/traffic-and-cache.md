@@ -6,7 +6,7 @@ Optional modules for rate limiting, tenant quotas, and two-tier HTTP response ca
 
 ## `rate-limit`
 
-**What it does:** Enforces per-visitor IP rate limits (`limits.ip_rate`), aggregate per-site rate limits (`sites[].rate_limit`), concurrent stream caps per IP (`limits.streams_per_ip`), and client adaptive concurrency. Included in `@minimal-prod` and `@saas`.
+**What it does:** Enforces per-visitor IP rate limits (`limits.ip_rate`), aggregate per-site rate limits (`sites[].rate_limit`), concurrent stream caps per IP (`limits.streams_per_ip`), and client adaptive concurrency.
 
 **Enable:** `aperio-server module enable rate-limit`
 
@@ -29,7 +29,7 @@ settings:
 
 ## `quotas`
 
-**What it does:** Enforces per-token RPS/daily byte quotas, per-organization monthly quotas (`clients`, `tokens`, `users`, `monthly_bytes`), `org_usage` billing webhooks, and client bandwidth pacing. Included in `@saas`.
+**What it does:** Enforces per-token RPS/daily byte quotas, per-organization monthly quotas (`clients`, `tokens`, `users`, `monthly_bytes`), `org_usage` billing webhooks, and client bandwidth pacing.
 
 **Enable:** `aperio-server module enable quotas`
 

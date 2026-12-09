@@ -16,7 +16,7 @@ use aperio_abi::{
   CAP_REQUEST_PRE, CAP_SETTINGS, CAP_TICK, CAP_TUNNEL_MSG, CAP_UI,
 };
 use aperio_config::modules::{
-  META_PACKS, ModuleTier, ModulesSettings, OFFICIAL_MODULES, default_enabled_modules, find_module,
+  ModuleTier, ModulesSettings, OFFICIAL_MODULES, default_enabled_modules, find_module,
   resolve_with_dependencies,
 };
 use aperio_sdk::types::{
@@ -104,15 +104,7 @@ pub(crate) struct ModulesInventory {
   pub(crate) modules_dir: String,
   pub(crate) allow_unsigned: bool,
   pub(crate) modules: Vec<ModuleView>,
-  pub(crate) meta_packs: Vec<MetaPackView>,
   pub(crate) pending_requests: Vec<PendingModuleRequest>,
-}
-
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
-pub(crate) struct MetaPackView {
-  pub(crate) name: String,
-  pub(crate) description: String,
-  pub(crate) modules: Vec<String>,
 }
 
 struct HostInner {
@@ -568,21 +560,12 @@ impl ModuleHost {
       .iter()
       .map(|(id, state)| build_module_view(id, *state, &inner))
       .collect();
-    let meta_packs = META_PACKS
-      .iter()
-      .map(|p| MetaPackView {
-        name: p.name.to_string(),
-        description: p.description.to_string(),
-        modules: p.modules.iter().map(|s| (*s).to_string()).collect(),
-      })
-      .collect();
     let pending_requests = inner.pending_requests.values().cloned().collect();
     ModulesInventory {
       abi_version: APERIO_ABI_VERSION,
       modules_dir: inner.modules_dir.display().to_string(),
       allow_unsigned: inner.allow_unsigned,
       modules,
-      meta_packs,
       pending_requests,
     }
   }

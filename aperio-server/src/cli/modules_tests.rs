@@ -1,5 +1,5 @@
-//! Tests pinning down `aperio-server module` CLI mode transitions, meta-pack
-//! expansion, ID inference, and SHA-256 verified local library installation.
+//! Tests pinning down `aperio-server module` CLI mode transitions, dependency
+//! resolution, ID inference, and SHA-256 verified local library installation.
 
 use super::*;
 
@@ -20,7 +20,7 @@ fn infer_module_id_strips_platform_prefixes() {
 }
 
 #[test]
-fn apply_mode_change_expands_dependencies_and_minimal_prod() {
+fn apply_mode_change_expands_dependencies_and_supports_explicit_disable() {
   let mut s = ServerSettings::default();
   let enabled =
     apply_mode_change(&mut s, &["exposes-policy".to_string()], TargetMode::Enable).unwrap();
@@ -28,7 +28,12 @@ fn apply_mode_change_expands_dependencies_and_minimal_prod() {
   assert!(enabled.contains(&"exposes".to_string()));
   assert!(enabled.contains(&"exposes-policy".to_string()));
 
-  apply_mode_change(&mut s, &["@minimal-prod".to_string()], TargetMode::Enable).unwrap();
+  apply_mode_change(
+    &mut s,
+    &["inspector".to_string(), "stats".to_string()],
+    TargetMode::Disable,
+  )
+  .unwrap();
   assert!(s.modules.disabled.contains(&"inspector".to_string()));
   assert!(s.modules.disabled.contains(&"stats".to_string()));
 }

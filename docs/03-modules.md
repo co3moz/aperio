@@ -37,7 +37,6 @@ APERIO_MODULES=cache,waf,alerts APERIO_SERVER_TOKEN=... aperio-server
 
 ```bash
 aperio-server module list                     # See every module and its current state
-aperio-server module packs                    # See curated bundles (@meta-packs)
 aperio-server module enable cache waf alerts  # Turn modules on (dependencies resolve automatically)
 aperio-server module disable inspector        # Turn a default module off
 aperio-server module on-demand pubsub inbox   # Allow clients to activate these automatically
@@ -48,37 +47,17 @@ aperio-server module on-demand pubsub inbox   # Allow clients to activate these 
 ```yaml
 settings:
   modules:
-    enabled: ["@hardened", cache, inbox]
+    enabled: [waf, rate-limit, cache, inbox]
     on_demand: [pubsub]
     disabled: [inspector]
 ```
 
 ### 4. Dashboard UI (Live, No Restart Needed)
 
-Open `/aperio` -> **Settings -> Modules**. From there you can toggle individual modules, apply a `@meta-pack` with one click, and approve or deny pending module requests from clients.
+Open `/aperio` -> **Settings -> Modules**. From there you can toggle individual modules, inspect module details and dependencies, and approve or deny pending module requests from clients.
 
 > [!NOTE]
 > The dashboard automatically hides pages and settings belonging to disabled modules, and reveals them as soon as you enable the module.
-
-## Meta-Packs (One-Word Bundles)
-
-Instead of listing modules one by one, pass any `@pack` name wherever a module ID is accepted:
-
-| Meta-Pack | Best For | Modules Included |
-| --- | --- | --- |
-| `@starter` | Default developer experience | `tunnels`, `inspector`, `stats`, `topology` |
-| `@minimal-prod` | Lean internet-facing edge | `tls`, `rate-limit`, `waf` (via CLI also disables the 4 starter modules) |
-| `@hardened` | Strict security posture | `waf`, `guard-pinning`, `guard-canary`, `guard-stealth`, `guard-strict`, `guard-outbound` |
-| `@enterprise-auth` | Corporate SSO and MFA | `auth-oidc`, `auth-passkeys`, `auth-totp`, `auth-jwt`, `auth-forward` |
-| `@saas` | Multi-tenant hosting | `rate-limit`, `quotas`, `exposes`, `exposes-policy`, `ops-data` |
-| `@observability` | Traces, alerts, audit, webhooks | `analytics`, `logging-audit`, `otel`, `alerts`, `webhooks` |
-| `@full` | Everything turned on | All 40 official modules |
-
-Example:
-
-```bash
-APERIO_MODULES=@hardened,@observability,cache APERIO_SERVER_TOKEN=... aperio-server
-```
 
 ## Requiring Modules from `aperio-client` (`requires:`)
 

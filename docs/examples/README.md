@@ -24,7 +24,7 @@ aperio-client
 | --- | --- |
 | [simple](simple/) | Minimal single backend on port 3000 |
 | [multiple_services](multiple_services/) | Three backends sharing one multiplexed tunnel |
-| [modules](modules/) | `@meta-packs`, `on_demand`, `disabled`, and client `requires:` |
+| [modules](modules/) | `enabled`, `on_demand`, `disabled`, and client `requires:` |
 | [static_site](static_site/) | Serving local directories with `serve:` and no backend |
 | [grpc](grpc/) | HTTP/2 (`h2c://`) backend with gRPC health checks |
 | [headers](headers/) | Request/response header edits and security header presets |

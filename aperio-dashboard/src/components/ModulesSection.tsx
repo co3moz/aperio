@@ -293,11 +293,58 @@ export function ModulesSection() {
       pendingAction.plan.affectedDependents.length > 0 ||
       affectedTargets.length > 0)
 
+  const builtinUiSummary = (id: string): string | null => {
+    switch (id) {
+      case 'tunnels':
+        return t('Tunnels')
+      case 'stats':
+        return t('Breakdown')
+      case 'topology':
+        return t('Topology')
+      case 'share-links':
+        return t('Share Links')
+      case 'maintenance':
+        return t('Maintenance')
+      case 'scaling':
+        return t('Autoscaling')
+      case 'webhooks':
+        return `${t('Settings')} / ${t('Webhooks')}`
+      case 'inbox':
+        return `${t('Settings')} / ${t('Webhook Inbox')}`
+      case 'pubsub':
+        return `${t('Settings')} / ${t('Messages')}`
+      case 'logging-audit':
+        return `${t('Tools')} / ${t('Audit Log')}`
+      case 'cache':
+        return `${t('Server Health')} / ${t('Response cache')}`
+      case 'uptime':
+        return `${t('Clients')} / ${t('Uptime')}`
+      case 'inspector':
+        return t('Live Traffic')
+      case 'auth-totp':
+        return t('Two-factor auth')
+      case 'auth-passkeys':
+        return t('Passkeys')
+      default:
+        return null
+    }
+  }
+
   const uiSummary = (mod: ModuleView): string => {
     const parts: string[] = []
-    if (mod.ui) parts.push(`${mod.ui.placement} (${mod.ui.kind})`)
+    if (mod.ui) {
+      const label = translateModuleText(mod.ui.label, lang, mod.i18n, t)
+      const area =
+        mod.ui.placement === 'settings-pane'
+          ? `${t('Settings')} / ${label}`
+          : mod.ui.placement === 'tools-pane'
+            ? `${t('Tools')} / ${label}`
+            : label
+      parts.push(`${area} (${mod.ui.kind})`)
+    }
     for (const slot of mod.ui_slots ?? []) parts.push(`slot: ${slot.slot}`)
-    return parts.length > 0 ? parts.join(', ') : t('Background')
+    if (parts.length > 0) return parts.join(', ')
+    return builtinUiSummary(mod.id) ?? t('Background')
   }
 
   return (

@@ -1,6 +1,6 @@
 # Starter Modules (Enabled by Default)
 
-These four modules ship enabled out of the box (meta-pack `@starter`). You can disable any of them in lean production deployments with `aperio-server module disable <id>` or `modules.disabled`.
+These four modules ship enabled out of the box. You can disable any of them in lean production deployments with `aperio-server module disable <id>` or `modules.disabled`.
 
 ---
 

@@ -6,7 +6,7 @@ Optional modules for deep analytics, audit/access logs, OpenTelemetry, alerts, w
 
 ## `analytics`
 
-**What it does:** Adds per-stage latency breakdowns, anomaly detection, slowest p95 endpoints, 30-minute route status trends, bandwidth attribution, and 30-day uptime SLA tracking to the dashboard **Breakdown** page. Included in `@observability`.
+**What it does:** Adds per-stage latency breakdowns, anomaly detection, slowest p95 endpoints, 30-minute route status trends, bandwidth attribution, and 30-day uptime SLA tracking to the dashboard **Breakdown** page.
 
 **Enable:** `aperio-server module enable analytics`
 
@@ -23,7 +23,7 @@ aperio-client api uptime
 
 ## `logging-audit`
 
-**What it does:** Writes structured JSONL access logs to disk (`logging.access_log`) with sampling, and maintains tamper-evident hash-chain verification and rotation for `audit.jsonl`. Included in `@observability`.
+**What it does:** Writes structured JSONL access logs to disk (`logging.access_log`) with sampling, and maintains tamper-evident hash-chain verification and rotation for `audit.jsonl`.
 
 **Enable:** `aperio-server module enable logging-audit`
 
@@ -49,7 +49,7 @@ aperio-server audit verify
 
 ## `otel`
 
-**What it does:** Exports OpenTelemetry spans for every proxied request (`otel.enabled`, restart required) and runs the client-to-server OTLP tunnel bridge (`otel.bridge`) for isolated edge hosts. Included in `@observability`.
+**What it does:** Exports OpenTelemetry spans for every proxied request (`otel.enabled`, restart required) and runs the client-to-server OTLP tunnel bridge (`otel.bridge`) for isolated edge hosts.
 
 **Enable:** `aperio-server module enable otel`
 
@@ -77,7 +77,7 @@ otel_bridge:
 
 ## `alerts`
 
-**What it does:** Evaluates built-in error-rate and client-down thresholds plus custom metric rules (`connected_clients`, `pending_requests`, `store_bytes`, Linux `rss_bytes`), emitting `alert_triggered` and `alert_resolved`. Included in `@observability`.
+**What it does:** Evaluates built-in error-rate and client-down thresholds plus custom metric rules (`connected_clients`, `pending_requests`, `store_bytes`, Linux `rss_bytes`), emitting `alert_triggered` and `alert_resolved`.
 
 **Enable:** `aperio-server module enable alerts`
 
@@ -100,7 +100,7 @@ settings:
 
 ## `webhooks`
 
-**What it does:** Delivers signed organization-scoped event notifications (`JSON`, `slack`, `discord`, `teams`) with automatic retries (`1, 5, 25, 60` s), a 500-entry delivery log, live testing, and one-click redelivery. Included in `@observability`.
+**What it does:** Delivers signed organization-scoped event notifications (`JSON`, `slack`, `discord`, `teams`) with automatic retries (`1, 5, 25, 60` s), a 500-entry delivery log, live testing, and one-click redelivery.
 
 **Enable:** `aperio-server module enable webhooks`
 
@@ -217,7 +217,7 @@ settings:
 
 ## `ops-data`
 
-**What it does:** Adds scheduled encrypted database backups (`backup.*`), automatic retention pruning and DB size caps (`retention.*`), and GDPR right-to-erasure (`POST /aperio/api/purge`). Included in `@saas`.
+**What it does:** Adds scheduled encrypted database backups (`backup.*`), automatic retention pruning and DB size caps (`retention.*`), and GDPR right-to-erasure (`POST /aperio/api/purge`).
 
 **Enable:** `aperio-server module enable ops-data`
 

@@ -1,12 +1,12 @@
 # Security Modules
 
-Optional defense-in-depth modules. All six are bundled together in the `@hardened` meta-pack (`aperio-server module enable @hardened`).
+Optional defense-in-depth modules.
 
 ---
 
 ## `waf`
 
-**What it does:** Evaluates regex firewall rules (path, method, header, `max_body`), global `security.denied_ips`, and per-service visitor `allowed_ips` before requests reach your backend. Included in `@minimal-prod` and `@hardened`.
+**What it does:** Evaluates regex firewall rules (path, method, header, `max_body`), global `security.denied_ips`, and per-service visitor `allowed_ips` before requests reach your backend.
 
 **Enable:** `aperio-server module enable waf`
 
@@ -34,7 +34,7 @@ settings:
 
 ## `guard-pinning`
 
-**What it does:** Binds each tunnel token to the first client machine's `device_key` (trust-on-first-use). Connections from another machine are refused and audited as `token_pin_mismatch`. Included in `@hardened`.
+**What it does:** Binds each tunnel token to the first client machine's `device_key` (trust-on-first-use). Connections from another machine are refused and audited as `token_pin_mismatch`.
 
 **Enable:** `aperio-server module enable guard-pinning`
 
@@ -54,7 +54,7 @@ In containers, pass a persistent `APERIO_DEVICE_KEY` environment variable so res
 
 ## `guard-canary`
 
-**What it does:** Supports decoy canary tokens (using one immediately raises `canary_tripped`), token expiry early warnings (`security.token_expiry_warning`), and new-IP alerts (`token_new_ip`). Included in `@hardened`.
+**What it does:** Supports decoy canary tokens (using one immediately raises `canary_tripped`), token expiry early warnings (`security.token_expiry_warning`), and new-IP alerts (`token_new_ip`).
 
 **Enable:** `aperio-server module enable guard-canary`
 
@@ -72,7 +72,7 @@ settings:
 
 ## `guard-stealth`
 
-**What it does:** Masks closed (`access: deny`) and IP-fenced routes behind the exact same `504 Nothing is published at this address` response as unclaimed hostnames so private services cannot be enumerated. Included in `@hardened`.
+**What it does:** Masks closed (`access: deny`) and IP-fenced routes behind the exact same `504 Nothing is published at this address` response as unclaimed hostnames so private services cannot be enumerated.
 
 **Enable:** `aperio-server module enable guard-stealth`
 
@@ -89,7 +89,7 @@ settings:
 
 ## `guard-strict`
 
-**What it does:** Enforces a strict operational posture: requires `allow_public` on tokens to set `access:`, requires multi-client policy agreement, enables escalating login lockout, requires recent re-auth for security settings, and enforces `security.admin_allowed_ips`. Included in `@hardened`.
+**What it does:** Enforces a strict operational posture: requires `allow_public` on tokens to set `access:`, requires multi-client policy agreement, enables escalating login lockout, requires recent re-auth for security settings, and enforces `security.admin_allowed_ips`.
 
 **Enable:** `aperio-server module enable guard-strict`
 
@@ -108,7 +108,7 @@ settings:
 
 ## `guard-outbound`
 
-**What it does:** Protects against SSRF on server-initiated callbacks (webhooks, autoscaling, JWKS, `forward` auth, OIDC, ACME) via `outbound.allowlist`, `outbound.block_private`, and optional egress proxy. Included in `@hardened`.
+**What it does:** Protects against SSRF on server-initiated callbacks (webhooks, autoscaling, JWKS, `forward` auth, OIDC, ACME) via `outbound.allowlist`, `outbound.block_private`, and optional egress proxy.
 
 **Enable:** `aperio-server module enable guard-outbound`
 

@@ -966,19 +966,12 @@ export interface PendingModuleRequest {
   count: number
 }
 
-export interface MetaPackView {
-  name: string
-  description: string
-  modules: string[]
-}
-
 export interface ModulesInventory {
   abi_version: number
   modules_dir: string
   allow_unsigned: boolean
   modules: ModuleView[]
   pending_requests: PendingModuleRequest[]
-  meta_packs: MetaPackView[]
 }
 
 export const api = {

@@ -3,7 +3,6 @@ import type {
   ClientDetail,
   DeclaredTunnel,
   MaintenanceEntry,
-  MetaPackView,
   ModuleMode,
   ModulesInventory,
   ModuleView,
@@ -84,48 +83,6 @@ function findActiveDependents(rootId: string, inventory: ModulesInventory): stri
     }
   }
   return [...dependents].sort()
-}
-
-/**
- * Predicts which modules will become active or inactive when applying a `@meta-pack`,
- * matching `ModuleHost::apply_settings` semantics on the server.
- */
-export function computePackDiff(
-  inventory: ModulesInventory,
-  pack: MetaPackView,
-): ModuleChangePlan {
-  const byId = new Map(inventory.modules.map((m) => [m.id, m]))
-  const defaults = inventory.modules
-    .filter((m) => m.tier === 'default-enabled')
-    .map((m) => m.id)
-
-  const disabledSet = new Set<string>(
-    pack.name === '@minimal-prod' ? defaults : [],
-  )
-
-  const requested = pack.name === '@full'
-    ? inventory.modules.map((m) => m.id)
-    : [...defaults, ...pack.modules]
-
-  const nextActive = expandWithDependencies(requested, byId)
-  for (const id of disabledSet) {
-    nextActive.delete(id)
-  }
-
-  const willEnable: string[] = []
-  const willDisable: string[] = []
-  for (const mod of inventory.modules) {
-    const isNowActive = mod.state === 'active'
-    const willBeActive = nextActive.has(mod.id)
-    if (!isNowActive && willBeActive) willEnable.push(mod.id)
-    if (isNowActive && !willBeActive) willDisable.push(mod.id)
-  }
-
-  return {
-    willEnable: willEnable.sort(),
-    willDisable: willDisable.sort(),
-    affectedDependents: [],
-  }
 }
 
 /**

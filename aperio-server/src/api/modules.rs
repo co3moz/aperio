@@ -36,10 +36,9 @@ pub(crate) async fn capabilities_handler(
   Json(state.modules.capabilities())
 }
 
-/// Lists all official and dynamic modules, meta-packs, and pending client
-/// module requests.
+/// Lists all official and dynamic modules and pending client module requests.
 #[utoipa::path(get, path = "/aperio/api/modules", tag = "dashboard",
-  description = "Full module inventory, lifecycle states, meta-packs, and pending client requests (server admin).",
+  description = "Full module inventory, lifecycle states, and pending client requests (server admin).",
   responses((status = 200, description = "Module inventory", body = ModulesInventory)))]
 pub(crate) async fn modules_list_handler(
   State(state): State<Arc<AppState>>,
@@ -55,7 +54,7 @@ pub(crate) async fn modules_list_handler(
 /// the change in `ServerSettings.modules`.
 #[utoipa::path(post, path = "/aperio/api/modules/{id}/mode", tag = "dashboard",
   description = "Sets a module's lifecycle mode (`enabled`, `on-demand`, or `disabled`) and persists it in server settings.",
-  params(("id" = String, Path, description = "Module id or @meta-pack name")),
+  params(("id" = String, Path, description = "Module id")),
   request_body = ModuleModeRequest,
   responses((status = 200, description = "Updated inventory", body = ModulesInventory), (status = 400, description = "Invalid module"), (status = 403, description = "Server admin required")))]
 pub(crate) async fn module_set_mode_handler(

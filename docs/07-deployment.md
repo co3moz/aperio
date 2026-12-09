@@ -12,7 +12,7 @@ Run one `aperio-server:<version>` container with a persistent `/app/data` volume
 docker run -d --name aperio-server \
   -p 80:8080 -p 443:443 \
   -e APERIO_SERVER_TOKEN="$(openssl rand -hex 32)" \
-  -e APERIO_MODULES="@hardened,tls,cache" \
+  -e APERIO_MODULES="waf,rate-limit,tls,cache" \
   -v "$(pwd)/data:/app/data" \
   ghcr.io/co3moz/aperio-server:<version>
 ```
@@ -61,7 +61,7 @@ Never expose the plain HTTP `PORT` directly to the internet. Pick one of two opt
 
 ## Before Going Live
 
-- [ ] Choose your module profile (`@hardened`, `@observability`, and consider disabling `inspector` on busy edge nodes).
+- [ ] Choose which modules to enable (`waf`, `rate-limit`, `logging-audit`, and consider disabling `inspector` on busy edge nodes).
 - [ ] Use a 32-byte random `APERIO_SERVER_TOKEN`, scoped client tokens, named users with MFA, and seeded canary tokens ([`guard-canary`](modules/security.md#guard-canary)).
 - [ ] Terminate HTTPS and restrict `security.admin_allowed_ips` to your operator network.
 - [ ] Decide between default `access: aperio` and strict `access: deny`; review `limits.*`.

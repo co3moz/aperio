@@ -331,7 +331,7 @@ Dynamic and official server modules: which modules are enabled, approved for on-
 | `modules.config` | Per-module dynamic configuration documents keyed by module id, passed to loaded modules via `on_settings`. |  |
 | `modules.dir` | Directory holding dynamic `.dll`/`.so`/`.dylib` module binaries. Unset uses `<data_dir>/modules`. Read at startup. |  |
 | `modules.disabled` | Module identifiers explicitly disabled (including default-enabled ones such as `inspector` or `topology` in lean production deployments). | `[]` |
-| `modules.enabled` | Module identifiers or `@meta-pack` names enabled at startup, in addition to the default-enabled starter modules. | `[]` |
+| `modules.enabled` | Module identifiers enabled at startup, in addition to the four default-enabled modules (`tunnels`, `inspector`, `stats`, `topology`). | `[]` |
 | `modules.on_demand` | Pre-approved module identifiers loaded lazily the first time an authorized client requests them via `requires:`. | `[]` |
 
 ### `oidc`
@@ -720,7 +720,7 @@ See [Public listeners](05-traffic-and-tunnels.md#public-listeners). What a calle
 | `GET /aperio/api/settings` | The settings document, with which paths are security-relevant and which need a restart. | a dashboard session or admin key, **the server admin** (`*: admin`) |
 | `PUT /aperio/api/settings` | Replaces the settings document; omitted fields take their defaults. Security-relevant paths take `*` Admin and a recent sign-in. | a dashboard session or admin key, **the server admin** (`*: admin`) |
 | `GET /aperio/api/capabilities` | Active server modules, ABI version, dynamic UI manifests, and dashboard slot contributions. | a dashboard session or admin key (viewer+) |
-| `GET /aperio/api/modules` | Full inventory of official and dynamic modules, meta-packs, and pending client module requests. | a dashboard session or admin key, **the server admin** (`*: admin`) |
+| `GET /aperio/api/modules` | Full inventory of official and dynamic modules and pending client module requests. | a dashboard session or admin key, **the server admin** (`*: admin`) |
 | `POST /aperio/api/modules/{id}/mode` | Sets a module's lifecycle mode (`enabled`, `on-demand`, or `disabled`) and persists it in server settings. | a dashboard session or admin key, **the server admin** (`*: admin`) |
 
 ### Edge proxy and telemetry

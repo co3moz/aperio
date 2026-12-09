@@ -74,7 +74,7 @@ Read in order from `01` to `09`, or jump straight to a module or setting:
 
 1. [01 Getting Started](docs/01-getting-started.md): install, run your first tunnel, and verify it.
 2. [02 Configuration](docs/02-configuration.md): client `aperio.yaml`, server settings, and `sites`.
-3. [03 Modules](docs/03-modules.md): how to turn features on and off, meta-packs, and client `requires:`.
+3. [03 Modules](docs/03-modules.md): how to turn features on and off, default modules, and client `requires:`.
 4. [04 Access and Tenants](docs/04-access-and-tenants.md): visitor login gates, tunnel tokens, users, and organizations.
 5. [05 Traffic and Tunnels](docs/05-traffic-and-tunnels.md): routing, caching, failover, limits, and private/public TCP/UDP tunnels.
 6. [06 Operations and Observability](docs/06-operations-and-observability.md): dashboard, CLI, metrics, traces, alerts, audit log, webhooks, and integrations.

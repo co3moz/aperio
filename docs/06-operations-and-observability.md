@@ -52,7 +52,7 @@ Per-hostname `503` toggle with reason and TTL ([`maintenance`](modules/transport
 
 ![The settings dialog, open over the page underneath rather than replacing it](images/dashboard-settings.png)
 
-Modal dialog with **Server Settings**, **Modules** (toggles, `@meta-packs`, pending client approvals), **Organizations**, **Users**, **Webhooks**, **Webhook Inbox**, **Messages**, and **Export & Import**.
+Modal dialog with **Server Settings**, **Modules** (individual module toggles, detail sheet, pending client approvals), **Organizations**, **Users**, **Webhooks**, **Webhook Inbox**, **Messages**, and **Export & Import**.
 
 ### Tools
 
