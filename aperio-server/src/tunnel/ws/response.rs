@@ -229,7 +229,20 @@ impl ConnCtx {
               }
             }
           }
-          _ => decompress_frame(&b, max_inflated),
+          _ => match state.modules.codec_decode(&b, max_inflated) {
+            // A loaded `compression` module inflates in place of the
+            // built-in, held to the same bound.
+            Some(Ok(out)) if out.len() <= max_inflated => String::from_utf8(out).ok(),
+            Some(Ok(_)) => {
+              warn!("Dropped tunnel frame: decompressed size exceeds limit");
+              None
+            }
+            Some(Err(e)) => {
+              warn!("Client {client_id} sent a frame the compression module refused: {e}");
+              None
+            }
+            None => decompress_frame(&b, max_inflated),
+          },
         }
       }
       _ => None,

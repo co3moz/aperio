@@ -18,7 +18,7 @@ fn explicit_enabled_and_disabled_lists_control_module_states() {
     disabled: vec!["inspector".to_string()],
     ..Default::default()
   };
-  let host = ModuleHost::new(&settings, &dir, &[]);
+  let host = ModuleHost::new(&settings, &dir);
   assert!(host.is_active("tunnels"));
   assert!(host.is_active("exposes"));
   assert!(host.is_active("exposes-policy"));
@@ -91,18 +91,35 @@ fn find_compiled_cdylib(crate_stem: &str) -> Option<PathBuf> {
   candidates.into_iter().find(|p| p.is_file())
 }
 
+/// A module library the workspace build produced, for the tests that load
+/// real ones. Missing, it fails the test with the command that builds it: a
+/// test that returned early here would pass having tested nothing.
+/// `APERIO_SKIP_CDYLIB_TESTS=1` skips on purpose, for a single-crate run.
+fn compiled_cdylib(crate_stem: &str) -> Option<PathBuf> {
+  if let Some(path) = find_compiled_cdylib(crate_stem) {
+    return Some(path);
+  }
+  if std::env::var("APERIO_SKIP_CDYLIB_TESTS").is_ok_and(|v| v == "1") {
+    eprintln!("skipping: {crate_stem} is not built and APERIO_SKIP_CDYLIB_TESTS=1");
+    return None;
+  }
+  panic!(
+    "{crate_stem} is not built: run `cargo build -p {}` (a `cargo test --workspace` builds it), or set APERIO_SKIP_CDYLIB_TESTS=1 to skip",
+    crate_stem.replace('_', "-")
+  );
+}
+
 #[test]
 fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
-  let Some(inbox_path) = find_compiled_cdylib("aperio_mod_inbox") else {
-    // Only skip when running a single-crate test without building workspace cdylibs.
+  let Some(inbox_path) = compiled_cdylib("aperio_mod_inbox") else {
     return;
   };
-  let Some(alerts_path) = find_compiled_cdylib("aperio_mod_alerts") else {
+  let Some(alerts_path) = compiled_cdylib("aperio_mod_alerts") else {
     return;
   };
 
   let dir = temp_data_dir("cdylib-e2e");
-  let host = ModuleHost::new(&ModulesSettings::default(), &dir, &[]);
+  let host = ModuleHost::new(&ModulesSettings::default(), &dir);
 
   // 1. Load real compiled `aperio_mod_inbox.{dll,so,dylib}` over C-ABI.
   let loaded_inbox = host
@@ -196,14 +213,11 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
       ]
     }),
   );
-  host.apply_settings(
-    &ModulesSettings {
-      enabled: vec!["inbox".to_string(), "alerts".to_string()],
-      config: cfg_map,
-      ..Default::default()
-    },
-    &[],
-  );
+  host.apply_settings(&ModulesSettings {
+    enabled: vec!["inbox".to_string(), "alerts".to_string()],
+    config: cfg_map,
+    ..Default::default()
+  });
   host.run_tick(1_700_000_000_000);
   let alerts_resp = host
     .handle_api(
@@ -229,30 +243,30 @@ fn real_dynamic_cdylib_modules_load_and_execute_end_to_end() {
 
 #[test]
 fn dynamic_security_codec_and_traffic_modules_work_end_to_end() {
-  let Some(waf_path) = find_compiled_cdylib("aperio_mod_waf") else {
+  let Some(waf_path) = compiled_cdylib("aperio_mod_waf") else {
     return;
   };
-  let Some(comp_path) = find_compiled_cdylib("aperio_mod_compression") else {
+  let Some(comp_path) = compiled_cdylib("aperio_mod_compression") else {
     return;
   };
-  let Some(pin_path) = find_compiled_cdylib("aperio_mod_guard_pinning") else {
+  let Some(pin_path) = compiled_cdylib("aperio_mod_guard_pinning") else {
     return;
   };
-  let Some(canary_path) = find_compiled_cdylib("aperio_mod_guard_canary") else {
+  let Some(canary_path) = compiled_cdylib("aperio_mod_guard_canary") else {
     return;
   };
-  let Some(stealth_path) = find_compiled_cdylib("aperio_mod_guard_stealth") else {
+  let Some(stealth_path) = compiled_cdylib("aperio_mod_guard_stealth") else {
     return;
   };
-  let Some(rl_path) = find_compiled_cdylib("aperio_mod_rate_limit") else {
+  let Some(rl_path) = compiled_cdylib("aperio_mod_rate_limit") else {
     return;
   };
-  let Some(quota_path) = find_compiled_cdylib("aperio_mod_quotas") else {
+  let Some(quota_path) = compiled_cdylib("aperio_mod_quotas") else {
     return;
   };
 
   let dir = temp_data_dir("cdylib-suite");
-  let host = ModuleHost::new(&ModulesSettings::default(), &dir, &[]);
+  let host = ModuleHost::new(&ModulesSettings::default(), &dir);
 
   for path in [
     &waf_path,
@@ -281,22 +295,19 @@ fn dynamic_security_codec_and_traffic_modules_work_end_to_end() {
     "quotas".to_string(),
     serde_json::json!({ "host_request_limits": { "limited.example.com": 1 } }),
   );
-  host.apply_settings(
-    &ModulesSettings {
-      enabled: vec![
-        "waf".to_string(),
-        "compression".to_string(),
-        "guard-pinning".to_string(),
-        "guard-canary".to_string(),
-        "guard-stealth".to_string(),
-        "rate-limit".to_string(),
-        "quotas".to_string(),
-      ],
-      config: cfg,
-      ..Default::default()
-    },
-    &[],
-  );
+  host.apply_settings(&ModulesSettings {
+    enabled: vec![
+      "waf".to_string(),
+      "compression".to_string(),
+      "guard-pinning".to_string(),
+      "guard-canary".to_string(),
+      "guard-stealth".to_string(),
+      "rate-limit".to_string(),
+      "quotas".to_string(),
+    ],
+    config: cfg,
+    ..Default::default()
+  });
 
   // 1. WAF blocks `/wp-admin` across FFI and explains why.
   let waf_req = RequestView {
@@ -398,7 +409,7 @@ fn inactive_modules_only_appear_in_inventory_and_unload_cleanly_on_disable() {
     disabled: vec!["inbox".to_string(), "waf".to_string()],
     ..Default::default()
   };
-  let host = ModuleHost::new(&initial, &dir, &[]);
+  let host = ModuleHost::new(&initial, &dir);
 
   // Capabilities list only Active modules; inactive modules remain catalog
   // references in `inventory()` for the Modules management page only.
@@ -430,7 +441,7 @@ fn inactive_modules_only_appear_in_inventory_and_unload_cleanly_on_disable() {
 
   // If the compiled cdylib exists, verify dynamic load -> active UI/i18n/schema
   // -> disable truly unloads it and removes every runtime contribution.
-  if let Some(inbox_path) = find_compiled_cdylib("aperio_mod_inbox") {
+  if let Some(inbox_path) = compiled_cdylib("aperio_mod_inbox") {
     host
       .load_dynamic_file(&inbox_path, true)
       .expect("load inbox cdylib");
@@ -451,7 +462,7 @@ fn inactive_modules_only_appear_in_inventory_and_unload_cleanly_on_disable() {
       disabled: vec!["inbox".to_string()],
       ..Default::default()
     };
-    host.apply_settings(&after_disable, &[]);
+    host.apply_settings(&after_disable);
     assert!(!host.is_active("inbox"));
     assert!(!host.has_dynamic_module("inbox"));
     assert!(!host.dynamic_settings_schemas().contains_key("inbox"));
@@ -477,7 +488,7 @@ fn faulted_protection_falls_back_to_the_builtin_instead_of_switching_off() {
     enabled: vec!["waf".to_string(), "rate-limit".to_string()],
     ..Default::default()
   };
-  let host = ModuleHost::new(&settings, &dir, &[]);
+  let host = ModuleHost::new(&settings, &dir);
   // No library installed: the built-in implementation runs.
   assert!(host.builtin_should_run("waf"));
 
@@ -488,17 +499,14 @@ fn faulted_protection_falls_back_to_the_builtin_instead_of_switching_off() {
   assert!(host.builtin_should_run("waf"));
 
   // A module the operator switched off stays off, built-in included.
-  host.apply_settings(
-    &ModulesSettings {
-      disabled: vec!["waf".to_string()],
-      ..settings.clone()
-    },
-    &[],
-  );
+  host.apply_settings(&ModulesSettings {
+    disabled: vec!["waf".to_string()],
+    ..settings.clone()
+  });
   assert!(!host.builtin_should_run("waf"));
   assert!(host.builtin_should_run("rate-limit"));
 
-  if let Some(waf_path) = find_compiled_cdylib("aperio_mod_waf") {
+  if let Some(waf_path) = compiled_cdylib("aperio_mod_waf") {
     host.load_dynamic_file(&waf_path, true).expect("load waf");
     assert!(host.has_dynamic_module("waf"));
     assert!(!host.builtin_should_run("waf"));
@@ -519,7 +527,6 @@ fn on_demand_activation_never_pulls_in_a_disabled_dependency() {
       ..Default::default()
     },
     &dir,
-    &[],
   );
   let err = host
     .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
@@ -535,7 +542,6 @@ fn on_demand_activation_never_pulls_in_a_disabled_dependency() {
       ..Default::default()
     },
     &dir,
-    &[],
   );
   host
     .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
@@ -552,35 +558,29 @@ fn on_demand_activation_survives_settings_changes_until_the_operator_revokes_it(
     on_demand: vec!["exposes-policy".to_string()],
     ..Default::default()
   };
-  let host = ModuleHost::new(&settings, &dir, &[]);
+  let host = ModuleHost::new(&settings, &dir);
   host
     .negotiate_client_modules("web-1", &["exposes-policy".to_string()])
     .unwrap();
 
   // An unrelated change keeps the module and its dependency active.
-  host.apply_settings(
-    &ModulesSettings {
-      allow_unsigned: true,
-      ..settings.clone()
-    },
-    &[],
-  );
+  host.apply_settings(&ModulesSettings {
+    allow_unsigned: true,
+    ..settings.clone()
+  });
   assert!(host.is_active("exposes-policy"));
   assert!(host.is_active("exposes"));
 
   // Disabling it is the operator's word and ends the activation.
-  host.apply_settings(
-    &ModulesSettings {
-      on_demand: Vec::new(),
-      disabled: vec!["exposes-policy".to_string()],
-      ..Default::default()
-    },
-    &[],
-  );
+  host.apply_settings(&ModulesSettings {
+    on_demand: Vec::new(),
+    disabled: vec!["exposes-policy".to_string()],
+    ..Default::default()
+  });
   assert!(!host.is_active("exposes-policy"));
 
   // Approving it again does not bring the old activation back.
-  host.apply_settings(&settings, &[]);
+  host.apply_settings(&settings);
   assert!(!host.is_active("exposes-policy"));
   let _ = std::fs::remove_dir_all(&dir);
 }
@@ -588,7 +588,7 @@ fn on_demand_activation_survives_settings_changes_until_the_operator_revokes_it(
 #[test]
 fn pending_requests_ignore_malformed_ids_and_stay_bounded() {
   let dir = temp_data_dir("pending-bound");
-  let host = ModuleHost::new(&ModulesSettings::default(), &dir, &[]);
+  let host = ModuleHost::new(&ModulesSettings::default(), &dir);
   host.record_missing_request("web-1", "../etc");
   host.record_missing_request("web-1", "NOT-AN-ID");
   assert!(host.inventory().pending_requests.is_empty());
@@ -650,7 +650,7 @@ fn module_kv_calls_are_confined_to_the_calling_modules_namespace() {
 
 #[test]
 fn library_declaring_another_id_is_refused_and_retired_modules_wait_for_dispatches() {
-  let Some(inbox_path) = find_compiled_cdylib("aperio_mod_inbox") else {
+  let Some(inbox_path) = compiled_cdylib("aperio_mod_inbox") else {
     return;
   };
   let dir = temp_data_dir("id-and-retire");
@@ -669,5 +669,51 @@ fn library_declaring_another_id_is_refused_and_retired_modules_wait_for_dispatch
   assert_eq!(shared.retired_count(), 1);
   shared.dispatch_finished();
   assert_eq!(shared.retired_count(), 0);
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hooks_see_credential_headers_by_name_only() {
+  for name in [
+    "Authorization",
+    "cookie",
+    "PROXY-AUTHORIZATION",
+    "x-aperio-token",
+    "X-Api-Key",
+  ] {
+    assert!(is_credential_header(name), "{name}");
+  }
+  for name in ["user-agent", "content-type", "x-forwarded-for", "host"] {
+    assert!(!is_credential_header(name), "{name}");
+  }
+}
+
+#[test]
+fn a_loaded_compression_module_encodes_the_tunnel_frames_the_client_can_inflate() {
+  use axum::extract::ws::Message;
+  let Some(path) = compiled_cdylib("aperio_mod_compression") else {
+    return;
+  };
+  let dir = temp_data_dir("codec-wired");
+  let host = ModuleHost::new(&ModulesSettings::default(), &dir);
+  host
+    .load_dynamic_file(&path, true)
+    .expect("load compression");
+
+  let text = format!("{{\"type\":\"ping\",\"pad\":\"{}\"}}", "a".repeat(512));
+  let Message::Binary(frame) =
+    crate::tunnel::ws::writer_transform(Message::Text(text.clone().into()), true, Some(&host))
+  else {
+    panic!("a compressed text frame goes out binary");
+  };
+  // The client inflates with plain zlib, which is what the built-in reader is.
+  assert_eq!(
+    crate::protocol::decompress_frame(&frame, 1 << 20).as_deref(),
+    Some(text.as_str())
+  );
+  // And the module reads what the built-in writer makes.
+  let builtin = crate::protocol::compress_frame(&text);
+  let decoded = host.codec_decode(&builtin, 1 << 20).unwrap().unwrap();
+  assert_eq!(decoded, text.as_bytes());
   let _ = std::fs::remove_dir_all(&dir);
 }

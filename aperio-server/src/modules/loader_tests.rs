@@ -89,3 +89,28 @@ fn world_writable_library_or_directory_is_refused() {
   );
   let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn manifest_with_page(kind: UiKind) -> Manifest {
+  serde_json::from_value(serde_json::json!({
+    "id": "x",
+    "version": "1.0.0",
+    "ui": { "placement": "nav-page", "label": "X", "kind": kind, "entry": "app.js" }
+  }))
+  .unwrap()
+}
+
+#[test]
+fn only_official_modules_keep_an_esm_page() {
+  let mut third_party = manifest_with_page(UiKind::Esm);
+  let reason = restrict_manifest("acme-dash", &mut third_party).expect("dropped");
+  assert!(reason.contains("only official modules"), "{reason}");
+  assert!(third_party.ui.is_none());
+
+  let mut sandboxed = manifest_with_page(UiKind::Iframe);
+  assert!(restrict_manifest("acme-dash", &mut sandboxed).is_none());
+  assert!(sandboxed.ui.is_some());
+
+  let mut official = manifest_with_page(UiKind::Esm);
+  assert!(restrict_manifest("inbox", &mut official).is_none());
+  assert!(official.ui.is_some());
+}

@@ -131,7 +131,6 @@ The server reads only these variables before opening `aperio.db` (older removed 
 | `APERIO_REUSEPORT` | `1` enables `SO_REUSEPORT` for zero-downtime restarts. | `0` |
 | `APERIO_BACKUP_KEY` / `_FILE` | 32-byte key (64 hex or base64) encrypting database backups. | |
 | `APERIO_INIT_FILE` | First-start settings file applied once to an empty database. | |
-| `APERIO_MODULES` | Comma-separated module IDs enabled at startup. | |
 
 ### Changing a Setting
 

@@ -132,6 +132,25 @@ struct HostInner {
   explicitly_disabled: BTreeSet<String>,
 }
 
+/// The value a module sees in place of a credential header's.
+pub(crate) const REDACTED: &str = "[redacted]";
+
+/// True for request headers that carry a visitor's or a client's
+/// credentials. A module hook receives these by name only: the request it
+/// inspects is the one the backend will get, and neither needs the secret to
+/// decide on it.
+pub(crate) fn is_credential_header(name: &str) -> bool {
+  matches!(
+    name.to_ascii_lowercase().as_str(),
+    "authorization"
+      | "proxy-authorization"
+      | "cookie"
+      | "x-aperio-token"
+      | "x-api-key"
+      | "x-auth-token"
+  )
+}
+
 /// Most distinct ids `pending_requests` keeps. The ids come from clients'
 /// handshake headers, so the map is bounded rather than trusted to stay small.
 const MAX_PENDING_REQUESTS: usize = 256;
@@ -154,13 +173,8 @@ pub(crate) struct ModuleHost {
 }
 
 impl ModuleHost {
-  /// Constructs a `ModuleHost` from `settings`, `data_dir`, and optional
-  /// `APERIO_MODULES` boot overrides.
-  pub(crate) fn new(
-    settings: &ModulesSettings,
-    data_dir: &str,
-    boot_modules: &[String],
-  ) -> Arc<Self> {
+  /// Constructs a `ModuleHost` from `settings` and `data_dir`.
+  pub(crate) fn new(settings: &ModulesSettings, data_dir: &str) -> Arc<Self> {
     let host_ctx = Arc::new(HostContext::new(data_dir));
     let modules_dir = settings
       .dir
@@ -184,7 +198,7 @@ impl ModuleHost {
         explicitly_disabled: BTreeSet::new(),
       }),
     });
-    host.apply_settings(settings, boot_modules);
+    host.apply_settings(settings);
     host
   }
 
@@ -203,13 +217,11 @@ impl ModuleHost {
   ///
   /// Blocking (it reads, hashes and opens libraries): call it from a blocking
   /// thread, not a runtime worker.
-  pub(crate) fn apply_settings(&self, settings: &ModulesSettings, boot_modules: &[String]) {
+  pub(crate) fn apply_settings(&self, settings: &ModulesSettings) {
     let _life = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
     let mut want_enabled: Vec<String> = default_enabled_modules();
-    let explicit_list = !settings.enabled.is_empty() || !boot_modules.is_empty();
-    if explicit_list {
+    if !settings.enabled.is_empty() {
       want_enabled.extend(settings.enabled.iter().cloned());
-      want_enabled.extend(boot_modules.iter().cloned());
     } else {
       // Backward-compatible mode: when no explicit module list is configured,
       // built-in official modules stay active unless explicitly disabled or
@@ -1029,7 +1041,6 @@ impl ModuleHost {
   }
 
   /// Encodes a binary payload through an active `CAP_FRAME_CODEC` module.
-  #[allow(dead_code)] // Invoked when the `compression` dynamic module handles frame encoding.
   pub(crate) fn codec_encode(&self, input: &[u8]) -> Option<Vec<u8>> {
     for m in self.active_dynamic_with_cap(CAP_FRAME_CODEC) {
       if let Some(hook) = m.desc().codec_encode {
@@ -1043,7 +1054,6 @@ impl ModuleHost {
   }
 
   /// Decodes a binary payload through an active `CAP_FRAME_CODEC` module.
-  #[allow(dead_code)] // Invoked when the `compression` dynamic module handles frame decoding.
   pub(crate) fn codec_decode(
     &self,
     input: &[u8],

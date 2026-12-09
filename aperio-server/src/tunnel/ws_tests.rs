@@ -223,11 +223,14 @@ pub(super) fn writer_transform_compresses_what_it_should_and_only_that() {
 
   // Off: everything passes through untouched.
   let text = Message::Text("{\"type\":\"Pong\"}".to_string().into());
-  assert!(matches!(writer_transform(text, false), Message::Text(_)));
+  assert!(matches!(
+    writer_transform(text, false, None),
+    Message::Text(_)
+  ));
 
   // On: a text frame goes out deflated as binary.
   let text = Message::Text("{\"type\":\"Pong\"}".to_string().into());
-  let out = writer_transform(text, true);
+  let out = writer_transform(text, true, None);
   let Message::Binary(b) = out else {
     panic!("a compressed text frame is binary");
   };
@@ -236,7 +239,7 @@ pub(super) fn writer_transform_compresses_what_it_should_and_only_that() {
   // A v6 full-request frame with a compressible body is re-tagged zlib.
   let body = vec![b'a'; 4096];
   let frame = encode_full_request_frame(FRAME_REQUEST_FULL, "req-1", "{}", &body).unwrap();
-  let out = writer_transform(Message::Binary(frame.into()), true);
+  let out = writer_transform(Message::Binary(frame.into()), true, None);
   let Message::Binary(b) = out else {
     panic!("still binary");
   };
@@ -257,7 +260,7 @@ pub(super) fn writer_transform_compresses_what_it_should_and_only_that() {
     })
     .collect();
   let frame = encode_full_request_frame(FRAME_REQUEST_FULL, "req-2", "{}", &noise).unwrap();
-  let out = writer_transform(Message::Binary(frame.clone().into()), true);
+  let out = writer_transform(Message::Binary(frame.clone().into()), true, None);
   let Message::Binary(b) = out else {
     panic!("still binary");
   };
@@ -268,7 +271,7 @@ pub(super) fn writer_transform_compresses_what_it_should_and_only_that() {
   let chunk =
     crate::protocol::encode_binary_frame(crate::protocol::FRAME_RESPONSE_CHUNK, "id", b"data")
       .unwrap();
-  let out = writer_transform(Message::Binary(chunk.clone().into()), true);
+  let out = writer_transform(Message::Binary(chunk.clone().into()), true, None);
   let Message::Binary(b) = out else {
     panic!("still binary");
   };

@@ -3,9 +3,10 @@
 #
 #   APERIO_SERVER_TOKEN=apr_modules_change_me APERIO_INIT_FILE=server-init.yaml aperio-server
 #
-# You can also enable modules at boot with APERIO_MODULES:
+# On a server that already has a database, enable modules with the CLI
+# instead (or from Settings -> Modules in the dashboard):
 #
-#   APERIO_MODULES=waf,rate-limit,inbox APERIO_SERVER_TOKEN=apr_modules_change_me aperio-server
+#   aperio-server module enable waf rate-limit inbox
 
 settings:
   modules:

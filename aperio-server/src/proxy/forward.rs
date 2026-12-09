@@ -24,6 +24,10 @@ use crate::state::AppState;
 pub(crate) mod attempt;
 pub(super) mod server_side;
 
+/// Header changes a module's `ModifyHeaders` asked for, held until the
+/// visitor gate has decided: headers to add, then header names to remove.
+type ModuleHeaderChanges = (Vec<(String, String)>, Vec<String>);
+
 /// Forwards a buffered/streamed HTTP request over the tunnel and maps the
 /// response back. Split out of [`proxy_handler`] so the whole flow runs inside
 /// one instrumented request span.
@@ -47,15 +51,26 @@ pub(crate) async fn proxy_http_request(
   let start_time = Instant::now();
 
   // 0. Dynamic module pre-request hooks (`CAP_REQUEST_PRE`, e.g. WAF / custom guards).
+  // A module sees the request without its credentials: the gate's token is
+  // taken off the query as it is for the backend, and credential headers
+  // keep their name (a rule can still ask whether one is there) but not
+  // their value.
   let mod_pre_req = aperio_sdk::types::RequestView {
     method: method_str.clone(),
     host: extract_request_host(&headers),
     path: uri.path().to_string(),
-    query: uri.query().map(str::to_string),
+    query: uri_str.split_once('?').map(|(_, q)| q.to_string()),
     caller_ip: caller_ip.to_string(),
     headers: headers
       .iter()
-      .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
+      .filter_map(|(k, v)| {
+        let value = if crate::modules::is_credential_header(k.as_str()) {
+          crate::modules::REDACTED.to_string()
+        } else {
+          v.to_str().ok()?.to_string()
+        };
+        Some((k.as_str().to_string(), value))
+      })
       .collect(),
     content_length: headers
       .get("content-length")
@@ -63,6 +78,11 @@ pub(crate) async fn proxy_http_request(
       .and_then(|s| s.parse::<u64>().ok()),
   };
   let mut headers = headers;
+  // A module may refuse the request here, before anything else is spent on
+  // it. Header changes it asks for are only applied once the visitor gate
+  // has decided, so a module can shape what the backend receives but never
+  // what the gate authenticates.
+  let mut module_header_changes: Option<ModuleHeaderChanges> = None;
   match state.modules.run_request_pre(&mod_pre_req) {
     aperio_sdk::types::RequestDecision::Allow => {}
     aperio_sdk::types::RequestDecision::Deny {
@@ -80,19 +100,7 @@ pub(crate) async fn proxy_http_request(
         .unwrap_or_else(|_| (code, "Denied by module").into_response());
     }
     aperio_sdk::types::RequestDecision::ModifyHeaders { add, remove } => {
-      for name in remove {
-        if let Ok(hn) = HeaderName::from_bytes(name.as_bytes()) {
-          headers.remove(&hn);
-        }
-      }
-      for (k, v) in add {
-        if let (Ok(hn), Ok(hv)) = (
-          HeaderName::from_bytes(k.as_bytes()),
-          HeaderValue::from_str(&v),
-        ) {
-          headers.insert(hn, hv);
-        }
-      }
+      module_header_changes = Some((add, remove));
     }
   }
 
@@ -318,6 +326,23 @@ pub(crate) async fn proxy_http_request(
     }
   }
 
+  // The gate has decided: now the header changes modules asked for.
+  if let Some((add, remove)) = module_header_changes {
+    for name in remove {
+      if let Ok(hn) = HeaderName::from_bytes(name.as_bytes()) {
+        headers.remove(&hn);
+      }
+    }
+    for (k, v) in add {
+      if let (Ok(hn), Ok(hv)) = (
+        HeaderName::from_bytes(k.as_bytes()),
+        HeaderValue::from_str(&v),
+      ) {
+        headers.insert(hn, hv);
+      }
+    }
+  }
+
   // A connected client is available (or was never waited for). Trace boundary
   // for the pre-dispatch sub-phases (no-op unless OTLP is on).
   let client_ready_at = Instant::now();
@@ -381,7 +406,10 @@ pub(crate) async fn proxy_http_request(
   }
 
   // A site's `rate_limit`: a shared token bucket caps aggregate rps to a
-  // matched host+path+method, protecting expensive endpoints.
+  // matched host+path+method, protecting expensive endpoints. Runs even when
+  // the dynamic `rate-limit` module is loaded: that module replaces only the
+  // per-IP bucket above, and has no notion of a site's route limits, so this
+  // is not a second count of the same thing.
   if state.modules.is_wanted("rate-limit")
     && !state
       .check_route_rate_limit(request_host.as_deref(), &uri_path_owned, &method_str)

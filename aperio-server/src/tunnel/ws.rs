@@ -480,12 +480,26 @@ impl Drop for TunnelSlot {
 /// full-request frame is binary, so the text path above never sees it, and
 /// it is re-encoded under its zlib tag here, only when deflating wins, so
 /// the negotiated flag lives in one place. Everything else passes through.
-pub(crate) fn writer_transform(msg: Message, compress: bool) -> Message {
+///
+/// A loaded `compression` module (`CAP_FRAME_CODEC`) deflates the text
+/// frames in place of the built-in zlib. Both speak zlib, which is what the
+/// client inflates, so the module changes how a frame is made (its level),
+/// never whether the client can read it.
+pub(crate) fn writer_transform(
+  msg: Message,
+  compress: bool,
+  modules: Option<&crate::modules::ModuleHost>,
+) -> Message {
   if !compress {
     return msg;
   }
   match msg {
-    Message::Text(t) => Message::Binary(compress_frame(&t).into()),
+    Message::Text(t) => {
+      let encoded = modules
+        .and_then(|m| m.codec_encode(t.as_bytes()))
+        .unwrap_or_else(|| compress_frame(&t));
+      Message::Binary(encoded.into())
+    }
     Message::Binary(b) if b.first() == Some(&crate::protocol::FRAME_REQUEST_FULL) => {
       match crate::protocol::decode_binary_frame(&b) {
         Some((_, id, payload)) => match crate::protocol::deflate_payload(payload) {
@@ -626,6 +640,7 @@ pub(crate) async fn handle_socket(
   let writer_client_id = client_id.clone();
   let compress_out_writer = compress_out.clone();
   let bandwidth_writer = bandwidth_bps.clone();
+  let writer_modules = state.modules.clone();
   let writer_task = tokio::spawn(async move {
     // Bandwidth shaping: when the client announced a limited link, pace all
     // outgoing tunnel frames with a token bucket (1 s burst, average rate =
@@ -641,7 +656,11 @@ pub(crate) async fn handle_socket(
     // latency: a message is not held waiting for company, only joined by what
     // was already waiting.
     'writer: while let Some(msg) = rx_write.recv().await {
-      let mut msg = writer_transform(msg, compress_out_writer.load(Ordering::SeqCst));
+      let mut msg = writer_transform(
+        msg,
+        compress_out_writer.load(Ordering::SeqCst),
+        Some(&writer_modules),
+      );
       loop {
         // The pacer is spent per frame even inside a batch: it exists to keep
         // the server from pushing faster than the client's link can drain,
@@ -678,7 +697,11 @@ pub(crate) async fn handle_socket(
               );
               break 'writer;
             }
-            msg = writer_transform(next, compress_out_writer.load(Ordering::SeqCst));
+            msg = writer_transform(
+              next,
+              compress_out_writer.load(Ordering::SeqCst),
+              Some(&writer_modules),
+            );
           }
           Err(_) => {
             if let Err(e) = ws_sender.send(msg).await {

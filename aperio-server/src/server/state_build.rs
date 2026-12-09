@@ -37,8 +37,7 @@ pub(crate) async fn build_state(
   init: Option<crate::api::export::ImportDump>,
 ) -> Option<StartupBundle> {
   let data_dir = boot.data_dir.clone();
-  let boot_mods = crate::boot::boot_modules();
-  let modules = crate::modules::ModuleHost::new(&settings.modules, &data_dir, &boot_mods);
+  let modules = crate::modules::ModuleHost::new(&settings.modules, &data_dir);
   crate::live::set(settings.clone());
   let config::Resolved {
     config,

@@ -44,7 +44,12 @@ pub const CAP_HTTP_API: u64 = 1 << 7;
 pub const CAP_UI: u64 = 1 << 8;
 pub const CAP_EXPLAIN: u64 = 1 << 9;
 pub const CAP_FRAME_CODEC: u64 = 1 << 10;
+/// Reserved for a TLS certificate resolver hook. ABI v1 has no descriptor
+/// field for it: the host never calls a module for it, and logs a warning
+/// when a module declares it.
 pub const CAP_CERT_RESOLVER: u64 = 1 << 11;
+/// Reserved for a streaming response-body hook. Same standing as
+/// [`CAP_CERT_RESOLVER`]: declared for the bit's sake, called by nothing.
 pub const CAP_RESPONSE_STREAM: u64 = 1 << 12;
 
 /// Borrowed read-only byte slice valid only for the duration of the FFI call.

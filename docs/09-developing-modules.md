@@ -12,7 +12,7 @@ This page is for **plugin authors** who want to extend `aperio-server` with cust
 | `CAP_RESPONSE_POST` | Observe or transform proxied responses |
 | `CAP_CLIENT_DECLARE` | Receive per-service `services.<name>.modules.<id>` blobs from connecting clients |
 | `CAP_API_ROUTES` | Mount authenticated Admin API handlers under `/aperio/api/modules/{id}/*` |
-| `CAP_DASHBOARD_UI` | Contribute a dashboard view (`declarative` JSON table, embedded `esm`, or sandboxed `iframe` served from `/aperio/api/modules/{id}/ui/{*path}`) |
+| `CAP_DASHBOARD_UI` | Contribute a dashboard view (`declarative` JSON table, sandboxed `iframe` served from `/aperio/api/modules/{id}/ui/{*path}`, or, for official modules only, an embedded `esm` bundle) |
 | `CAP_EVENT_SUB` | Subscribe to server lifecycle and traffic events |
 | `CAP_KV_STORE` | Read/write persistent namespaced state in `aperio.db`'s `module_kv` table via host vtable callbacks |
 
@@ -69,7 +69,7 @@ Every module, including official shipped modules, applies its UI, settings schem
 
 A module declares dashboard navigation and widgets inside `Manifest`:
 
-- **Menu entry (`Manifest.ui`):** Set `placement` to `NavPage` (adds a link under **Modules** in the sidebar with `?tab=mod:<id>` deep-linking), `SettingsPane` (mounts directly inside **Settings**), or `ToolsPane` (mounts directly inside **Tools**), with `min_role`, `icon`, and `kind: Declarative`, `Esm`, or `Iframe`. Active pages also register in the `⌘K` command palette.
+- **Menu entry (`Manifest.ui`):** Set `placement` to `NavPage` (adds a link under **Modules** in the sidebar with `?tab=mod:<id>` deep-linking), `SettingsPane` (mounts directly inside **Settings**), or `ToolsPane` (mounts directly inside **Tools**), with `min_role`, `icon`, and `kind: Declarative` or `Iframe`. `Esm` is reserved for official modules: an `esm` bundle runs in the dashboard's own origin with the operator's session, so the server drops an `esm` page from a third-party module's manifest (and logs why) rather than mount it. Active pages also register in the `⌘K` command palette.
 - **Settings schema (`Manifest.settings_schema`):** Exposed under `modules.config.<id>` in `/aperio/api/config/schema/server`, **Server Settings**, and **Config Builder** only while the module is active.
 - **Host slots (`Manifest.ui_slots`):** Attach widgets into existing screens (`overview.widgets`, `token.form`, `client.detail`, etc.).
 - **Translations (`Manifest.i18n`):** Supply an optional per-language dictionary keyed by ISO 639-1 code (`"tr"`, `"de"`, `"fr"`, etc.):
@@ -83,7 +83,7 @@ A module declares dashboard navigation and widgets inside `Manifest`:
   )]),
   ```
   - **Sidebar, Settings/Tools panes, Declarative views, and Slots:** Automatically resolve labels, column headers, row actions, and descriptions against `i18n[lang]`, falling back to `i18n["en"]`, then the dashboard's built-in dictionary (`Delete`, `Refresh`, etc.).
-  - **ESM bundles:** Receive `{ lang, messages, t }` on the `sdk` passed to `mount(root, sdk)` and an optional `onLocaleChange(lang, t, messages)` callback when the user switches languages.
+  - **ESM bundles (official modules):** Receive `{ lang, messages, t }` on the `sdk` passed to `mount(root, sdk)` and an optional `onLocaleChange(lang, t, messages)` callback when the user switches languages.
   - **Sandboxed Iframes:** Render inside `<iframe sandbox="allow-scripts allow-forms">` with `?lang=<lang>` in the URL and receive live `{ type: "aperio:locale", lang, messages }` messages (or request them anytime via `postMessage({ type: "aperio:locale:get" }, "*")`). API calls stay strictly scoped to `/aperio/api/modules/{id}/*`.
 
 ---

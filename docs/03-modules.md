@@ -25,15 +25,9 @@ Four quality-of-life modules are enabled automatically on a fresh install, and c
 
 ## How to Turn Modules On and Off
 
-Pick whichever workflow fits your setup. All four control the exact same module state:
+Pick whichever workflow fits your setup. All three control the exact same module state, the `modules` block of the settings stored in `aperio.db`:
 
-### 1. Boot Environment Variable (Quickest for Docker)
-
-```bash
-APERIO_MODULES=cache,waf,alerts APERIO_SERVER_TOKEN=... aperio-server
-```
-
-### 2. Server CLI (Persists to `aperio.db`)
+### 1. Server CLI (Persists to `aperio.db`)
 
 ```bash
 aperio-server module list                     # See every module and its current state
@@ -42,7 +36,7 @@ aperio-server module disable inspector        # Turn a default module off
 aperio-server module on-demand pubsub inbox   # Allow clients to activate these automatically
 ```
 
-### 3. First-Start Config (`server-init.yaml`)
+### 2. First-Start Config (`server-init.yaml`, Quickest for Docker)
 
 ```yaml
 settings:
@@ -52,7 +46,7 @@ settings:
     disabled: [inspector]
 ```
 
-### 4. Dashboard UI (Live, No Restart Needed)
+### 3. Dashboard UI (Live, No Restart Needed)
 
 Open `/aperio` -> **Settings -> Modules**. From there you can toggle individual modules, inspect module details and dependencies, and approve or deny pending module requests from clients.
 

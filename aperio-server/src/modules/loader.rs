@@ -5,12 +5,40 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use aperio_abi::{APERIO_ABI_VERSION, AperioModuleDescriptor, ENTRY_SYMBOL, EntryFn};
-use aperio_sdk::types::Manifest;
+use aperio_abi::{
+  APERIO_ABI_VERSION, AperioModuleDescriptor, CAP_CERT_RESOLVER, CAP_RESPONSE_STREAM, ENTRY_SYMBOL,
+  EntryFn,
+};
+use aperio_sdk::types::{Manifest, UiKind};
 use libloading::{Library, Symbol};
 use sha2::{Digest, Sha256};
+use tracing::warn;
 
 use crate::modules::host_api::{HostContext, ModuleHostApi, build_module_api};
+
+/// Capability bits the ABI reserves but the host has no hook for yet. A
+/// module declaring one is loaded, and told in the log that nothing calls it.
+const RESERVED_CAPS: &[(u64, &str)] = &[
+  (CAP_CERT_RESOLVER, "CAP_CERT_RESOLVER"),
+  (CAP_RESPONSE_STREAM, "CAP_RESPONSE_STREAM"),
+];
+
+/// Applies what the host allows a module's manifest to ask for.
+///
+/// An `esm` page runs inside the dashboard's own origin, with the operator's
+/// session, so only an official module (one the catalog names) may mount
+/// one; a third-party module's page must be an `iframe`, which the dashboard
+/// sandboxes. Returns the reason when something was dropped.
+pub(crate) fn restrict_manifest(id: &str, manifest: &mut Manifest) -> Option<String> {
+  let official = aperio_config::modules::find_module(id).is_some();
+  if !official && manifest.ui.as_ref().is_some_and(|u| u.kind == UiKind::Esm) {
+    manifest.ui = None;
+    return Some(format!(
+      "module `{id}` asked for an `esm` dashboard page, which only official modules may mount; its page is not shown (use `kind: iframe`)"
+    ));
+  }
+  None
+}
 
 /// Platform shared-library filename extension.
 pub(crate) fn platform_ext() -> &'static str {
@@ -235,7 +263,7 @@ impl DynamicModule {
     }
 
     let manifest_res = (desc.manifest)(instance);
-    let manifest = if manifest_res.is_ok() {
+    let mut manifest = if manifest_res.is_ok() {
       let parsed = manifest_res
         .payload
         .into_local_string()
@@ -259,6 +287,15 @@ impl DynamicModule {
       (desc.destroy)(instance);
       return Err(format!("module `{id}` manifest failed: {err}"));
     };
+
+    if let Some(reason) = restrict_manifest(&id, &mut manifest) {
+      warn!("{reason}");
+    }
+    for (bit, name) in RESERVED_CAPS {
+      if desc.capabilities & bit != 0 {
+        warn!("Module `{id}` declares {name}, which this server reserves and never calls");
+      }
+    }
 
     Ok(Self {
       id,

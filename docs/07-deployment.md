@@ -6,13 +6,21 @@ Put Aperio into production with containers, Linux packages, or Kubernetes, termi
 
 ### Docker
 
-Run one `aperio-server:<version>` container with a persistent `/app/data` volume:
+Run one `aperio-server:<version>` container with a persistent `/app/data` volume. Modules are settings like any other: a first-start file enables them on a fresh volume, and **Settings -> Modules** changes them later.
+
+```yaml
+# server-init.yaml
+settings:
+  modules:
+    enabled: [waf, rate-limit, tls, cache]
+```
 
 ```bash
 docker run -d --name aperio-server \
   -p 80:8080 -p 443:443 \
   -e APERIO_SERVER_TOKEN="$(openssl rand -hex 32)" \
-  -e APERIO_MODULES="waf,rate-limit,tls,cache" \
+  -e APERIO_INIT_FILE=/app/server-init.yaml \
+  -v "$(pwd)/server-init.yaml:/app/server-init.yaml:ro" \
   -v "$(pwd)/data:/app/data" \
   ghcr.io/co3moz/aperio-server:<version>
 ```
@@ -24,7 +32,7 @@ docker run -d --name aperio-server \
 
 ```bash
 sudo dpkg -i aperio-server_<version>_amd64.deb      # or: sudo rpm -i aperio-server-<version>-1.x86_64.rpm
-sudoedit /etc/aperio/aperio-server.env              # set APERIO_SERVER_TOKEN and optional APERIO_MODULES
+sudoedit /etc/aperio/aperio-server.env              # set APERIO_SERVER_TOKEN
 sudo systemctl enable --now aperio-server
 
 sudo install -o root -g aperio -m 0640 /etc/aperio/aperio-client.yaml.example /etc/aperio/myapp.yaml

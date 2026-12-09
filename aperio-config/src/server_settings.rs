@@ -50,10 +50,6 @@ pub const BOOT_ENV: &[(&str, &str)] = &[
     "APERIO_INIT_FILE",
     "A settings document (yaml or json) applied to an empty database on the first start, the way a container is set up without a click.",
   ),
-  (
-    "APERIO_MODULES",
-    "Comma-separated module ids or `@meta-pack` names enabled at startup (e.g. `tunnels,waf,tls,alerts`).",
-  ),
 ];
 
 /// Everything the server is configured with at runtime.

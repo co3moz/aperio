@@ -18,10 +18,7 @@ To learn how enabling, disabling, `on_demand`, and client `requires:` work, read
 ## Quick Activation Cheat Sheet
 
 ```bash
-# Enable one or more modules at startup:
-APERIO_MODULES=cache,waf,alerts APERIO_SERVER_TOKEN=... aperio-server
-
-# Or persist with the CLI:
+# Enable one or more modules (persists to aperio.db):
 aperio-server module enable cache waf alerts
 aperio-server module disable inspector        # opt out of a starter module
 aperio-server module on-demand inbox pubsub   # let clients activate on connect
