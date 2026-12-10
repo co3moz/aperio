@@ -327,10 +327,6 @@ pub(crate) struct AppState {
   /// happened to yield first.
   pub(crate) pending_messages:
     Mutex<HashMap<crate::tunnel::pubsub::PendingKey, Vec<crate::tunnel::pubsub::Pending>>>,
-  /// Verdicts remembered for the `forward` visitor-auth method, keyed on the
-  /// credential that produced them. Only admissions are kept, so a visitor
-  /// who has just been let in is not turned away for the rest of the window.
-  pub(crate) forward_auth_cache: Mutex<HashMap<String, crate::forward_auth::CachedVerdict>>,
   /// Counters for the messaging path, rendered by the metrics endpoint.
   pub(crate) message_metrics: crate::tunnel::pubsub::MessageMetrics,
   pub(crate) client_connected: watch::Sender<bool>,
@@ -421,7 +417,7 @@ pub(crate) struct AppState {
   pub(crate) pending_upgrades: Mutex<HashMap<String, PendingRequest>>,
   /// Auth checks asked of a client over the tunnel and not yet answered
   /// (`planned_features.md` #157), keyed by ask id.
-  pub(crate) pending_auth_asks: Mutex<crate::forward_auth_tunnel::PendingAsks>,
+  pub(crate) pending_auth_asks: Mutex<crate::client_ask::PendingAsks>,
   /// Persistent store of dashboard-created dynamic API tokens.
   pub(crate) token_store: Mutex<TokenStore>,
   /// Persistent store of programmatic admin API keys (Bearer auth for the

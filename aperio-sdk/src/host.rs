@@ -224,6 +224,30 @@ impl Host {
       .map_err(|e| format!("bad host answer: {e}"))
   }
 
+  /// Asks a connected client to call an endpoint on its own network about a
+  /// visitor. Blocks until it answers or the ask times out: call it from
+  /// `on_gate` or a thread of the module's own.
+  pub fn ask_client(
+    &self,
+    ask: &crate::types::ClientAsk,
+  ) -> Result<crate::types::ClientAnswer, crate::types::ClientAskError> {
+    use crate::types::ClientAskError;
+    let Some(api) = self.api() else {
+      return Err(ClientAskError::Failed("no host".to_string()));
+    };
+    let json = serde_json::to_string(ask).map_err(|e| ClientAskError::Failed(e.to_string()))?;
+    let res = (api.ask_client)(api.host_ctx, AperioSlice::from_str(&json));
+    let code = res.code;
+    let text = res.payload.into_local_string().unwrap_or_default();
+    if code == aperio_abi::APERIO_ERR_RATE_LIMITED {
+      return Err(ClientAskError::RateLimited);
+    }
+    if code != aperio_abi::APERIO_OK {
+      return Err(ClientAskError::Failed(text));
+    }
+    serde_json::from_str(&text).map_err(|e| ClientAskError::Failed(format!("bad host answer: {e}")))
+  }
+
   /// Whether the server's outbound policy lets a request go to `url`;
   /// `Err` names the reason it does not.
   pub fn outbound_check(&self, url: &str) -> Result<(), String> {

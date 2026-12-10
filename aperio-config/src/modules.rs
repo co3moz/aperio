@@ -193,6 +193,16 @@ pub const OFFICIAL_MODULES: &[ModuleCatalogEntry] = &[
     reads: &[],
     guards: &[guard::ACCESS_JWT],
   },
+  ModuleCatalogEntry {
+    id: "auth-forward",
+    category: "identity",
+    tier: ModuleTier::Optional,
+    requires: &[],
+    description: "Visitor auth delegated to an endpoint, server-side or on a client's network (`method: forward`)",
+    settings_sections: &[],
+    reads: &[],
+    guards: &[guard::ACCESS_FORWARD],
+  },
 ];
 
 /// Settings a module enforces, as [`ModuleCatalogEntry::guards`] names them
@@ -207,6 +217,8 @@ pub mod guard {
   /// A `jwt` method in any `access:` block, the server's, a site's, or one a
   /// client declares.
   pub const ACCESS_JWT: &str = "access.jwt";
+  /// A `forward` method in any `access:` block.
+  pub const ACCESS_FORWARD: &str = "access.forward";
 }
 
 /// The module that enforces setting `key` (see [`ModuleCatalogEntry::guards`]).
@@ -241,7 +253,6 @@ pub const BUILT_IN_FEATURES: &[&str] = &[
   "auth-oidc",
   "auth-passkeys",
   "auth-totp",
-  "auth-forward",
   "guard-strict",
   "guard-outbound",
   "cache",

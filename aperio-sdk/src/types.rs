@@ -192,6 +192,11 @@ pub struct GateRequest {
   pub visitor_ip: String,
   #[serde(default)]
   pub headers: Vec<(String, String)>,
+  /// For a method asked of the client that would serve the request: that
+  /// connection, chosen by the host the way the proxy will choose it. An
+  /// admission is valid for that connection only.
+  #[serde(default)]
+  pub serving_client: Option<String>,
 }
 
 impl GateRequest {
@@ -400,6 +405,46 @@ pub struct ClientFence {
   pub allow_private: bool,
   /// The settings section that relaxes the fence, named in a refusal.
   pub setting: String,
+}
+
+/// A question for a connected client: call `url` on its own network about a
+/// visitor, sending `request_headers`, and report what came back
+/// ([`crate::Host::ask_client`]).
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct ClientAsk {
+  pub client_id: String,
+  /// The visitor's address, whose rate-limit bucket pays for the ask.
+  pub visitor_ip: String,
+  pub url: String,
+  /// The visitor's request method and URI, for the client's log.
+  pub method: String,
+  pub uri: String,
+  pub host: Option<String>,
+  /// Exactly what the endpoint is sent; the client adds nothing.
+  pub request_headers: Vec<(String, String)>,
+  /// The response headers the client may send back.
+  pub response_headers: Vec<String>,
+  pub timeout_ms: u64,
+}
+
+/// What a client answered a [`ClientAsk`] with.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct ClientAnswer {
+  pub status: u16,
+  #[serde(default)]
+  pub headers: Vec<(String, String)>,
+  /// Why the endpoint could not be asked; the status means nothing then.
+  #[serde(default)]
+  pub error: Option<String>,
+}
+
+/// Why a [`ClientAsk`] got no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientAskError {
+  /// The visitor's rate-limit bucket is spent; nothing was asked.
+  RateLimited,
+  /// No answer: the connection is gone, saturated, or did not answer in time.
+  Failed(String),
 }
 
 /// What came back from an [`HttpRequest`] that completed.

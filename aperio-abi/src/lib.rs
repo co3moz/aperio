@@ -24,6 +24,8 @@ pub const APERIO_ERR_NOT_FOUND: i32 = -3;
 pub const APERIO_ERR_FORBIDDEN: i32 = -4;
 pub const APERIO_ERR_BAD_REQUEST: i32 = -5;
 pub const APERIO_ERR_UNAVAILABLE: i32 = -6;
+/// The caller spent its allowance (a visitor's rate-limit bucket).
+pub const APERIO_ERR_RATE_LIMITED: i32 = -7;
 
 /// Log levels accepted by [`AperioHostApi::log`].
 pub const LOG_ERROR: u8 = 0;
@@ -348,6 +350,14 @@ pub struct AperioHostApi {
   /// as a JSON array of `ServiceAvailability`. Blocks briefly; call it from a
   /// thread of the module's own.
   pub service_availability: extern "C" fn(host: *const c_void) -> AperioResult,
+
+  /// Asks a connected client to call an endpoint on its own network about a
+  /// visitor (the `forward` method's `via: client`): `ask_json` is a
+  /// `ClientAsk`, the answer a `ClientAnswer`. Priced from the visitor's
+  /// rate-limit bucket (`APERIO_ERR_RATE_LIMITED` once it is spent) and
+  /// capped per connection. Blocks until the client answers or the ask times
+  /// out; call it from `on_gate` or a thread of the module's own.
+  pub ask_client: extern "C" fn(host: *const c_void, ask_json: AperioSlice) -> AperioResult,
 }
 
 // Safety: `AperioHostApi` is an immutable vtable of thread-safe C functions

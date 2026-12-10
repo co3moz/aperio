@@ -292,7 +292,7 @@ impl ConnCtx {
     info!("Tunnel client disconnected: {}", client_id);
     // Every auth check waiting on this connection is refused now rather
     // than at its timeout: the endpoint it was asked of is unreachable.
-    let dropped_asks = crate::forward_auth_tunnel::forget_client(state, client_id).await;
+    let dropped_asks = crate::client_ask::forget_client(state, client_id).await;
     if dropped_asks > 0 {
       info!(
         "Refused {} visitor(s) whose auth check was waiting on client {}",

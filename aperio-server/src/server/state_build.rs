@@ -160,7 +160,6 @@ pub(crate) async fn build_state(
     stream_counts: Arc::new(std::sync::Mutex::new(HashMap::new())),
     telemetry_tx,
     pending_messages: Mutex::new(HashMap::new()),
-    forward_auth_cache: Mutex::new(HashMap::new()),
     message_metrics: Default::default(),
     client_connected: client_connected_tx,
     dashboard_enabled,

@@ -1,6 +1,6 @@
 # Identity Modules
 
-The `auth-jwt` module, and the built-in identity features: enterprise SSO, passkeys, two-factor auth, forward auth, and temporary share links.
+The `auth-jwt` and `auth-forward` modules, and the built-in identity features: enterprise SSO, passkeys, two-factor auth, and temporary share links.
 
 ---
 
@@ -87,9 +87,9 @@ services:
 
 ## `auth-forward`
 
-**What it does:** Delegates visitor authentication to an external HTTP endpoint (`auth_request` style), either called directly by the server or over the tunnel (`via: client`).
+**What it does:** Delegates visitor authentication to an external HTTP endpoint (`auth_request` style), either called by the server through its outbound policy or asked over the tunnel of the client that would serve the request (`via: client`). The server keeps the `access:` grammar, picks the connection to ask and prices each ask from the visitor's rate-limit bucket; the module composes the question, remembers admissions for `cache` seconds, and relays the endpoint's own refusal. Without the module, a route gated by `forward` refuses with a 503 naming it instead of opening.
 
-**Built in:** part of the server, switched on and tuned through its own settings; there is no module to enable.
+**Enable:** `aperio-server module enable auth-forward`
 
 **Example (`aperio.yaml`):**
 

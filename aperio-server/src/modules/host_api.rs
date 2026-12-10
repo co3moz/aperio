@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 
 use aperio_abi::{
-  APERIO_ABI_VERSION, APERIO_ERR, APERIO_ERR_NOT_FOUND, APERIO_ERR_UNAVAILABLE, APERIO_OK,
-  AperioHostApi, AperioReplyFn, AperioResult, AperioSlice, LOG_DEBUG, LOG_ERROR, LOG_INFO,
-  LOG_WARN,
+  APERIO_ABI_VERSION, APERIO_ERR, APERIO_ERR_NOT_FOUND, APERIO_ERR_RATE_LIMITED,
+  APERIO_ERR_UNAVAILABLE, APERIO_OK, AperioHostApi, AperioReplyFn, AperioResult, AperioSlice,
+  LOG_DEBUG, LOG_ERROR, LOG_INFO, LOG_WARN,
 };
 use aperio_sdk::types::{DispatchRequest, DispatchResponse, KvEntry, MetricsSnapshot};
 use rusqlite::{Connection, params};
@@ -273,6 +273,7 @@ pub(crate) fn build_module_api(shared: &Arc<HostContext>, module_id: &str) -> Mo
     served_hostnames: host_served_hostnames,
     http_request: host_http_request,
     service_availability: host_service_availability,
+    ask_client: host_ask_client,
   });
   ModuleHostApi { _ctx: ctx, api }
 }
@@ -498,6 +499,43 @@ pub(crate) async fn served_hostnames(state: &AppState, include_offline: bool) ->
   hosts.sort();
   hosts.dedup();
   hosts
+}
+
+extern "C" fn host_ask_client(host: *const c_void, ask_json: AperioSlice) -> AperioResult {
+  let Some(ctx) = (unsafe { ctx_ref(host) }) else {
+    return AperioResult::err(APERIO_ERR, "null host context");
+  };
+  let Some((state, rt)) = ctx.shared.upgrade_state() else {
+    return AperioResult::err(APERIO_ERR, "the server is shutting down");
+  };
+  let ask: aperio_sdk::types::ClientAsk =
+    match unsafe { ask_json.as_str() }.ok().map(serde_json::from_str) {
+      Some(Ok(a)) => a,
+      _ => return AperioResult::err(APERIO_ERR, "malformed client ask"),
+    };
+  let outcome = std::thread::scope(|s| {
+    s.spawn(|| rt.block_on(crate::client_ask::ask(&state, &ask)))
+      .join()
+      .unwrap_or_else(|_| {
+        Err(crate::client_ask::AskError::Failed(
+          "the ask panicked".to_string(),
+        ))
+      })
+  });
+  match outcome {
+    Ok(answer) => AperioResult::ok_string(
+      serde_json::to_string(&aperio_sdk::types::ClientAnswer {
+        status: answer.status,
+        headers: answer.headers,
+        error: answer.error,
+      })
+      .unwrap_or_default(),
+    ),
+    Err(crate::client_ask::AskError::RateLimited) => {
+      AperioResult::err(APERIO_ERR_RATE_LIMITED, "the visitor's bucket is spent")
+    }
+    Err(crate::client_ask::AskError::Failed(why)) => AperioResult::err(APERIO_ERR_UNAVAILABLE, why),
+  }
 }
 
 extern "C" fn host_service_availability(host: *const c_void) -> AperioResult {

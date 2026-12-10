@@ -697,6 +697,11 @@ async fn a_forward_endpoint_is_told_the_address_the_server_decided_on() {
     .unwrap(),
   );
   let state = Arc::new(test_state_with(cfg));
+  // The module reaches the endpoint through the host, which needs the state.
+  state.modules.attach_state(&state);
+  if !crate::test_support::ensure_auth_forward_module(&state) {
+    return;
+  }
 
   let mut spoofed = HeaderMap::new();
   spoofed.insert("x-forwarded-for", HeaderValue::from_static("10.0.0.5"));
@@ -1467,6 +1472,24 @@ async fn a_client_declared_forward_is_asked_of_the_client_over_the_tunnel() {
     Some(crate::visitor_auth::Policy::compile_from(&setting, true));
   state.clients.write().await.insert("c1".to_string(), c);
   let uri: axum::http::Uri = "/svc".parse().unwrap();
+  // Nothing decides `forward` until its module runs: refused, naming it.
+  match check_visitor_gate(
+    &state,
+    &axum::http::Method::GET,
+    &HeaderMap::new(),
+    &uri,
+    None,
+  )
+  .await
+  {
+    VisitorGate::Deny(resp) => assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE),
+    _ => panic!("a forward gate without its module must refuse"),
+  }
+  // The module reaches the endpoint through the host, which needs the state.
+  state.modules.attach_state(&state);
+  if !crate::test_support::ensure_auth_forward_module(&state) {
+    return;
+  }
 
   // The answering side: read the ask, admit with an identity.
   let answering = {
@@ -1482,11 +1505,11 @@ async fn a_client_declared_forward_is_asked_of_the_client_over_the_tunnel() {
       let value: serde_json::Value = serde_json::from_str(&text).unwrap();
       assert_eq!(value["type"], "AuthAsk");
       let id = value["id"].as_str().unwrap().to_string();
-      crate::forward_auth_tunnel::resolve(
+      crate::client_ask::resolve(
         &state,
         "c1",
         &id,
-        crate::forward_auth_tunnel::AskAnswer {
+        crate::client_ask::AskAnswer {
           status: 200,
           headers: vec![("x-auth-user".to_string(), "alice".to_string())],
           error: None,
@@ -1511,6 +1534,11 @@ async fn a_client_declared_forward_is_asked_of_the_client_over_the_tunnel() {
       assert_eq!(
         identity.extra_headers,
         vec![("x-auth-user".to_string(), "alice".to_string())]
+      );
+      assert_eq!(
+        identity.forward_client_id.as_deref(),
+        Some("c1"),
+        "the admission is for the connection that was asked"
       );
     }
     _ => panic!("the endpoint admitted"),

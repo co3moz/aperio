@@ -235,7 +235,6 @@ pub(crate) fn test_state_with(config: ServerConfig) -> AppState {
     consumers: tokio::sync::Mutex::new(Default::default()),
     stream_counts: Arc::new(std::sync::Mutex::new(HashMap::new())),
     pending_messages: Mutex::new(HashMap::new()),
-    forward_auth_cache: Mutex::new(HashMap::new()),
     message_metrics: Default::default(),
     client_connected: client_connected_tx,
     connection_state: Mutex::new(ConnectionState {
@@ -612,6 +611,22 @@ pub(crate) fn ensure_auth_jwt_module(state: &AppState) -> bool {
     .modules
     .load_dynamic_file(&path, true)
     .expect("load auth-jwt");
+  true
+}
+
+/// Loads the real `auth-forward` module into `state`; `false` when its
+/// library is skipped on purpose.
+pub(crate) fn ensure_auth_forward_module(state: &AppState) -> bool {
+  if state.modules.has_dynamic_module("auth-forward") {
+    return true;
+  }
+  let Some(path) = crate::modules::tests::compiled_cdylib("aperio_mod_auth_forward") else {
+    return false;
+  };
+  state
+    .modules
+    .load_dynamic_file(&path, true)
+    .expect("load auth-forward");
   true
 }
 

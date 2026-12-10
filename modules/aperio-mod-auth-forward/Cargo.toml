@@ -1,0 +1,18 @@
+[package]
+name = "aperio-mod-auth-forward"
+version = "0.13.1"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.88"
+description = "Aperio dynamic module: the `forward` visitor-auth method (an endpoint, server-side or on a client's network, decides)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aperio-sdk = { path = "../../aperio-sdk" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# Hashes the verdict cache's key, so no credential is held in it.
+sha2 = "0.10"

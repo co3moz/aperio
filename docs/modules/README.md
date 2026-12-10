@@ -10,7 +10,7 @@ To learn how enabling, disabling, `on_demand`, and client `requires:` work, read
 | --- | --- | --- |
 | [Starter](starter.md) | | `tunnels`, `inspector`, `stats`, `topology` |
 | [Transport and Routing](transport-and-routing.md) | `compression`, `maintenance` | `exposes`, `exposes-policy`, `server-side`, `preview`, `alt-servers`, `resilience-tuning`, `sites`, `canary`, `tls` |
-| [Identity](identity.md) | `auth-jwt` | `share-links`, `auth-oidc`, `auth-passkeys`, `auth-totp`, `auth-forward` |
+| [Identity](identity.md) | `auth-jwt`, `auth-forward` | `share-links`, `auth-oidc`, `auth-passkeys`, `auth-totp` |
 | [Security](security.md) | `waf`, `guard-pinning`, `guard-canary`, `guard-stealth` | `guard-strict`, `guard-outbound` |
 | [Traffic and Cache](traffic-and-cache.md) | `rate-limit`, `quotas` | `cache` |
 | [Observability and Automation](observability-and-automation.md) | `analytics`, `alerts`, `webhooks`, `inbox`, `edge` | `logging-audit`, `otel`, `pubsub`, `scaling`, `ops-data` |

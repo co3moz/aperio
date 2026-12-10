@@ -110,6 +110,73 @@ async fn a_destination_a_client_named_is_fenced_whatever_the_policy_says() {
   assert!(res.body.is_some());
 }
 
+/// A receiver answering 200 with `body_bytes` of body, or, with `promise`,
+/// a `content-length` it never satisfies while holding the socket open.
+async fn body_receiver(body_bytes: usize, promise: Option<usize>) -> std::net::SocketAddr {
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let addr = listener.local_addr().unwrap();
+  tokio::spawn(async move {
+    while let Ok((mut socket, _)) = listener.accept().await {
+      tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut buf = [0u8; 4096];
+        let _ = socket.read(&mut buf).await;
+        let declared = promise.unwrap_or(body_bytes);
+        let mut out =
+          format!("HTTP/1.1 200 OK\r\ncontent-length: {declared}\r\nconnection: close\r\n\r\n");
+        if promise.is_none() {
+          out.push_str(&"x".repeat(body_bytes));
+        }
+        let _ = socket.write_all(out.as_bytes()).await;
+        if promise.is_some() {
+          tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+      });
+    }
+  });
+  addr
+}
+
+async fn body_of(addr: std::net::SocketAddr, limit: usize) -> Option<String> {
+  let mut req = post(format!("http://{addr}/"));
+  req.method = "GET".to_string();
+  req.read_body_limit = limit;
+  req.timeout_ms = 5_000;
+  perform_http_request(&crate::outbound::OutboundPolicy::default(), &req)
+    .await
+    .unwrap()
+    .body
+}
+
+#[tokio::test]
+async fn a_body_is_read_whole_up_to_the_limit_and_not_at_all_past_it() {
+  // Not a prefix past the limit: half an answer is not an answer, and would
+  // hand the module something that parses and means something else.
+  assert_eq!(
+    body_of(body_receiver(128, None).await, 256)
+      .await
+      .map(|b| b.len()),
+    Some(128)
+  );
+  assert_eq!(body_of(body_receiver(512, None).await, 256).await, None);
+  // The cheap refusal: a body that says it is too big never costs a chunk,
+  // so this answers at once although the receiver never sends it.
+  let started = std::time::Instant::now();
+  assert_eq!(body_of(body_receiver(0, Some(1024)).await, 256).await, None);
+  assert!(started.elapsed() < std::time::Duration::from_secs(5));
+  // And nothing is read when nothing is asked for.
+  assert_eq!(body_of(body_receiver(16, None).await, 0).await, None);
+}
+
+#[test]
+fn every_module_request_goes_through_one_shared_client() {
+  // A `reqwest::Client` owns a connection pool, and a gate method asks on the
+  // request path: one per call would be a fresh handshake per visitor request.
+  let first = module_http_client().expect("a client");
+  let second = module_http_client().expect("the same client");
+  assert!(std::ptr::eq(first, second));
+}
+
 #[tokio::test]
 async fn a_redirect_is_reported_not_followed() {
   // Following a `Location` would send the request somewhere the policy never

@@ -955,11 +955,11 @@ pub(crate) async fn handle_socket(
               headers,
               error,
             } => {
-              crate::forward_auth_tunnel::resolve(
+              crate::client_ask::resolve(
                 &ctx.state,
                 &ctx.client_id,
                 &id,
-                crate::forward_auth_tunnel::AskAnswer {
+                crate::client_ask::AskAnswer {
                   status,
                   headers,
                   error,

@@ -146,7 +146,7 @@ fn jwt_of(bytes: usize) -> String {
 /// surviving mutant pointed at: the cap being too *tight* is the failure that
 /// nothing else notices, because a cap being too loose at least still logs
 /// people in. The refusal side is covered where the bound itself lives, in
-/// `read_bounded`'s own tests.
+/// `read_bounded`'s own tests (through the module http call, in `modules/host_api_tests.rs`).
 #[tokio::test]
 async fn a_normal_sized_token_response_is_not_refused_as_oversized() {
   // Comfortably past 1280 bytes and nowhere near 256 KiB: an access token and

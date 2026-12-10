@@ -183,8 +183,13 @@ pub(super) fn carried_identity_names(state: &AppState) -> Vec<String> {
     .config()
     .visitor_auth
     .forward_methods()
-    .flat_map(|cfg| cfg.response_headers.iter())
-    .map(|n| n.to_ascii_lowercase())
+    .flat_map(|m| {
+      m.config["response_headers"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+    })
+    .filter_map(|n| n.as_str().map(str::to_ascii_lowercase))
     .collect()
 }
 
@@ -364,6 +369,7 @@ async fn apply_request_methods(
       "jwt",
       m,
       asked,
+      None,
     )
     .await
     {
@@ -387,6 +393,79 @@ async fn apply_request_methods(
       } => {
         held.get_or_insert_with(|| delegated::refusal(status, &answer, body));
       }
+      GateVerdict::Pass => {}
+    }
+  }
+  None
+}
+
+/// Asks the `forward` methods of `policy`, and answers when one admits.
+///
+/// Last of the methods, because each costs a round trip, and a refusal is
+/// held in `held` rather than returned so a share link still gets its chance;
+/// the endpoint's own answer replaces any refusal held before it, since it is
+/// the part of the method its author wrote. A method asked of the client that
+/// would serve the request (`via: client`, #157) goes to the connection the
+/// proxy would pick, and its admission is valid for that connection only.
+async fn apply_forward_methods(
+  state: &Arc<AppState>,
+  policy: &crate::visitor_auth::Policy,
+  asked: &delegated::Asked<'_>,
+  path: &str,
+  held: &mut Option<Response>,
+) -> Option<VisitorGate> {
+  for m in policy.forward_methods() {
+    let serving = if m.asks_serving_client {
+      let picked = crate::client_ask::serving_client(
+        state,
+        asked.method,
+        asked.headers,
+        asked.host,
+        path,
+        asked.caller_ip,
+      )
+      .await;
+      if picked.is_none() {
+        tracing::warn!(
+          "No connection serves {} on {} to ask about a visitor; refusing the request",
+          path,
+          asked.host.unwrap_or("-")
+        );
+        *held = Some(delegated::refusal(403, &[], "403 Forbidden".to_string()));
+        continue;
+      }
+      picked
+    } else {
+      None
+    };
+    match delegated::ask(
+      state,
+      aperio_config::modules::guard::ACCESS_FORWARD,
+      "forward",
+      m,
+      asked,
+      serving.clone(),
+    )
+    .await
+    {
+      GateVerdict::Allow {
+        who,
+        headers: carried,
+        ..
+      } => {
+        return Some(VisitorGate::Allow(Some(VisitorIdentity {
+          how: "forward",
+          who,
+          extra_headers: carried,
+          consumed_authorization: false,
+          forward_client_id: serving,
+        })));
+      }
+      GateVerdict::Deny {
+        status,
+        headers: answer,
+        body,
+      } => *held = Some(delegated::refusal(status, &answer, body)),
       GateVerdict::Pass => {}
     }
   }
@@ -535,35 +614,10 @@ pub(crate) async fn check_visitor_gate(
     // connection that would serve the request (#157). Last of the methods,
     // since it is the one that costs a round trip, and its refusal is held
     // so a share link still gets its chance.
-    for cfg in declared.forward_methods() {
-      let mut asked_client = None;
-      match crate::forward_auth_tunnel::ask_over_tunnel(
-        state,
-        cfg,
-        method,
-        headers,
-        uri,
-        host,
-        caller_ip,
-        path,
-        &mut asked_client,
-      )
-      .await
-      {
-        crate::forward_auth::Verdict::Allow(carried) => {
-          return VisitorGate::Allow(Some(VisitorIdentity {
-            how: "forward",
-            who: carried
-              .iter()
-              .find(|(k, _)| k.eq_ignore_ascii_case("x-auth-user"))
-              .map(|(_, v)| v.clone()),
-            extra_headers: carried,
-            consumed_authorization: false,
-            forward_client_id: asked_client,
-          }));
-        }
-        crate::forward_auth::Verdict::Deny(resp) => delegated_refusal = Some(resp),
-      }
+    if let Some(decided) =
+      apply_forward_methods(state, &declared, &asked, path, &mut delegated_refusal).await
+    {
+      return decided;
     }
     return match check_share_access(state, headers, uri, host) {
       Some(Some(redirect)) => VisitorGate::Deny(redirect),
@@ -704,11 +758,6 @@ async fn admit_by_policy(
   site: bool,
 ) -> VisitorGate {
   let path = uri.path();
-  // Used only where a `forward` method will send it on: the header is what
-  // tells the endpoint who is asking. Always present, because the socket's own
-  // peer is the fallback, so an endpoint that decides on the address is never
-  // asked about a visitor who appears to have none.
-  let visitor_ip = caller_ip.to_string();
   // A single sign-on is its own answer: the provider it was made at has to be
   // one this gate names, and the email one it still lets in.
   if policy.has_sso()
@@ -759,41 +808,10 @@ async fn admit_by_policy(
   // Last of the methods, because it is the only one that costs a round trip,
   // and its refusal is held rather than returned so a share link still gets
   // its chance below.
-  for cfg in policy.forward_methods() {
-    // Dialed from here, or asked of the client that would serve the request
-    // (`via: client`, #157).
-    let mut asked_client = None;
-    let verdict = if cfg.via_client {
-      crate::forward_auth_tunnel::ask_over_tunnel(
-        state,
-        cfg,
-        method,
-        headers,
-        uri,
-        host,
-        caller_ip,
-        path,
-        &mut asked_client,
-      )
-      .await
-    } else {
-      crate::forward_auth::ask(state, cfg, method, headers, uri, host, Some(&visitor_ip)).await
-    };
-    match verdict {
-      crate::forward_auth::Verdict::Allow(carried) => {
-        return VisitorGate::Allow(Some(VisitorIdentity {
-          how: "forward",
-          who: carried
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("x-auth-user"))
-            .map(|(_, v)| v.clone()),
-          extra_headers: carried,
-          consumed_authorization: false,
-          forward_client_id: asked_client,
-        }));
-      }
-      crate::forward_auth::Verdict::Deny(resp) => delegated_refusal = Some(resp),
-    }
+  if let Some(decided) =
+    apply_forward_methods(state, policy, &asked, path, &mut delegated_refusal).await
+  {
+    return decided;
   }
   match check_share_access(state, headers, uri, host) {
     Some(Some(redirect)) => VisitorGate::Deny(redirect),

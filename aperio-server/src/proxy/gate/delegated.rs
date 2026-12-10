@@ -1,5 +1,6 @@
-//! The gate's methods that a module decides rather than the server (`jwt`):
-//! what the module is told about a request, and what its verdict becomes.
+//! The gate's methods that a module decides rather than the server (`jwt`,
+//! `forward`): what the module is told about a request, and what its verdict
+//! becomes.
 //!
 //! **A module that is not running refuses.** A method nobody can decide is
 //! not an open door: the visitor is turned away with a 503 naming the module,
@@ -34,6 +35,7 @@ pub(crate) async fn ask(
   name: &str,
   delegated: &DelegatedMethod,
   asked: &Asked<'_>,
+  serving_client: Option<String>,
 ) -> GateVerdict {
   let req = GateRequest {
     method_name: name.to_string(),
@@ -49,6 +51,7 @@ pub(crate) async fn ask(
     host: asked.host.map(str::to_string),
     visitor_ip: asked.caller_ip.to_string(),
     headers: header_pairs(asked.headers),
+    serving_client,
   };
   if let Some(verdict) = state.modules.run_gate(key, &req).await {
     return verdict;
@@ -103,3 +106,7 @@ fn header_pairs(headers: &HeaderMap) -> Vec<(String, String)> {
   }
   out
 }
+
+#[cfg(test)]
+#[path = "delegated_tests.rs"]
+mod tests;

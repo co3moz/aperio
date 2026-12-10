@@ -119,7 +119,12 @@ fn dummy_host_api() -> abi::AperioHostApi {
     served_hostnames: noop_hostnames,
     http_request: noop_http,
     service_availability: noop_availability,
+    ask_client: noop_ask,
   }
+}
+
+extern "C" fn noop_ask(_host: *const c_void, _ask: abi::AperioSlice) -> abi::AperioResult {
+  abi::AperioResult::err(abi::APERIO_ERR_RATE_LIMITED, "spent")
 }
 
 extern "C" fn noop_availability(_host: *const c_void) -> abi::AperioResult {
@@ -204,4 +209,26 @@ fn manifest_i18n_round_trips_and_omits_when_empty() {
   let raw = serde_json::to_string(&with_i18n).unwrap();
   let parsed: Manifest = serde_json::from_str(&raw).unwrap();
   assert_eq!(parsed.i18n["tr"]["Hello"], "Merhaba");
+}
+
+#[test]
+fn a_spent_bucket_is_told_apart_from_an_ask_that_failed() {
+  // The `forward` method answers the first with a 429 and the second with
+  // its refusal, so the two must not arrive as the same error.
+  let api = dummy_host_api();
+  let host = Host::from_raw(&api);
+  assert_eq!(
+    host.ask_client(&ClientAsk::default()),
+    Err(ClientAskError::RateLimited)
+  );
+  // A gate module that declares the hook gets its trampoline exported, and a
+  // module that does not answers `Pass`.
+  let desc = unsafe { &*aperio_module_entry() };
+  let inst = (desc.create)(&api);
+  let req = serde_json::to_string(&GateRequest::default()).unwrap();
+  let res = (desc.on_gate.unwrap())(inst, abi::AperioSlice::from_str(&req));
+  let verdict: GateVerdict =
+    serde_json::from_str(&res.payload.into_local_string().unwrap()).unwrap();
+  assert_eq!(verdict, GateVerdict::Pass);
+  (desc.destroy)(inst);
 }

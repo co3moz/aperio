@@ -187,6 +187,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "aperio-mod-auth-forward"
+version = "0.13.1"
+dependencies = [
+ "aperio-sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "aperio-mod-auth-jwt"
 version = "0.13.1"
 dependencies = [

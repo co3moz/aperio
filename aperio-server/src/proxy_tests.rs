@@ -1147,6 +1147,11 @@ pub(crate) async fn a_visitors_own_copy_of_a_carried_identity_header_never_reach
     .unwrap(),
   );
   let state = connected(cfg);
+  // The `auth-forward` module asks the endpoint, through the host.
+  state.modules.attach_state(&state);
+  if !crate::test_support::ensure_auth_forward_module(&state) {
+    return;
+  }
   mark_connected(&state).await;
   let rx = insert_live_client(&state, "c1").await;
   // What actually crossed the tunnel, which is where the carried headers are

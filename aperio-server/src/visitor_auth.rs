@@ -7,8 +7,8 @@
 //! which of the three spellings produced it.
 //!
 //! Seven methods exist: `none`, `basic`, `bearer` (#107), `jwt` (#110),
-//! `forward` (#104), `aperio` (#155) and `sso`. `jwt` is decided by the
-//! `auth-jwt` module; the others here. The set is closed on purpose,
+//! `forward` (#104), `aperio` (#155) and `sso`. `jwt` and `forward` are
+//! decided by the `auth-jwt` and `auth-forward` modules; the others here. The set is closed on purpose,
 //! the open version was considered and withdrawn (#103), and `forward` is what
 //! lets it stay closed: anything deliberately left out is an endpoint away, in
 //! a process that is not ours. `sso` is the visitor's own sign-in at an
@@ -46,8 +46,10 @@ pub(crate) enum Method {
   /// fetch and its cache; the server only carries the method's settings.
   Jwt(Box<DelegatedMethod>),
   /// Delegated: an endpoint the operator runs is asked about each request.
-  /// The escape hatch that lets this set stay closed.
-  Forward(Box<crate::forward_auth::ForwardConfig>),
+  /// The escape hatch that lets this set stay closed. Decided by the
+  /// `auth-forward` module; the server picks the connection to ask when the
+  /// endpoint is on a client's network.
+  Forward(Box<DelegatedMethod>),
   /// This server's own sign-in (`planned_features.md` #155): a dashboard
   /// session, on the admin plane, reaching the hostname's organization. The
   /// admission the closed posture already makes for a signed-in user, with a
@@ -69,6 +71,9 @@ pub(crate) struct DelegatedMethod {
   /// True when a client declared it over the tunnel. A destination it names
   /// is then fenced as a client's, not trusted as the operator's network.
   pub(crate) declared_by_client: bool,
+  /// True when the method is asked of the client that would serve the
+  /// request (`forward` with `via: client`), which the server then picks.
+  pub(crate) asks_serving_client: bool,
 }
 
 /// One `sso` method, as written.
@@ -167,20 +172,19 @@ impl Policy {
             // anyway. Over the tunnel the cold path is two round trips, so a
             // verdict is remembered for thirty seconds unless told otherwise.
             let via_client = declared_by_client || aperio_config::forward_via_client(spec);
-            Some(Method::Forward(Box::new(
-              crate::forward_auth::ForwardConfig {
-                url: spec.url.clone().unwrap_or_default(),
-                request_headers: spec.request_headers.clone().unwrap_or_default(),
-                response_headers: spec.response_headers.clone().unwrap_or_default(),
-                timeout: std::time::Duration::from_secs(spec.timeout.unwrap_or(5).max(1)),
-                cache: std::time::Duration::from_secs(spec.cache.unwrap_or(if via_client {
-                  30
-                } else {
-                  0
-                })),
-                via_client,
-              },
-            )))
+            let cache = spec.cache.unwrap_or(if via_client { 30 } else { 0 });
+            Some(Method::Forward(Box::new(DelegatedMethod {
+              config: serde_json::json!({
+                "url": spec.url.clone().unwrap_or_default(),
+                "request_headers": spec.request_headers.clone().unwrap_or_default(),
+                "response_headers": spec.response_headers.clone().unwrap_or_default(),
+                "timeout_ms": spec.timeout.unwrap_or(5).max(1) * 1000,
+                "cache_ms": cache * 1000,
+                "via_client": via_client,
+              }),
+              declared_by_client,
+              asks_serving_client: via_client,
+            })))
           }
           "jwt" => Some(Method::Jwt(Box::new(DelegatedMethod {
             config: serde_json::json!({
@@ -196,6 +200,7 @@ impl Policy {
               "cookie": spec.cookie,
             }),
             declared_by_client,
+            asks_serving_client: false,
           }))),
           "bearer" => Some(Method::Bearer {
             secrets: spec
@@ -337,9 +342,7 @@ impl Policy {
   }
 
   /// The `forward` methods in force, in the order they were written.
-  pub(crate) fn forward_methods(
-    &self,
-  ) -> impl Iterator<Item = &crate::forward_auth::ForwardConfig> {
+  pub(crate) fn forward_methods(&self) -> impl Iterator<Item = &DelegatedMethod> {
     self.methods.iter().filter_map(|m| match m {
       Method::Forward(cfg) => Some(cfg.as_ref()),
       _ => None,
