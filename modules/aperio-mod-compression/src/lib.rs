@@ -87,16 +87,25 @@ impl AperioPlugin for CompressionModule {
   }
 
   fn codec_decode(&self, input: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    let mut dec = ZlibDecoder::new(input).take(max_out as u64 + 1);
-    dec
-      .read_to_end(&mut out)
-      .map_err(|e| format!("zlib inflate failed: {e}"))?;
-    if out.len() > max_out {
-      return Err(format!("decompressed payload exceeds {max_out} byte limit"));
-    }
-    Ok(out)
+    inflate(input, max_out)
   }
+}
+
+/// Inflates a zlib frame a peer sent, reading at most one byte past
+/// `max_out`, so a decompression bomb costs the limit and no more.
+///
+/// Public because it is the one decoder of untrusted tunnel bytes this
+/// module owns, and the protocol fuzzer (`tools/fuzz`) runs it directly.
+pub fn inflate(input: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
+  let mut out = Vec::new();
+  let mut dec = ZlibDecoder::new(input).take(max_out as u64 + 1);
+  dec
+    .read_to_end(&mut out)
+    .map_err(|e| format!("zlib inflate failed: {e}"))?;
+  if out.len() > max_out {
+    return Err(format!("decompressed payload exceeds {max_out} byte limit"));
+  }
+  Ok(out)
 }
 
 aperio_export_module!(CompressionModule);

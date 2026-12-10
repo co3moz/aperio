@@ -9,6 +9,7 @@
 #
 # The targets include the server's `protocol.rs` directly (it depends only on
 # serde, tracing and flate2), so there is no coupling to the server binary.
+# The zlib frame decoder is the `compression` module's, used as a library.
 
 [package]
 name = "aperio-fuzz"
@@ -34,6 +35,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 flate2 = "1"
 tracing = "0.1"
+# The tunnel frame codec lives in this module, not in the server.
+aperio-mod-compression = { path = "../../modules/aperio-mod-compression" }
 
 [[bin]]
 name = "binary_frame"
