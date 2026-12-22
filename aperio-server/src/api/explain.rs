@@ -771,7 +771,17 @@ pub(crate) async fn explain_handler(
   // goes only to a caller who is not scoped to an organization, and everybody
   // else is told the rule, which is the same line this report already walks
   // for the checks it will not run.
-  if crate::auth::is_server_admin(&state, &headers).await {
+  if cfg.max_concurrent_requests == usize::MAX {
+    steps.push(
+      Step::new(
+        "server_concurrency",
+        Verdict::Passes,
+        "server_concurrency.unlimited",
+        "the server sets no limit on how many requests it handles at once",
+      )
+      .from(crate::limits::Limit::ServerConcurrency.setting()),
+    );
+  } else if crate::auth::is_server_admin(&state, &headers).await {
     let in_flight = state
       .active_proxied_requests
       .load(std::sync::atomic::Ordering::Relaxed);

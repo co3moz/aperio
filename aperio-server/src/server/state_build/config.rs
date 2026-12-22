@@ -108,6 +108,15 @@ fn ranges(field: &str, entries: &[String]) -> Result<Vec<(std::net::IpAddr, u32)
   crate::routing::parse_trusted_proxies(&entries.join(",")).map_err(|e| format!("{field}: {e}"))
 }
 
+/// A limit as the request path compares it: `0` is no limit, which is a
+/// number nothing reaches.
+fn limit_or_none(n: u32) -> usize {
+  match n {
+    0 => usize::MAX,
+    n => n as usize,
+  }
+}
+
 fn secs(span: Span) -> Duration {
   span.0
 }
@@ -354,11 +363,8 @@ pub(crate) fn build_config(
     stream_backlog_limit: s.advanced.stream.backlog_limit.0 as usize,
     server_side_targets,
     outbound_policy,
-    max_concurrent_requests: s.limits.concurrent_requests as usize,
-    max_ws_connections: match s.limits.websockets {
-      0 => usize::MAX,
-      n => n as usize,
-    },
+    max_concurrent_requests: limit_or_none(s.limits.concurrent_requests),
+    max_ws_connections: limit_or_none(s.limits.websockets),
     login_lockout_threshold: s.security.login_lockout.threshold,
     login_lockout_secs: s.security.login_lockout.duration.as_secs(),
     audit_max_size: s.audit.max_size.0,

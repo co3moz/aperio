@@ -18,10 +18,11 @@ pub struct Limits {
   /// Largest request body a visitor may send. Default `100MB`.
   pub request_body: ByteSize,
   /// Proxied requests in flight across every tunnel; beyond it a request is
-  /// answered `429`. Default `1000`.
+  /// answered `429`. `0` = no limit. Default `0`.
   pub concurrent_requests: u32,
-  /// Proxied WebSockets open at once; beyond it an upgrade is answered `503`.
-  /// `0` = no cap. Default `10000`.
+  /// Proxied WebSockets open at once, over every service; beyond it an
+  /// upgrade is answered `503`. `0` = no limit. Default `0`. A client can
+  /// limit one of its services with its own `limits.websockets`.
   pub websockets: u32,
   /// Tunnel connections at once. A client holds one per connection it runs:
   /// one for several services sharing it, which is their default, one per
@@ -43,8 +44,8 @@ impl Default for Limits {
   fn default() -> Self {
     Limits {
       request_body: ByteSize::mb(100),
-      concurrent_requests: 1_000,
-      websockets: 10_000,
+      concurrent_requests: 0,
+      websockets: 0,
       tunnels: 256,
       connections_per_service: 16,
       streams_per_ip: 0,

@@ -292,7 +292,7 @@ Ceilings that protect the server: body size, concurrency, tunnels.
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| `limits.concurrent_requests` | Proxied requests in flight across every tunnel; beyond it a request is answered `429`. | `1000` |
+| `limits.concurrent_requests` | Proxied requests in flight across every tunnel; beyond it a request is answered `429`. `0` = no limit. | `0` |
 | `limits.connections_per_service` | Parallel connections one client may open for one service; a token may lower it, never raise it. | `16` |
 | `limits.ip_rate` | The per-visitor-IP token bucket every request spends from. |  |
 | `limits.ip_rate.burst` | Burst capacity. | `500.0` |
@@ -300,7 +300,7 @@ Ceilings that protect the server: body size, concurrency, tunnels.
 | `limits.request_body` | Largest request body a visitor may send. | `100MB` |
 | `limits.streams_per_ip` | Streamed responses one visitor address may hold open at once. `0` = no limit. | `0` |
 | `limits.tunnels` | Tunnel connections at once. A client holds one per connection it runs: one for several services sharing it, which is their default, one per service that does not, and a few more for a pool under load while there is room. A reload that has to replace a connection holds the old one too, until what is open on it has finished. | `256` |
-| `limits.websockets` | Proxied WebSockets open at once; beyond it an upgrade is answered `503`. `0` = no cap. | `10000` |
+| `limits.websockets` | Proxied WebSockets open at once, over every service; beyond it an upgrade is answered `503`. `0` = no limit. A client can limit one of its services with its own `limits.websockets`. | `0` |
 
 ### `logging`
 

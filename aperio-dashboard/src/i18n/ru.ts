@@ -153,7 +153,7 @@ export const ru: Record<string, string> = {
   'I have a token': 'У меня есть token',
   'IP Address': 'IP-адрес',
   'In-flight failover': 'Failover текущих запросов',
-  'In-flight proxied requests; beyond it visitors get 429': 'Одновременные запросы; сверх лимита посетители получают 429',
+  'In-flight proxied requests; beyond it visitors get 429; 0 = no limit': 'Одновременные запросы; сверх лимита посетители получают 429; 0 = без ограничения',
   'Invalid credentials. Please try again.': 'Неверные учётные данные. Попробуйте ещё раз.',
   'It stays connected but receives no new requests; in-flight requests complete.':
     'Он остаётся подключённым, но не получает новых запросов; текущие запросы завершаются.',
@@ -1117,6 +1117,7 @@ export const ru: Record<string, string> = {
   'Token quota': 'Квота токена',
   'Organization quota': 'Квота организации',
   'Streams per visitor': 'Потоки на посетителя',
+  'the server sets no limit on how many requests it handles at once': 'сервер не ограничивает число одновременно обрабатываемых запросов',
   'the server admits {max} requests at once across every service; one arriving with no slot free is refused rather than queued': 'сервер принимает {max} запросов одновременно по всем сервисам; пришедший без свободного слота отклоняется, а не ставится в очередь',
   'Could not load the tunnels; retrying.': 'Не удалось загрузить туннели; повторная попытка.',
   '1. Mint a token': '1. Создайте токен',

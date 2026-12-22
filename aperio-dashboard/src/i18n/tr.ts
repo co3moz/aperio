@@ -153,7 +153,7 @@ export const tr: Record<string, string> = {
   'I have a token': "Token'ım var",
   'IP Address': 'IP Adresi',
   'In-flight failover': 'Devam eden istekte failover',
-  'In-flight proxied requests; beyond it visitors get 429': 'Eşzamanlı istek sınırı; aşımında ziyaretçiler 429 alır',
+  'In-flight proxied requests; beyond it visitors get 429; 0 = no limit': 'Eşzamanlı istek sınırı; aşımında ziyaretçiler 429 alır; 0 = sınır yok',
   'Invalid credentials. Please try again.': 'Geçersiz kimlik bilgileri. Lütfen tekrar deneyin.',
   'It stays connected but receives no new requests; in-flight requests complete.':
     'Bağlı kalır ama yeni istek almaz; devam eden istekler tamamlanır.',
@@ -1121,6 +1121,7 @@ export const tr: Record<string, string> = {
   'Token quota': 'Token kotası',
   'Organization quota': 'Organizasyon kotası',
   'Streams per visitor': 'Ziyaretçi başına akış',
+  'the server sets no limit on how many requests it handles at once': 'sunucu aynı anda kaç isteği işlediğine bir sınır koymuyor',
   'the server admits {max} requests at once across every service; one arriving with no slot free is refused rather than queued': 'sunucu her servis genelinde aynı anda {max} isteği kabul eder; boş yuva yokken gelen bir istek kuyruğa alınmaz, reddedilir',
   'Could not load the tunnels; retrying.': 'Tüneller yüklenemedi; yeniden deneniyor.',
   '1. Mint a token': '1. Bir token oluştur',

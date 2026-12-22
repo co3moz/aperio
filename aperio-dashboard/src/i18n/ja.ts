@@ -151,7 +151,7 @@ export const ja: Record<string, string> = {
   'I have a token': 'Token を持っています',
   'IP Address': 'IP アドレス',
   'In-flight failover': '処理中リクエストのフェイルオーバー',
-  'In-flight proxied requests; beyond it visitors get 429': '同時 Proxy リクエスト数。超過すると訪問者は429を受け取ります',
+  'In-flight proxied requests; beyond it visitors get 429; 0 = no limit': '同時 Proxy リクエスト数。超過すると訪問者は429を受け取ります。0 = 無制限',
   'Invalid credentials. Please try again.': '認証情報が無効です。もう一度お試しください。',
   'It stays connected but receives no new requests; in-flight requests complete.':
     '接続は維持されますが新しいリクエストは受け取りません。処理中のリクエストは完了します。',
@@ -1115,6 +1115,7 @@ export const ja: Record<string, string> = {
   'Token quota': 'トークン割当',
   'Organization quota': '組織割当',
   'Streams per visitor': '訪問者あたりのストリーム',
+  'the server sets no limit on how many requests it handles at once': 'サーバーは同時に処理するリクエスト数を制限していません',
   'the server admits {max} requests at once across every service; one arriving with no slot free is refused rather than queued': 'サーバーは全サービス合計で同時に {max} 件の要求を受け付けます。空きスロットがない状態で届いた要求は、待機列に入れられるのではなく拒否されます',
   'Could not load the tunnels; retrying.': 'トンネルを読み込めませんでした。再試行しています。',
   '1. Mint a token': '1. トークンを発行する',

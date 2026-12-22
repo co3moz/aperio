@@ -990,6 +990,28 @@ async fn a_tenant_is_not_told_the_servers_live_load() {
   assert!(step["params"]["in_flight"].is_number());
 }
 
+/// With no limit set there is no number, and the one the server compares with
+/// internally is nothing a report should show.
+#[tokio::test]
+async fn a_server_with_no_request_limit_says_so() {
+  let mut config = test_config();
+  config.max_concurrent_requests = usize::MAX;
+  let state = Arc::new(test_state_with(config));
+  let master = admin_headers(&state).await;
+  let body = json_body(explain(&state, master, q("unclaimed.example", None)).await).await;
+  let step = body["steps"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|s| s["stage"] == "server_concurrency")
+    .unwrap();
+  assert_eq!(step["code"], "server_concurrency.unlimited");
+  assert!(
+    !step.to_string().contains(&usize::MAX.to_string()),
+    "{step}"
+  );
+}
+
 /// The cache stage answers for the method it was asked about.
 ///
 /// `request_cacheable` is the two switches, the method and the headers.

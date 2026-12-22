@@ -32,10 +32,7 @@ fn a_document_only_says_what_it_changes() {
   )
   .unwrap();
   assert_eq!(s.limits.request_body, ByteSize::mb(5));
-  assert_eq!(
-    s.limits.concurrent_requests, 1_000,
-    "the rest keeps its default"
-  );
+  assert_eq!(s.limits.tunnels, 256, "the rest keeps its default");
   assert!(s.cache.enabled);
   assert_eq!(s.cache.size, ByteSize::mb(64));
   assert_eq!(s.routing.lb_strategy, LbStrategy::PrimaryStandby);

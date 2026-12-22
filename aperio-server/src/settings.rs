@@ -223,12 +223,13 @@ pub(crate) struct ServerConfig {
   /// `outbound.block_private`). Default: unrestricted.
   pub(crate) outbound_policy: crate::outbound::OutboundPolicy,
   /// Concurrent proxied requests limit (limits.concurrent_requests);
-  /// requests beyond it are rejected with 429.
+  /// requests beyond it are rejected with 429. `usize::MAX` = no limit, which
+  /// is the default.
   pub(crate) max_concurrent_requests: usize,
   /// Max concurrently-live proxied public WebSockets (limits.websockets).
   /// Unlike HTTP requests these are long-lived, so they get their own ceiling
   /// (separate from `max_concurrent_requests`); beyond it an upgrade is
-  /// rejected with 503. Env-only.
+  /// rejected with 503. `usize::MAX` = no limit, which is the default.
   pub(crate) max_ws_connections: usize,
   /// Consecutive login failures per IP before a lockout starts
   /// (security.login_lockout.threshold).

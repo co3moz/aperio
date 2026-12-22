@@ -153,7 +153,7 @@ export const fr: Record<string, string> = {
   'I have a token': 'J’ai un token',
   'IP Address': 'Adresse IP',
   'In-flight failover': 'Failover en cours de requête',
-  'In-flight proxied requests; beyond it visitors get 429': 'Requêtes simultanées ; au-delà, les visiteurs reçoivent 429',
+  'In-flight proxied requests; beyond it visitors get 429; 0 = no limit': 'Requêtes simultanées ; au-delà, les visiteurs reçoivent 429 ; 0 = aucune limite',
   'Invalid credentials. Please try again.': 'Identifiants invalides. Veuillez réessayer.',
   'It stays connected but receives no new requests; in-flight requests complete.':
     'Il reste connecté mais ne reçoit plus de nouvelles requêtes ; les requêtes en cours se terminent.',
@@ -1117,6 +1117,7 @@ export const fr: Record<string, string> = {
   'Token quota': 'Quota de jeton',
   'Organization quota': "Quota d'organisation",
   'Streams per visitor': 'Flux par visiteur',
+  'the server sets no limit on how many requests it handles at once': 'le serveur ne limite pas le nombre de requêtes traitées en même temps',
   'the server admits {max} requests at once across every service; one arriving with no slot free is refused rather than queued': "le serveur admet {max} requêtes à la fois sur l'ensemble des services; une requête qui arrive sans emplacement libre est refusée plutôt que mise en file",
   'Could not load the tunnels; retrying.': 'Impossible de charger les tunnels ; nouvelle tentative.',
   '1. Mint a token': '1. Créer un jeton',

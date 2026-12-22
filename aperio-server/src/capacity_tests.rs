@@ -37,6 +37,19 @@ fn the_headroom_is_counted_rather_than_only_the_connections() {
 }
 
 #[test]
+fn with_no_limit_on_websockets_the_descriptors_are_named_as_the_limit() {
+  // Nothing is configured, so there is no number to compare with the machine's:
+  // what is worth saying is that the machine's is the one that counts.
+  let warnings = check(usize::MAX, 256, 0, Some(1_024), None);
+  assert_eq!(
+    warnings,
+    vec![Warning::DescriptorsAreTheLimit { available: 1_024 }]
+  );
+  // A process that may open many has nothing to be told.
+  assert!(check(usize::MAX, 256, 0, Some(65_536), None).is_empty());
+}
+
+#[test]
 fn a_cache_larger_than_half_the_memory_limit_is_named() {
   let warnings = check(0, 0, 800 * MB, None, Some(1024 * MB));
   assert_eq!(
