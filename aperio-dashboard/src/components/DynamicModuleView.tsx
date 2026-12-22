@@ -405,6 +405,9 @@ export function DynamicModulePageView({
   return <DeclarativeTableView moduleId={moduleId} page={page} i18n={i18n} />
 }
 
+/** How often a widget asks its module again. */
+const SLOT_REFRESH_MS = 10_000
+
 function SlotCard({
   moduleId,
   slot,
@@ -418,18 +421,26 @@ function SlotCard({
 }) {
   const { lang, t } = useI18n()
   const title = translateModuleText(slot.title ?? moduleId, lang, i18n, t)
-  const [data, setData] = useState<unknown>(null)
+  // `undefined` until the module has answered.
+  const [data, setData] = useState<unknown>(undefined)
   useEffect(() => {
-    if ((slot.kind && slot.kind !== 'declarative') || !slot.endpoint) return
+    const endpoint = slot.endpoint
+    if ((slot.kind && slot.kind !== 'declarative') || !endpoint) return
     let live = true
-    api
-      .moduleRequest(moduleId, slot.endpoint)
-      .then((res) => {
-        if (live) setData(res)
-      })
-      .catch(() => {})
+    const load = () =>
+      api
+        .moduleRequest(moduleId, endpoint)
+        .then((res) => {
+          if (live) setData(res)
+        })
+        .catch(() => {
+          if (live) setData(undefined)
+        })
+    void load()
+    const timer = setInterval(() => void load(), SLOT_REFRESH_MS)
     return () => {
       live = false
+      clearInterval(timer)
     }
   }, [moduleId, slot.kind, slot.endpoint])
 
@@ -439,17 +450,45 @@ function SlotCard({
   if (slot.kind === 'iframe' && slot.entry) {
     return <IframeModuleView moduleId={moduleId} entry={slot.entry} title={title} i18n={i18n} />
   }
+  // A widget with no answer takes no space: the module is still being asked, or
+  // it refused this session (a server-wide view asked for by a tenant).
+  if (data === undefined) return null
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-sm">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <pre className="overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
-          {JSON.stringify(data, null, 2)}
-        </pre>
+        <SlotData data={data} />
       </CardContent>
     </Card>
+  )
+}
+
+/** A list reads as one line per item; anything else is shown as it came. */
+function SlotData({ data }: { data: unknown }) {
+  const { t } = useI18n()
+  if (!Array.isArray(data)) {
+    return (
+      <pre className="overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
+        {JSON.stringify(data, null, 2)}
+      </pre>
+    )
+  }
+  if (data.length === 0) return <p className="text-sm text-muted-foreground">{t('No items yet.')}</p>
+  return (
+    <ul className="flex flex-col gap-1.5 text-sm">
+      {data.map((item: unknown, idx) => {
+        const [first, ...rest] =
+          item && typeof item === 'object' ? Object.values(item).map((v) => formatCell(v)) : [formatCell(item)]
+        return (
+          <li key={idx} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-medium">{first}</span>
+            <span className="text-muted-foreground">{rest.filter(Boolean).join(' · ')}</span>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

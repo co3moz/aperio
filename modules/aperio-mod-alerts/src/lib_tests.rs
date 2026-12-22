@@ -151,3 +151,51 @@ fn the_module_reads_its_section_and_fires_an_operator_rule() {
     .unwrap_err();
   assert!(err.contains("nope"), "{err}");
 }
+
+/// Alerting watches every organization's services, so what it says is the
+/// master's: a tenant asking gets a refusal, not somebody else's names.
+#[test]
+fn the_api_lists_what_fires_to_the_master_organization_only() {
+  let module = AlertsModule::new(Host::from_raw(std::ptr::null()));
+  let ask = |path: &str, org: Option<&str>| {
+    module.handle_api(ApiRequest {
+      method: "GET".into(),
+      path: path.into(),
+      query: Default::default(),
+      org_id: org.map(str::to_string),
+      role: "viewer".into(),
+      actor: "someone".into(),
+      caller_ip: "127.0.0.1".into(),
+      body: None,
+      headers: Vec::new(),
+    })
+  };
+  let list = |path: &str| -> serde_json::Value {
+    let resp = ask(path, None);
+    assert_eq!(resp.status, 200);
+    serde_json::from_slice(resp.body.as_ref()).expect("json")
+  };
+  assert_eq!(list("/firing"), serde_json::json!([]));
+
+  {
+    let mut eval = module.eval.lock().unwrap();
+    eval.thresholds.error_rate_pct = 5.0;
+    eval.thresholds.window = Duration::from_secs(300);
+    eval.error_alert_active = true;
+    eval.down_alerted.insert("billing".into(), true);
+    eval.down_alerted.insert("recovered".into(), false);
+  }
+  assert_eq!(
+    list("/firing"),
+    serde_json::json!([
+      { "alert": "error_rate", "detail": "failed requests passed 5% over 300s" },
+      { "alert": "client_down", "detail": "billing" },
+    ])
+  );
+  assert_eq!(list("/")["firing_count"], 2);
+
+  for path in ["/", "/firing"] {
+    assert_eq!(ask(path, Some("org_a")).status, 403, "{path}");
+  }
+  assert_eq!(ask("/nothing", None).status, 404);
+}

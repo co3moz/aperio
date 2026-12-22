@@ -95,6 +95,49 @@ fn read_metric(snap: &MetricsSnapshot, metric: aperio_config::alert_rules::Metri
 }
 
 impl Evaluator {
+  /// The alerts outstanding right now, as the dashboard's overview lists them.
+  fn firing_now(&self) -> Vec<serde_json::Value> {
+    let entry =
+      |alert: &str, detail: String| serde_json::json!({ "alert": alert, "detail": detail });
+    let mut out = Vec::new();
+    if self.error_alert_active {
+      out.push(entry(
+        "error_rate",
+        format!(
+          "failed requests passed {}% over {}s",
+          self.thresholds.error_rate_pct,
+          self.thresholds.window.as_secs()
+        ),
+      ));
+    }
+    let mut down: Vec<&String> = self
+      .down_alerted
+      .iter()
+      .filter(|(_, alerted)| **alerted)
+      .map(|(name, _)| name)
+      .collect();
+    down.sort();
+    out.extend(
+      down
+        .into_iter()
+        .map(|name| entry("client_down", name.clone())),
+    );
+    for rule in self.rules.rules() {
+      if self.firing.contains(&rule.name) {
+        out.push(entry(
+          &rule.name,
+          format!(
+            "{} {} {}",
+            rule.metric.as_str(),
+            if rule.above { "above" } else { "below" },
+            rule.threshold
+          ),
+        ));
+      }
+    }
+    out
+  }
+
   /// One beat: the events this snapshot produces, in order.
   fn tick(
     &mut self,
@@ -264,14 +307,22 @@ impl AperioPlugin for AlertsModule {
         slot: "overview.widgets".to_string(),
         title: "Active Alerts".to_string(),
         schema: None,
-        endpoint: Some("/".to_string()),
+        endpoint: Some("/firing".to_string()),
       }],
-      routes: vec![RouteSpec {
-        method: "GET".to_string(),
-        path: "/".to_string(),
-        min_role: "viewer".to_string(),
-        description: "What alerting is armed and which alerts are firing".to_string(),
-      }],
+      routes: vec![
+        RouteSpec {
+          method: "GET".to_string(),
+          path: "/".to_string(),
+          min_role: "viewer".to_string(),
+          description: "What alerting is armed and which alerts are firing".to_string(),
+        },
+        RouteSpec {
+          method: "GET".to_string(),
+          path: "/firing".to_string(),
+          min_role: "viewer".to_string(),
+          description: "The alerts firing now, one entry each".to_string(),
+        },
+      ],
       i18n: std::collections::BTreeMap::from([(
         "tr".to_string(),
         std::collections::BTreeMap::from([(
@@ -328,12 +379,20 @@ impl AperioPlugin for AlertsModule {
   }
 
   fn handle_api(&self, req: ApiRequest) -> ApiResponse {
-    if req.method != "GET" {
-      return ApiResponse::not_found("only GET / is supported");
+    if req.method != "GET" || !matches!(req.path.as_str(), "" | "/" | "/firing") {
+      return ApiResponse::not_found("only GET / and GET /firing are supported");
+    }
+    // Alerting watches the whole server, so its answer names the services of
+    // every organization: the master's to read, not a tenant's.
+    if req.org_id.is_some() {
+      return ApiResponse::forbidden("alerting is the server's, not an organization's");
     }
     let Ok(eval) = self.eval.lock() else {
       return ApiResponse::text(500, "alerts state poisoned");
     };
+    if req.path == "/firing" {
+      return ApiResponse::ok_json(&eval.firing_now());
+    }
     let rules: Vec<serde_json::Value> = eval
       .rules
       .rules()

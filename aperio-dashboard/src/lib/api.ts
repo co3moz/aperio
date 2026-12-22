@@ -978,6 +978,17 @@ export interface ModulesInventory {
   pending_requests: PendingModuleRequest[]
 }
 
+/**
+ * Where a module's own API lives. Its root is served without a trailing slash,
+ * so `/`, which is how a manifest spells the root, adds nothing: with the
+ * slash the server answers 404.
+ */
+export function modulePath(moduleId: string, subPath: string): string {
+  const clean = subPath.replace(/^\/+/, '')
+  const sep = clean === '' || clean.startsWith('?') ? '' : '/'
+  return `/modules/${encodeURIComponent(moduleId)}${sep}${clean}`
+}
+
 export const api = {
   stats: () => request<ServerStats>('/stats'),
   declaredTunnels: () => request<DeclaredTunnel[]>('/tunnels'),
@@ -1175,8 +1186,7 @@ export const api = {
       json('POST', { mode }),
     ),
   moduleRequest: <T = unknown>(moduleId: string, subPath: string, init?: RequestInit) => {
-    const clean = subPath.startsWith('/') ? subPath : `/${subPath}`
-    return request<T>(`/modules/${encodeURIComponent(moduleId)}${clean}`, init)
+    return request<T>(modulePath(moduleId, subPath), init)
   },
 }
 
