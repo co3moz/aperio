@@ -40,8 +40,10 @@ RUN mkdir -p /out/modules \
 
 # Runtime Stage
 FROM debian:bookworm-slim
+# `wget` is what a compose healthcheck probes `/aperio/healthz` with; the slim
+# image has no HTTP client of its own.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates wget \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

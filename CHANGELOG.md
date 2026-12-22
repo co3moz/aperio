@@ -12,6 +12,7 @@ project follows semantic versioning per release tag.
 
 ### Fixed
 
+- **The server image has `wget` again.** 0.14.0 moved the image from Alpine to `debian:bookworm-slim`, which has no HTTP client, and did not say so: a Compose healthcheck such as `wget -qO- http://127.0.0.1:8080/aperio/health` failed on every probe, the container turned unhealthy, and a proxy that routes only to healthy containers (Traefik's Docker provider) stopped sending it traffic. The image installs `wget`, so those healthchecks work unchanged, and the Compose example and the deployment guide now carry one.
 - **The server says at startup when it refuses traffic because a module is off.** A site's `waf` or `rate_limit` rules, a `jwt` or `forward` gate and `security.token_pinning` are refused while their module is not running, and with a rule on `hostname: "*"` that is a `503` on every route. The startup log named modules whose settings merely do nothing and was silent about these. It now has a line for each, with what is refused and the command that enables the module, also when the module is enabled but its library is missing or failed to load. A site's `maintenance` windows with the `maintenance` module off are reported as doing nothing, which they were not either.
 
 ## [0.14.0] - 2026-12-22
