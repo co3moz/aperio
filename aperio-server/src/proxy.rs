@@ -35,12 +35,14 @@ use crate::telemetry;
 // every one of its many exits has to release.
 pub(crate) mod cache;
 pub(crate) mod cache_slice;
+pub(crate) mod cache_tee;
 pub(crate) mod forward;
 pub(crate) mod gate;
 pub(crate) mod ws;
 pub(crate) mod ws_server_side;
 
 pub(crate) use cache::*;
+pub(crate) use cache_tee::*;
 pub(crate) use forward::*;
 pub(crate) use gate::*;
 
