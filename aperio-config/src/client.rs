@@ -595,7 +595,7 @@ pub struct ServicePolicy {
   /// The server waits at least as long for a service that writes this, so a
   /// slow endpoint needs no `response_timeout` as well. A body whose length
   /// the backend declared may not stall for longer either; one without a
-  /// length (server-sent events, long polling, a gRPC stream) may stay quiet
+  /// length (server-sent events, a gRPC stream) may, once it has begun, stay quiet
   /// for ten minutes, or for this when it is longer. Default: `30s`.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["30s"]))]
