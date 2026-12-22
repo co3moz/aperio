@@ -32,8 +32,8 @@ use super::placement::{Carries, Place, Standing, place};
 use crate::client::pool::{Running, Start, spawn_connections};
 use crate::client::specs::settle_multiplexed_bandwidth;
 use crate::service::{
-  ConnectionCeiling, EndSignal, Ends, Link, Member, Members, Probe, Progress,
-  REMOVED_SERVICE_DRAIN, ServiceSpec, Shared, Stop,
+  ConnectionCeiling, EndSignal, Lineage, Link, Member, Members, Probe, Progress,
+  REMOVED_SERVICE_DRAIN, ServiceSpec, Shared, Sockets, Stop,
 };
 
 /// How long a new connection may take before the log says that the previous
@@ -46,7 +46,7 @@ pub(crate) struct Fleet {
   shared: Shared,
   units: Vec<Unit>,
   next_id: usize,
-  ends: EndSignals,
+  lineages: Lineages,
   /// When the running handover is next looked at, whatever else happens.
   check_at: Instant,
   /// The services the log has said are still on the previous configuration.
@@ -124,7 +124,7 @@ impl Fleet {
       shared,
       units: Vec::new(),
       next_id: 0,
-      ends: EndSignals::default(),
+      lineages: Lineages::default(),
       check_at: Instant::now(),
       noticed: false,
     }
@@ -158,7 +158,7 @@ impl Fleet {
       }
     }
     settle_multiplexed_bandwidth(&mut specs);
-    self.ends.follow(&specs, drain);
+    self.lineages.follow(&specs, drain);
 
     let placed: HashMap<Option<String>, usize> = specs
       .iter()
@@ -481,8 +481,8 @@ impl Fleet {
       .find(|probe| probe.serves(&spec))
       .cloned()
       .unwrap_or_else(|| Probe::new(&spec));
-    let ends = self.ends.of(&spec);
-    Member::new(spec, probe, ends)
+    let lineage = self.lineages.of(&spec);
+    Member::new(spec, probe, lineage)
   }
 
   /// What `unit` carries next: what it is wanted for, in the places those
@@ -648,10 +648,10 @@ fn same_service(a: &ServiceSpec, b: &ServiceSpec) -> bool {
   *a == b
 }
 
-/// The end signals of everything the configuration names, and of what it named
-/// until a moment ago.
+/// What outlives a version of a service or a tunnel, for everything the
+/// configuration names and for what it named until a moment ago.
 #[derive(Default)]
-struct EndSignals(HashMap<Subject, Ending>);
+struct Lineages(HashMap<Subject, Kept>);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Subject {
@@ -661,17 +661,19 @@ enum Subject {
 }
 
 #[derive(Default)]
-struct Ending {
+struct Kept {
   signal: EndSignal,
+  /// The WebSockets open on a service.
+  sockets: Sockets,
   /// Running while what this belongs to is out of the configuration.
   timer: Option<tokio::task::AbortHandle>,
 }
 
-impl EndSignals {
+impl Lineages {
   /// Starts the clock on what `specs` no longer names, and stops it for what
   /// came back before it ran out.
   fn follow(&mut self, specs: &[ServiceSpec], drain: Option<Duration>) {
-    self.0.retain(|_, ending| !ending.signal.has_fired());
+    self.0.retain(|_, kept| !kept.signal.has_fired());
     let mut named: Vec<Subject> = Vec::new();
     for spec in specs {
       named.push(Subject::Service(spec.name.clone()));
@@ -683,34 +685,40 @@ impl EndSignals {
       );
     }
     for subject in &named {
-      let ending = self.0.entry(subject.clone()).or_default();
-      if let Some(timer) = ending.timer.take() {
+      let kept = self.0.entry(subject.clone()).or_default();
+      if let Some(timer) = kept.timer.take() {
         timer.abort();
       }
     }
     let left = drain.unwrap_or(REMOVED_SERVICE_DRAIN);
-    for (subject, ending) in &mut self.0 {
-      if ending.timer.is_none() && !named.contains(subject) {
-        let signal = ending.signal.clone();
+    for (subject, kept) in &mut self.0 {
+      if kept.timer.is_none() && !named.contains(subject) {
+        let signal = kept.signal.clone();
         let timer = tokio::spawn(async move {
           tokio::time::sleep(left).await;
           signal.fire();
         });
-        ending.timer = Some(timer.abort_handle());
+        kept.timer = Some(timer.abort_handle());
       }
     }
   }
 
-  fn of(&self, spec: &ServiceSpec) -> Ends {
+  fn of(&self, spec: &ServiceSpec) -> Lineage {
     let signal = |subject: Subject| {
       self
         .0
         .get(&subject)
-        .map(|e| e.signal.clone())
+        .map(|kept| kept.signal.clone())
         .unwrap_or_default()
     };
-    Ends {
-      service: signal(Subject::Service(spec.name.clone())),
+    let service = Subject::Service(spec.name.clone());
+    Lineage {
+      sockets: self
+        .0
+        .get(&service)
+        .map(|kept| kept.sockets.clone())
+        .unwrap_or_default(),
+      service: signal(service),
       tunnels: spec
         .tunnels
         .iter()

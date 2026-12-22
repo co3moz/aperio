@@ -2798,6 +2798,18 @@
             "examples": [
               "10MB"
             ]
+          },
+          "websockets": {
+            "description": "Most WebSockets visitors may have open on this service at once; one more\nis answered `503` until one of them closes. A WebSocket is not one of the\n`concurrent_requests`, so without this nothing of the service's limits\nit. Each client counts its own, over all of the service's connections.\nUnset, or `0`: no limit.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "examples": [
+              100
+            ],
+            "minimum": 0
           }
         },
         "additionalProperties": false

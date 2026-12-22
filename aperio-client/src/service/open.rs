@@ -100,6 +100,61 @@ impl Drop for InflightGuard {
   }
 }
 
+/// The WebSockets open on one service, over every connection that carries it.
+/// The limit on them is the service's, so neither a second connection nor a
+/// changed configuration starts the count again.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Sockets(Arc<SocketCount>);
+
+#[derive(Debug, Default)]
+struct SocketCount {
+  open: AtomicUsize,
+  /// When the log last said that the limit is reached.
+  said: std::sync::Mutex<Option<Instant>>,
+}
+
+/// How often the log says that a service is at its limit. A visitor whose
+/// socket is refused tries again, and so does every other one.
+const LIMIT_NOTICE: Duration = Duration::from_secs(60);
+
+impl Sockets {
+  /// A place for one more socket until the answer is dropped, or `None` when
+  /// `most` are open. Counted with no limit as well, so one that is set later
+  /// knows what is already there.
+  pub(crate) fn take(&self, most: Option<u32>) -> Option<SocketGuard> {
+    let most = most.map_or(usize::MAX, |n| n as usize);
+    let taken = &self.0.open;
+    let mut open = taken.load(Ordering::SeqCst);
+    while open < most {
+      match taken.compare_exchange_weak(open, open + 1, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => return Some(SocketGuard(self.clone())),
+        Err(now) => open = now,
+      }
+    }
+    None
+  }
+
+  /// Whether a refusal is worth a line in the log.
+  pub(crate) fn is_news(&self) -> bool {
+    let mut said = self.0.said.lock().unwrap_or_else(|e| e.into_inner());
+    let news = said.is_none_or(|at| at.elapsed() >= LIMIT_NOTICE);
+    if news {
+      *said = Some(Instant::now());
+    }
+    news
+  }
+}
+
+/// One WebSocket's place in its service's count.
+#[derive(Debug)]
+pub(crate) struct SocketGuard(Sockets);
+
+impl Drop for SocketGuard {
+  fn drop(&mut self) {
+    self.0.0.open.fetch_sub(1, Ordering::SeqCst);
+  }
+}
+
 #[cfg(test)]
 #[path = "open_tests.rs"]
 mod tests;

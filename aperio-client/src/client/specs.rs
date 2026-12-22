@@ -297,7 +297,7 @@ pub(crate) fn build_specs(
     // A clamped count is announced so the dashboard shows what the config
     // asked for next to what the client is really running.
     let asked = declared.map(|c| c.max()).unwrap_or(1).max(1);
-    let config_notes: Vec<ConfigNote> = (asked != connections)
+    let mut config_notes: Vec<ConfigNote> = (asked != connections)
       .then(|| ConfigNote {
         field: "connections".to_string(),
         declared: asked.to_string(),
@@ -318,6 +318,22 @@ pub(crate) fn build_specs(
     let profile_retry = profile.client_retry();
     let profile_breaker = profile.client_breaker();
     let limits = p.limits.clone().unwrap_or_default();
+    let max_websockets = limits.websockets.filter(|n| *n > 0);
+    if let Some(n) = max_websockets
+      && server_side
+    {
+      // This client counts the sockets it relays, and relays none of these.
+      warn!(
+        "{label}: limits.websockets has no effect with server_side, where the server reaches the target itself; use the server's own limits.websockets"
+      );
+      config_notes.push(ConfigNote {
+        field: "limits.websockets".to_string(),
+        declared: n.to_string(),
+        effective: "no limit".to_string(),
+        reason: "the server reaches this service itself, so its sockets do not pass this client"
+          .to_string(),
+      });
+    }
     let cache = p.cache.clone().unwrap_or_default();
     cache.validate()?;
     let cache_active = cache.is_active();
@@ -386,6 +402,7 @@ pub(crate) fn build_specs(
         .or_else(|| secs(p.timeout).map(|s| s.max(1) + SERVER_WAITS_LONGER_SECS)),
       timeout_secs: secs(p.timeout).unwrap_or(30),
       max_concurrent: limits.concurrent_requests.filter(|n| *n > 0),
+      max_websockets,
       adaptive_concurrency: limits.adaptive_concurrency.unwrap_or(false),
       connections,
       connections_min,

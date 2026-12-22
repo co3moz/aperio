@@ -44,23 +44,24 @@ fn a_verdict_is_carried_over_only_for_the_same_backend_asked_the_same_way() {
 
 #[tokio::test]
 async fn an_end_signal_reaches_those_who_came_before_and_after() {
-  let ends = Ends {
+  let lineage = Lineage {
     service: EndSignal::default(),
     tunnels: vec![("db:5432".to_string(), EndSignal::default())],
+    sockets: Sockets::default(),
   };
-  let early = ends.for_target(Some("db:5432"));
+  let early = lineage.for_target(Some("db:5432"));
   let waiting = tokio::spawn(async move { early.fired().await });
   tokio::task::yield_now().await;
-  ends.tunnels[0].1.fire();
+  lineage.tunnels[0].1.fire();
   tokio::time::timeout(Duration::from_secs(2), waiting)
     .await
     .expect("woken by the signal")
     .unwrap();
-  ends.for_target(Some("db:5432")).fired().await;
+  lineage.for_target(Some("db:5432")).fired().await;
   // The service it was declared by has not ended with it, and is what a
   // stream that names no tunnel belongs to.
-  assert!(!ends.for_target(None).has_fired());
-  assert!(!ends.for_target(Some("elsewhere:1")).has_fired());
+  assert!(!lineage.for_target(None).has_fired());
+  assert!(!lineage.for_target(Some("elsewhere:1")).has_fired());
 }
 
 #[test]

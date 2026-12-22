@@ -35,3 +35,28 @@ async fn a_connection_is_quiet_when_its_requests_and_its_streams_are_done() {
     .expect("woken by the last stream ending")
     .unwrap();
 }
+
+#[test]
+fn a_service_takes_as_many_sockets_as_it_may_and_one_more_when_one_goes() {
+  let sockets = Sockets::default();
+  // Counted before there is a limit, so one written later knows about them.
+  let first = sockets.take(None).unwrap();
+  // A second connection of the service counts into the same number.
+  let elsewhere = sockets.clone();
+  let second = elsewhere.take(Some(2)).unwrap();
+  assert!(sockets.take(Some(2)).is_none());
+  // Lowered below what is open: nobody is thrown out, and nobody gets in.
+  assert!(sockets.take(Some(1)).is_none());
+  drop(first);
+  assert!(sockets.take(Some(1)).is_none());
+  let third = sockets.take(Some(2)).unwrap();
+  drop((second, third));
+  assert!(sockets.take(Some(1)).is_some());
+}
+
+#[test]
+fn a_service_at_its_limit_says_so_once_and_not_for_every_visitor() {
+  let sockets = Sockets::default();
+  assert!(sockets.is_news());
+  assert!(!sockets.is_news());
+}

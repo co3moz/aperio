@@ -19,20 +19,20 @@ pub(crate) struct Member {
   pub(crate) id: u64,
   pub(crate) spec: ServiceSpec,
   pub(crate) probe: Arc<Probe>,
-  pub(crate) ends: Ends,
+  pub(crate) lineage: Lineage,
 }
 
 /// The services a connection carries, in the order it declares them.
 pub(crate) type Members = Arc<Vec<Arc<Member>>>;
 
 impl Member {
-  pub(crate) fn new(spec: ServiceSpec, probe: Arc<Probe>, ends: Ends) -> Arc<Member> {
+  pub(crate) fn new(spec: ServiceSpec, probe: Arc<Probe>, lineage: Lineage) -> Arc<Member> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     Arc::new(Member {
       id: NEXT.fetch_add(1, Ordering::Relaxed),
       spec,
       probe,
-      ends,
+      lineage,
     })
   }
 
@@ -72,16 +72,18 @@ impl EndSignal {
   }
 }
 
-/// The end signals of one service: its own, and one for each tunnel, by the
-/// tunnel's target. Every version of a service carries the same ones, so what
-/// an earlier version opened ends with the service too.
+/// What every version of a service has in common: when it ends, and one such
+/// signal for each tunnel, by the tunnel's target, and the WebSockets open on
+/// it. What an earlier version opened ends with the service, and counts
+/// towards the limit the present one sets.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Ends {
+pub(crate) struct Lineage {
   pub(crate) service: EndSignal,
   pub(crate) tunnels: Vec<(String, EndSignal)>,
+  pub(crate) sockets: Sockets,
 }
 
-impl Ends {
+impl Lineage {
   /// The signal a stream opened to `target` ends on: the tunnel's when it is
   /// one, and otherwise the service's.
   pub(crate) fn for_target(&self, target: Option<&str>) -> EndSignal {

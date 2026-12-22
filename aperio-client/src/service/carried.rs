@@ -22,7 +22,7 @@ pub(crate) struct ServiceRuntime {
   /// Shared with this service's other parallel connections: the backend is
   /// probed once per service, not once per connection.
   pub(crate) health: BackendHealth,
-  pub(crate) ends: Ends,
+  pub(crate) lineage: Lineage,
   /// Per service rather than per connection, because `max_concurrent:` is what
   /// a *backend* will take: one service's slow backend must not hold up
   /// permits another service's requests are waiting for.
@@ -52,7 +52,7 @@ impl ServiceRuntime {
       id: member.id,
       spec,
       health: member.probe.health.clone(),
-      ends: member.ends.clone(),
+      lineage: member.lineage.clone(),
       limiter,
       adaptive,
     }

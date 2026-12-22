@@ -6,6 +6,10 @@ project follows semantic versioning per release tag.
 
 ## [Unreleased]
 
+### Added
+
+- **A service can limit its open WebSockets with `limits.websockets`.** `limits: {websockets: 100}` on a service in `aperio.yaml` answers the 101st with a `503` until one of them closes, and `x-aperio-limit: service-websockets` says why. There is no limit unless you write one. The client counts them over all of the service's connections, and a changed configuration does not start the count again. WebSockets were never part of `limits.concurrent_requests`, so nothing limited them for a single service before.
+
 ### Changed
 
 - **Breaking: the server no longer limits requests and WebSockets at once unless you say so.** `limits.concurrent_requests` defaulted to `1000` and `limits.websockets` to `10000`. Both now default to `0`, which means no limit; a `concurrent_requests` of `0` used to refuse every request. Set the two numbers to keep the old behavior. This includes servers where the old defaults had been written out, because a setting equal to its default was never stored. With no limit on WebSockets, the number of files the process may open is what stops it, and the server warns at startup when that is low.

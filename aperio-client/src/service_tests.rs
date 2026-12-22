@@ -80,6 +80,7 @@ pub(crate) fn test_spec(ws_url: &str, target: &str) -> ServiceSpec {
     response_timeout: None,
     timeout_secs: 5,
     max_concurrent: None,
+    max_websockets: None,
     adaptive_concurrency: false,
     connections: 1,
     multiplex: Multiplex::No,
@@ -129,7 +130,7 @@ pub(crate) fn members_of(specs: Vec<ServiceSpec>) -> Members {
       .into_iter()
       .map(|spec| {
         let probe = Probe::new(&spec);
-        Member::new(spec, probe, Ends::default())
+        Member::new(spec, probe, Lineage::default())
       })
       .collect(),
   )

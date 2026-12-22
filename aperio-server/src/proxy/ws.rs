@@ -444,16 +444,32 @@ pub(crate) async fn handle_ws_proxy(
 
   if client_response.status != 101 {
     state.ws_streams.lock().await.remove(&stream_id);
+    let over_its_limit = says_its_websockets_are_at_the_limit(&client_response.headers);
     log_request_failure(
       &state,
       &method_str,
       &uri_str,
       client_response.status,
       start_time.elapsed(),
-      Some("Client failed to establish backend WebSocket"),
+      Some(if over_its_limit {
+        "The service has as many WebSockets open as its own limits.websockets allows"
+      } else {
+        "Client failed to establish backend WebSocket"
+      }),
       ws_org.clone(),
     )
     .await;
+    if over_its_limit {
+      return (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(
+          aperio_config::LIMIT_HEADER,
+          aperio_config::SERVICE_WEBSOCKETS_LIMIT,
+        )],
+        "503 Service Unavailable - the service has as many WebSockets open as it allows",
+      )
+        .into_response();
+    }
     return (
       StatusCode::from_u16(client_response.status).unwrap_or(StatusCode::BAD_GATEWAY),
       "Backend WebSocket connection failed",
@@ -520,6 +536,16 @@ pub(crate) async fn handle_ws_proxy(
       rejection.into_response()
     }
   }
+}
+
+/// Whether the client turned an upgrade down because the service has as many
+/// WebSockets open as it allows, rather than because its backend failed. Only
+/// that one value is read: what else a client writes there is not this
+/// server's to repeat.
+fn says_its_websockets_are_at_the_limit(headers: &[(String, String)]) -> bool {
+  headers.iter().any(|(name, value)| {
+    name == aperio_config::LIMIT_HEADER && value == aperio_config::SERVICE_WEBSOCKETS_LIMIT
+  })
 }
 
 /// Relays WebSocket frames bidirectionally between the public WebSocket and the tunnel.

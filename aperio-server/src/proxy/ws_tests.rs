@@ -34,7 +34,17 @@ async fn insert_live_client(state: &AppState, id: &str) -> mpsc::Receiver<Messag
 
 /// Answers the forwarded `UpgradeRequest` with a [`TunnelResponse`] carrying
 /// `status`, delivered through `pending_upgrades` like the live read loop.
-fn spawn_upgrade_responder(state: Arc<AppState>, mut rx: mpsc::Receiver<Message>, status: u16) {
+fn spawn_upgrade_responder(state: Arc<AppState>, rx: mpsc::Receiver<Message>, status: u16) {
+  spawn_upgrade_responder_with(state, rx, status, Vec::new());
+}
+
+/// The same, answering with `headers` as well.
+fn spawn_upgrade_responder_with(
+  state: Arc<AppState>,
+  mut rx: mpsc::Receiver<Message>,
+  status: u16,
+  headers: Vec<(String, String)>,
+) {
   tokio::spawn(async move {
     let Some(Message::Text(text)) = rx.recv().await else {
       return;
@@ -46,7 +56,7 @@ fn spawn_upgrade_responder(state: Arc<AppState>, mut rx: mpsc::Receiver<Message>
     if let Some(req) = state.pending_upgrades.lock().await.remove(&id) {
       let _ = req.tx.send(TunnelResponse {
         status,
-        headers: Vec::new(),
+        headers,
         body: None,
         body_raw: None,
         trailers: None,
@@ -153,6 +163,29 @@ async fn ws_backend_non_101_propagates_error() {
   spawn_upgrade_responder(state.clone(), rx, 502);
   let resp = run(state, ws_request("/ws", false)).await;
   assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+}
+
+#[tokio::test]
+async fn a_service_at_its_own_websocket_limit_is_named_as_the_reason() {
+  // A 503 alone reads as a backend that is down, or as the server's own limit.
+  let answer = |headers: Vec<(String, String)>| async move {
+    let state = connected(test_config());
+    mark_connected(&state).await;
+    let rx = insert_live_client(&state, "c1").await;
+    spawn_upgrade_responder_with(state.clone(), rx, 503, headers);
+    run(state, ws_request("/ws", false)).await
+  };
+  let limit = |value: &str| vec![("x-aperio-limit".to_string(), value.to_string())];
+  let refused = answer(limit(aperio_config::SERVICE_WEBSOCKETS_LIMIT)).await;
+  assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+  assert_eq!(
+    refused.headers()["x-aperio-limit"],
+    "service-websockets; setting=service.limits.websockets"
+  );
+  // Anything else a client writes there is not repeated to a visitor.
+  let other = answer(limit("whatever")).await;
+  assert_eq!(other.status(), StatusCode::SERVICE_UNAVAILABLE);
+  assert!(!other.headers().contains_key("x-aperio-limit"));
 }
 
 #[tokio::test]

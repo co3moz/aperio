@@ -467,3 +467,45 @@ fn a_timeout_that_is_written_is_what_the_server_waits_for_too() {
   assert_eq!(wait(", timeout: 5m"), Some(305));
   assert_eq!(wait(", timeout: 5m, response_timeout: 1m"), Some(60));
 }
+
+// ---------------------------------------------------------------------------
+// limits.websockets
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_websocket_limit_is_the_services_own_and_zero_lifts_a_default() {
+  let specs = specs(
+    "defaults: {limits: {websockets: 100}}\n\
+     services:\n  \
+       game: {target: 'http://127.0.0.1:9115'}\n  \
+       chat: {target: 'http://127.0.0.1:9116', limits: {websockets: 5}}\n  \
+       feed: {target: 'http://127.0.0.1:9117', limits: {websockets: 0}}\n",
+  );
+  assert_eq!(
+    specs.iter().map(|s| s.max_websockets).collect::<Vec<_>>(),
+    [Some(100), Some(5), None]
+  );
+  // Nothing written is no limit.
+  assert_eq!(
+    build_specs(&base_settings(), "id").unwrap()[0].max_websockets,
+    None
+  );
+}
+
+#[test]
+fn a_websocket_limit_the_client_cannot_hold_is_reported() {
+  // The server reaches this service itself, so its sockets never pass the
+  // client that would count them.
+  let specs = specs(
+    "services:\n  ss: {target: 'http://127.0.0.1:9118', server_side: true, limits: {websockets: 5}}\n",
+  );
+  let note = specs[0]
+    .config_notes
+    .iter()
+    .find(|n| n.field == "limits.websockets")
+    .expect("the setting is accounted for");
+  assert_eq!(
+    (note.declared.as_str(), note.effective.as_str()),
+    ("5", "no limit")
+  );
+}
