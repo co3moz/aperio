@@ -174,6 +174,8 @@ jobs:
           # staged at a fixed path rather than named through the environment.
           mkdir -p dist
           cp tools/packaging/etc/* dist/
+          # The official modules and their checksums, for the server package.
+          cp -r dist-mods dist/modules
 
           for bin in aperio-server aperio-client; do
             cp "target/${{ matrix.target }}/release/${bin}" "dist/${bin}"
@@ -283,6 +285,18 @@ jobs:
           mv "dist-docker/${{ matrix.image }}" "dist-docker/${{ matrix.image }}-amd64"
           tar -xzf "pkg/${{ matrix.image }}-aarch64-unknown-linux-gnu.tar.gz" -C dist-docker
           mv "dist-docker/${{ matrix.image }}" "dist-docker/${{ matrix.image }}-arm64"
+          # The server image carries the official modules.
+          if [ "${{ matrix.image }}" = aperio-server ]; then
+            mkdir -p dist-docker/modules-amd64 dist-docker/modules-arm64
+            tar -xzf pkg/aperio-modules-x86_64-unknown-linux-gnu.tar.gz -C dist-docker/modules-amd64
+            tar -xzf pkg/aperio-modules-aarch64-unknown-linux-gnu.tar.gz -C dist-docker/modules-arm64
+          fi
+
+      # Before anything is pushed: a binary linked against a newer glibc than
+      # the base image has builds, packages and uploads without a complaint,
+      # and then exits at once wherever it is run.
+      - name: The binary starts on the image's base
+        run: docker run --rm -v "$PWD/dist-docker:/bin-under-test:ro" debian:bookworm-slim "/bin-under-test/${{ matrix.image }}-amd64" --version
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3

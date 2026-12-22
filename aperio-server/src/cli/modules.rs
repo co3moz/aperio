@@ -8,6 +8,8 @@ use aperio_config::server_settings::ServerSettings;
 use clap::Subcommand;
 use sha2::{Digest, Sha256};
 
+use crate::modules::dirs::ModuleDirs;
+
 #[derive(Subcommand)]
 pub(crate) enum ModuleAction {
   /// List all official and locally installed dynamic modules with their mode.
@@ -73,16 +75,6 @@ pub(crate) enum TargetMode {
   OnDemand,
 }
 
-fn modules_dir_for(data_dir: &str, settings: &ServerSettings) -> PathBuf {
-  settings
-    .modules
-    .dir
-    .as_deref()
-    .filter(|s| !s.trim().is_empty())
-    .map(PathBuf::from)
-    .unwrap_or_else(|| Path::new(data_dir).join("modules"))
-}
-
 fn load_settings(data_dir: &str) -> Result<ServerSettings, String> {
   let store = crate::store::settings::SettingsStore::load(data_dir);
   store.get().map(|s| s.unwrap_or_default())
@@ -106,6 +98,9 @@ fn list(data_dir: &str, as_json: bool) -> i32 {
     return 0;
   }
   println!("Modules directory: {}", inv.modules_dir);
+  if let Some(dir) = &inv.shipped_dir {
+    println!("Shipped with this server: {dir}");
+  }
   println!(
     "{:<20} {:<12} {:<16} {:<16} DESCRIPTION",
     "ID", "STATE", "TIER", "CATEGORY"
@@ -317,8 +312,13 @@ fn install(
       return 1;
     }
   };
-  let dir = modules_dir_for(data_dir, &settings);
-  match install_local_library(&dir, Path::new(source), explicit_id, expected_sha256) {
+  let dirs = ModuleDirs::new(&settings.modules, data_dir);
+  match install_local_library(
+    dirs.installed_dir(),
+    Path::new(source),
+    explicit_id,
+    expected_sha256,
+  ) {
     Ok((id, dest, sha)) => {
       let kind = if find_module(&id).is_some() {
         "official"
@@ -347,9 +347,9 @@ fn remove(data_dir: &str, id: &str) -> i32 {
       return 1;
     }
   };
-  let dir = modules_dir_for(data_dir, &settings);
+  let dirs = ModuleDirs::new(&settings.modules, data_dir);
   let mut removed_files = 0usize;
-  if let Some(lib_path) = crate::modules::loader::find_library_file(&dir, &id) {
+  if let Some(lib_path) = dirs.installed_library(&id) {
     let sidecar = PathBuf::from(format!("{}.sha256", lib_path.display()));
     if std::fs::remove_file(&lib_path).is_ok() {
       removed_files += 1;
@@ -366,7 +366,13 @@ fn remove(data_dir: &str, id: &str) -> i32 {
   if removed_files > 0 {
     println!("Removed dynamic library and settings entries for `{id}`.");
   } else {
-    println!("Removed `{id}` from enabled/on-demand lists (no dynamic library file found).");
+    println!("Removed `{id}` from enabled/on-demand lists (no installed library file found).");
+  }
+  if let Some(shipped) = dirs.shipped_library(&id) {
+    println!(
+      "The copy that came with this server ({}) stays, and runs if you enable `{id}` again.",
+      shipped.display()
+    );
   }
   0
 }

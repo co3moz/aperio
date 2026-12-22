@@ -33,6 +33,19 @@ These ids were modules once and are listed in `aperio_config::modules::BUILT_IN_
 
 A module that changes traffic (`waf`, `rate-limit`, `guard-*`) does nothing until configured or until a site's rules ask for it, so a server that loads every official module behaves as before. A route that site rules cover while the module holding them is not running is answered `503` rather than served unprotected, and so is a route whose `access:` names a method (`jwt`, `forward`) whose module is not running.
 
+### Where They Come From
+
+The `aperio-server` container image and the `.deb` / `.rpm` packages carry every official module, **off**. Nothing has to be downloaded: name a module and it runs. A plain release archive holds the server alone, so unpack `aperio-modules-<target>` from the same release into a `modules/` directory beside the binary.
+
+| Directory | Holds | Runs |
+| --- | --- | --- |
+| Shipped: `/app/modules` (container), `/usr/lib/aperio/modules` (packages), `modules/` beside the binary | The official modules of this release, replaced on every upgrade | Only when `modules.enabled` or `modules.on_demand` names them |
+| Installed: `modules.dir`, by default `<data_dir>/modules` | What `aperio-server module install` put there | When named, and an official one also when there is no `modules.enabled` list |
+
+A module in both places loads from the installed directory, which an upgrade does not touch. The log says so, and `aperio-server module remove <id>` goes back to the shipped copy.
+
+The server warns at startup when its settings configure a module that no list names (`alerts:` with `alerts` off, for example), since those settings do nothing until it is enabled.
+
 ## How to Turn Modules On and Off
 
 Pick whichever workflow fits your setup. All three control the exact same module state, the `modules` block of the settings stored in `aperio.db`:

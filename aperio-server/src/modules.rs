@@ -2,6 +2,7 @@
 //! `.dll` / `.so` / `.dylib` modules, on-demand activation, lifecycle states,
 //! capability discovery, and C-ABI hook dispatch.
 
+pub(crate) mod dirs;
 pub(crate) mod host_api;
 pub(crate) mod loader;
 
@@ -27,8 +28,9 @@ use aperio_sdk::types::{
 use serde::{Deserialize, Serialize};
 use tracing::{error, info, warn};
 
+use crate::modules::dirs::ModuleDirs;
 use crate::modules::host_api::HostContext;
-use crate::modules::loader::{DynamicModule, find_library_file, valid_module_id};
+use crate::modules::loader::{DynamicModule, valid_module_id};
 use crate::state::AppState;
 
 /// Runtime lifecycle state of one module.
@@ -105,14 +107,18 @@ pub(crate) struct CapabilitiesPayload {
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub(crate) struct ModulesInventory {
   pub(crate) abi_version: u32,
+  /// Where `module install` writes, and where a library is looked up first.
   pub(crate) modules_dir: String,
+  /// Where the modules that came with the server are, when any did.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub(crate) shipped_dir: Option<String>,
   pub(crate) allow_unsigned: bool,
   pub(crate) modules: Vec<ModuleView>,
   pub(crate) pending_requests: Vec<PendingModuleRequest>,
 }
 
 struct HostInner {
-  modules_dir: PathBuf,
+  dirs: Arc<ModuleDirs>,
   allow_unsigned: bool,
   /// Official or external module lifecycle states by id.
   states: BTreeMap<String, ModuleLifecycle>,
@@ -179,20 +185,19 @@ pub(crate) struct ModuleHost {
 impl ModuleHost {
   /// Constructs a `ModuleHost` from the server's settings and `data_dir`.
   pub(crate) fn new(server: &ServerSettings, data_dir: &str) -> Arc<Self> {
+    Self::with_dirs(server, data_dir, ModuleDirs::new(&server.modules, data_dir))
+  }
+
+  /// `new` with the library directories given rather than worked out.
+  fn with_dirs(server: &ServerSettings, data_dir: &str, dirs: ModuleDirs) -> Arc<Self> {
     let settings = &server.modules;
     let host_ctx = Arc::new(HostContext::new(data_dir));
-    let modules_dir = settings
-      .dir
-      .as_deref()
-      .filter(|s| !s.trim().is_empty())
-      .map(PathBuf::from)
-      .unwrap_or_else(|| Path::new(data_dir).join("modules"));
 
     let host = Arc::new(Self {
       host_ctx,
       lifecycle: Mutex::new(()),
       inner: RwLock::new(HostInner {
-        modules_dir,
+        dirs: Arc::new(dirs),
         allow_unsigned: settings.allow_unsigned,
         states: BTreeMap::new(),
         faults: BTreeMap::new(),
@@ -258,8 +263,28 @@ impl ModuleHost {
     self.host_ctx.refresh_metrics(state).await;
   }
 
-  /// Synchronizes enabled/on-demand/disabled sets and loads any enabled
-  /// `.dll/.so/.dylib` files found in `modules_dir`.
+  /// Says which modules hold data an older release kept in the server
+  /// itself and are off, so nothing acts on it: the first start after an
+  /// upgrade is where a webhook that no longer fires goes unnoticed.
+  pub(crate) fn warn_if_off(&self, holding_data: &BTreeSet<&str>) {
+    let off: Vec<&str> = holding_data
+      .iter()
+      .copied()
+      .filter(|id| !self.has_dynamic_module(id))
+      .collect();
+    if !off.is_empty() {
+      warn!(
+        "This server kept data for {off:?}, which are modules now and are not running: nothing acts on it until they are enabled (`aperio-server module enable {}`, or Settings -> Modules)",
+        off.join(" ")
+      );
+    }
+  }
+
+  /// Synchronizes enabled/on-demand/disabled sets and loads the library of
+  /// every active module, see [`ModuleDirs`].
+  ///
+  /// With no `enabled` list, what runs is what the operator installed by
+  /// hand. The modules that came with the server wait to be named.
   ///
   /// Blocking (it reads, hashes and opens libraries): call it from a blocking
   /// thread, not a runtime worker.
@@ -302,15 +327,27 @@ impl ModuleHost {
       }
     };
     let settings_doc = serde_json::to_value(server).unwrap_or(serde_json::Value::Null);
+    let (dirs, by_path): (Arc<ModuleDirs>, BTreeSet<String>) = {
+      let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+      let by_path = inner
+        .dynamic
+        .iter()
+        .filter(|m| !inner.dirs.is_shipped(&m.path))
+        .map(|m| m.id.clone())
+        .collect();
+      (inner.dirs.clone(), by_path)
+    };
     let mut want_enabled: Vec<String> = default_enabled_modules();
     if !settings.enabled.is_empty() {
       want_enabled.extend(settings.enabled.iter().cloned());
     } else {
-      // Backward-compatible mode: when no explicit module list is configured,
-      // built-in official modules stay active unless explicitly disabled or
-      // placed into `on_demand`.
+      // No list: a library the operator put in place (or loaded by path) is
+      // its own request to run. One that came with the server is not.
       for entry in OFFICIAL_MODULES {
-        if !settings.is_explicitly_disabled(entry.id) && !settings.is_on_demand(entry.id) {
+        if !settings.is_explicitly_disabled(entry.id)
+          && !settings.is_on_demand(entry.id)
+          && (by_path.contains(entry.id) || dirs.installed_library(entry.id).is_some())
+        {
           want_enabled.push(entry.id.to_string());
         }
       }
@@ -336,6 +373,16 @@ impl ModuleHost {
       .map(|s| s.trim().to_string())
       .filter(|s| !s.is_empty())
       .collect();
+
+    let unheard = configured_but_unnamed(&settings_doc, |id| {
+      enabled_set.contains(id) || on_demand_set.contains(id) || disabled_set.contains(id)
+    });
+    if !unheard.is_empty() {
+      warn!(
+        "The settings configure {unheard:?}, which are modules and are not enabled: those settings do nothing until they are (`aperio-server module enable {}`, or Settings -> Modules)",
+        unheard.join(" ")
+      );
+    }
 
     // Phase 1, under the state lock: decide every state, take out what is
     // unloaded, and plan what to load. Nothing here touches a library.
@@ -401,12 +448,11 @@ impl ModuleHost {
         }
       }
 
-      let dir = inner.modules_dir.clone();
       let jobs: Vec<LoadJob> = active_set
         .iter()
         .filter(|id| !inner.dynamic.iter().any(|m| &m.id == *id))
         .filter_map(|id| {
-          find_library_file(&dir, id).map(|path| LoadJob {
+          dirs.library_to_load(id).map(|path| LoadJob {
             id: id.clone(),
             path,
           })
@@ -587,12 +633,11 @@ impl ModuleHost {
         }
       }
       to_activate.push(id.to_string());
-      let dir = inner.modules_dir.clone();
       let jobs: Vec<LoadJob> = to_activate
         .iter()
         .filter(|m| !inner.dynamic.iter().any(|d| &d.id == *m))
         .filter_map(|m| {
-          find_library_file(&dir, m).map(|path| LoadJob {
+          inner.dirs.library_to_load(m).map(|path| LoadJob {
             id: m.clone(),
             path,
           })
@@ -799,7 +844,8 @@ impl ModuleHost {
     let pending_requests = inner.pending_requests.values().cloned().collect();
     ModulesInventory {
       abi_version: APERIO_ABI_VERSION,
-      modules_dir: inner.modules_dir.display().to_string(),
+      modules_dir: inner.dirs.installed_dir().display().to_string(),
+      shipped_dir: inner.dirs.shipped_dir().map(|d| d.display().to_string()),
       allow_unsigned: inner.allow_unsigned,
       modules,
       pending_requests,
@@ -890,7 +936,6 @@ impl ModuleHost {
     }
   }
 
-  /// Asks module `id` a named question (`CAP_QUERY`). `None` while the
   /// The module that enforces setting `key` when it is not running, so the
   /// caller refuses what the setting covers rather than letting it through
   /// unenforced; `None` while the module runs. A setting no catalog module
@@ -903,6 +948,7 @@ impl ModuleHost {
     }
   }
 
+  /// Asks module `id` a named question (`CAP_QUERY`). `None` while the
   /// module is not active, does not answer queries, or does not know `name`.
   pub(crate) fn query(
     &self,
@@ -1329,6 +1375,31 @@ impl FrameCodec {
     }
     Ok(out)
   }
+}
+
+/// The official modules whose own settings are written in `doc`, that is,
+/// differ from the defaults, while no `modules:` list names them.
+fn configured_but_unnamed(
+  doc: &serde_json::Value,
+  named: impl Fn(&str) -> bool,
+) -> Vec<&'static str> {
+  let defaults = serde_json::to_value(ServerSettings::default()).unwrap_or(serde_json::Value::Null);
+  let own = |doc: &serde_json::Value, path: &str| {
+    doc
+      .pointer(&format!("/{}", path.replace('.', "/")))
+      .cloned()
+      .unwrap_or(serde_json::Value::Null)
+  };
+  OFFICIAL_MODULES
+    .iter()
+    .filter(|m| !named(m.id))
+    .filter(|m| {
+      m.settings_sections
+        .iter()
+        .any(|path| own(doc, path) != own(&defaults, path))
+    })
+    .map(|m| m.id)
+    .collect()
 }
 
 /// What module `id` is handed of the settings document: its own

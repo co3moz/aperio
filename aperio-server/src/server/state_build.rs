@@ -52,6 +52,7 @@ pub(crate) async fn build_state(
       return None;
     }
   };
+  let mut handed: std::collections::BTreeSet<&str> = Default::default();
   // Webhook inbox rows an older release kept in the server's own table go
   // to the `inbox` module that owns the inbox now, once.
   for entry in crate::store::inbox::take_legacy_rows(&data_dir) {
@@ -61,24 +62,29 @@ pub(crate) async fn build_state(
         &crate::store::inbox::module_key(&entry),
         &json,
       );
+      handed.insert(crate::store::inbox::MODULE);
     }
   }
   // The availability history an older release kept in the `stats` table
   // goes to the `analytics` module that keeps it now, once.
   if let Some(history) = crate::store::uptime::take_legacy_history(&data_dir) {
     modules.adopt_kv("analytics", "uptime", &history);
+    handed.insert("analytics");
   }
   // Webhooks and their delivery log an older release kept in the server's
   // own tables go to the `webhooks` module that owns them now, once.
   for (key, json) in crate::store::webhooks::take_legacy_rows(&data_dir) {
     modules.adopt_kv(crate::store::webhooks::MODULE, &key, &json);
+    handed.insert(crate::store::webhooks::MODULE);
   }
   // Device pins an older release kept on the tokens themselves go to the
   // `guard-pinning` module that owns pinning now, once.
   let mut token_store = token_store;
   for (token_id, key) in token_store.take_pins() {
     modules.adopt_kv("guard-pinning", &format!("pin:{token_id}"), &key);
+    handed.insert("guard-pinning");
   }
+  modules.warn_if_off(&handed);
   crate::outbound::set_egress(config.outbound_policy.egress.clone());
   let metrics_enabled = settings.metrics.enabled;
 

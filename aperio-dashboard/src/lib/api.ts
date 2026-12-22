@@ -971,6 +971,8 @@ export interface PendingModuleRequest {
 export interface ModulesInventory {
   abi_version: number
   modules_dir: string
+  /** Where the modules that came with the server are, when any did. */
+  shipped_dir?: string
   allow_unsigned: boolean
   modules: ModuleView[]
   pending_requests: PendingModuleRequest[]

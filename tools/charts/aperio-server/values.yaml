@@ -19,6 +19,9 @@ port: 8080
 # The reference is docs/reference.md and the JSON Schema published with
 # each release, not a second vocabulary invented here.
 initSettings: {}
+#  # The image carries the official modules, off. Name the ones to run:
+#  modules:
+#    enabled: [waf, rate-limit, webhooks]
 #  proxy:
 #    trusted: [10.0.0.0/8]
 #  cache:

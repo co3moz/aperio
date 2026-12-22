@@ -26,7 +26,7 @@ docker run -d --name aperio-server \
 ```
 
 > [!NOTE]
-> Linux server releases use `glibc` (`debian:bookworm-slim` container base) so optional modules can load cleanly at runtime.
+> The image carries every official module in `/app/modules`, off until `modules.enabled` or `modules.on_demand` names it. Modules of your own go into the volume, under `/app/data/modules`.
 
 ### Linux Packages & `systemd` (`.deb` / `.rpm`)
 
@@ -41,6 +41,7 @@ sudo systemctl enable --now aperio-client@myapp
 ```
 
 - Binaries: `/usr/bin/aperio-server`, `/usr/bin/aperio-client`
+- Official modules: `/usr/lib/aperio/modules`, off until enabled (`modules` in `/etc/aperio/server-init.yaml` before the first start, **Settings -> Modules** after it). Modules of your own: `/var/lib/aperio/modules`
 - State: `/var/lib/aperio`, `/var/lib/aperio-client/<instance>`
 - Upgrades never overwrite `/etc/aperio/*`. Moving `APERIO_DATA_DIR` under the hardened systemd unit needs `sudo systemctl edit aperio-server` with `Environment=APERIO_DATA_DIR=...` and `ReadWritePaths=...`.
 
@@ -104,6 +105,10 @@ Never expose the plain HTTP `PORT` directly to the internet. Pick one of two opt
 - **Generous Base limits:** `request_body: 100MB`, `concurrent_requests: 1000`, `tunnels: 256`, `ip_rate: 500/50`.
 - **Linux `glibc` binaries:** Official Linux builds switched from static `musl` to `linux-gnu` (`debian:bookworm-slim`).
 - **Protocol v11:** Upgrade server and clients together.
+- **Name the modules you use.** Webhooks, alerts, maintenance mode, the webhook inbox, uptime and latency analytics, site `waf` and `rate_limit` rules, device-key pinning, edge integration and the `jwt` / `forward` visitor-auth methods are modules now, and they arrive **off**. Routes covered by site `waf` or `rate_limit` rules, or by `jwt` / `forward`, answer `503` until their module runs; the others stop acting, with a line in the startup log for those that had data or settings. Enable them right after the upgrade, or before the first start of the new version with `aperio-server module enable`:
+  ```bash
+  aperio-server module enable webhooks alerts maintenance inbox analytics waf rate-limit
+  ```
 
 ### Upgrading from 0.12
 

@@ -5520,7 +5520,7 @@
             ]
           },
           "dir": {
-            "description": "Directory holding dynamic `.dll`/`.so`/`.dylib` module binaries. Unset\nuses `<data_dir>/modules`. Read at startup.",
+            "description": "Directory holding the `.dll`/`.so`/`.dylib` module libraries you\ninstalled yourself, asked before the ones that came with the server.\nUnset uses `<data_dir>/modules`. Read at startup.",
             "type": [
               "string",
               "null"
@@ -5543,7 +5543,7 @@
             }
           },
           "enabled": {
-            "description": "Module identifiers enabled at startup.",
+            "description": "Modules to run. With no list, only the libraries installed in\n`modules.dir` run: the official modules that come with the container\nimage and the packages stay off until this or `on_demand` names them.",
             "type": "array",
             "default": [],
             "examples": [

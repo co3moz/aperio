@@ -28,6 +28,13 @@ contents:
   - src: dist/aperio-server
     dst: /usr/bin/aperio-server
 
+  # The official modules, each with the checksum sidecar the server asks for
+  # before it loads one. Off until a `modules:` setting names them. The server
+  # finds them from its own path, `../lib/aperio/modules`; modules of the
+  # operator's own go under /var/lib/aperio/modules, which no upgrade touches.
+  - src: dist/modules/*
+    dst: /usr/lib/aperio/modules/
+
   - src: tools/packaging/systemd/aperio-server.service
     dst: /usr/lib/systemd/system/aperio-server.service
 

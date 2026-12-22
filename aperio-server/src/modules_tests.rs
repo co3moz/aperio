@@ -71,6 +71,97 @@ fn explicit_enabled_and_disabled_lists_control_module_states() {
 }
 
 #[test]
+fn a_module_that_came_with_the_server_waits_to_be_named() {
+  let Some(built) = compiled_cdylib("aperio_mod_waf") else {
+    return;
+  };
+  let dir = temp_data_dir("shipped");
+  let root = Path::new(&dir);
+  let shipped = root.join("shipped");
+  std::fs::create_dir_all(&shipped).unwrap();
+  let library = shipped.join(built.file_name().unwrap());
+  std::fs::copy(&built, &library).unwrap();
+  let modules = |enabled: &[&str], on_demand: &[&str]| ModulesSettings {
+    enabled: enabled.iter().map(|s| s.to_string()).collect(),
+    on_demand: on_demand.iter().map(|s| s.to_string()).collect(),
+    allow_unsigned: true,
+    ..Default::default()
+  };
+  let quiet = modules(&[], &[]);
+  let host = ModuleHost::with_dirs(
+    &server_with(&quiet),
+    &dir,
+    ModuleDirs::with_shipped(&quiet, &dir, Some(shipped.clone())),
+  );
+  let state_of = |id: &str| {
+    let inv = host.inventory();
+    inv.modules.into_iter().find(|m| m.id == id).unwrap().state
+  };
+  assert_eq!(state_of("waf"), ModuleLifecycle::Disabled);
+  assert!(!host.has_dynamic_module("waf"));
+  assert_eq!(
+    host.inventory().shipped_dir,
+    Some(shipped.display().to_string())
+  );
+
+  // Named, it runs; no longer named, it is off again rather than left on.
+  host.apply_modules(&modules(&["waf"], &[]));
+  assert!(host.has_dynamic_module("waf"));
+  host.apply_modules(&quiet);
+  assert_eq!(state_of("waf"), ModuleLifecycle::Disabled);
+  assert!(!host.has_dynamic_module("waf"));
+
+  // `on_demand` names it too: it runs for the first client that asks.
+  host.apply_modules(&modules(&[], &["waf"]));
+  assert!(!host.has_dynamic_module("waf"));
+  host
+    .negotiate_client_modules("web-1", &["waf".to_string()])
+    .unwrap();
+  assert!(host.has_dynamic_module("waf"));
+  host.apply_modules(&quiet);
+  drop(host);
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_module_the_operator_installed_runs_without_a_list() {
+  let Some(built) = compiled_cdylib("aperio_mod_waf") else {
+    return;
+  };
+  let dir = temp_data_dir("installed");
+  let installed = Path::new(&dir).join("modules");
+  std::fs::create_dir_all(&installed).unwrap();
+  std::fs::copy(&built, installed.join(built.file_name().unwrap())).unwrap();
+  let settings = ModulesSettings {
+    allow_unsigned: true,
+    ..Default::default()
+  };
+  let host = ModuleHost::with_modules(&settings, &dir);
+  assert!(host.has_dynamic_module("waf"));
+  // Nothing is reported on that has no library to run.
+  assert!(!host.is_active("inbox"));
+  host.apply_modules(&ModulesSettings {
+    disabled: vec!["waf".to_string()],
+    ..settings
+  });
+  assert!(!host.has_dynamic_module("waf"));
+  drop(host);
+  let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn settings_of_a_module_nobody_enabled_are_noticed() {
+  let unnamed = |settings: &ServerSettings, named: &str| {
+    configured_but_unnamed(&serde_json::to_value(settings).unwrap(), |id| id == named)
+  };
+  let mut settings = ServerSettings::default();
+  assert!(unnamed(&settings, "").is_empty());
+  settings.advanced.compression = !settings.advanced.compression;
+  assert_eq!(unnamed(&settings, ""), vec!["compression"]);
+  assert!(unnamed(&settings, "compression").is_empty());
+}
+
+#[test]
 fn a_built_in_feature_in_a_modules_list_is_ignored_there() {
   let dir = temp_data_dir("built-in");
   let host = ModuleHost::with_modules(

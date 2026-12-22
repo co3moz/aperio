@@ -364,7 +364,9 @@ pub fn parse_require_spec(raw: &str) -> (String, bool) {
 #[derive(Deserialize, Serialize, Debug, Clone, Default, PartialEq, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModulesSettings {
-  /// Module identifiers enabled at startup.
+  /// Modules to run. With no list, only the libraries installed in
+  /// `modules.dir` run: the official modules that come with the container
+  /// image and the packages stay off until this or `on_demand` names them.
   #[schemars(extend("examples" = [["waf", "alerts"]]))]
   pub enabled: Vec<String>,
   /// Pre-approved module identifiers loaded lazily the first time an authorized
@@ -374,8 +376,9 @@ pub struct ModulesSettings {
   /// Module identifiers explicitly disabled.
   #[schemars(extend("examples" = [["guard-stealth"]]))]
   pub disabled: Vec<String>,
-  /// Directory holding dynamic `.dll`/`.so`/`.dylib` module binaries. Unset
-  /// uses `<data_dir>/modules`. Read at startup.
+  /// Directory holding the `.dll`/`.so`/`.dylib` module libraries you
+  /// installed yourself, asked before the ones that came with the server.
+  /// Unset uses `<data_dir>/modules`. Read at startup.
   #[serde(skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["./data/modules"]))]
   pub dir: Option<String>,

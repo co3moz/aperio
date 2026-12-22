@@ -26,7 +26,7 @@ import { request as httpRequest } from 'node:http'
 import { chromium } from '@playwright/test'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
@@ -178,6 +178,10 @@ createServer((req, res) => {
         // The autoscaling screen is a list of armed records, so the feature
         // has to be on for the client's declaration to be honored at all.
         scaling: { enabled: true },
+        // The official modules, straight from the build (`cargo build
+        // --workspace --lib` puts them beside the server): without them their
+        // pages (webhooks, analytics, maintenance, ...) are not in the shot.
+        modules: { dir: dirname(binary('aperio-server')), allow_unsigned: true },
       },
     }),
   )

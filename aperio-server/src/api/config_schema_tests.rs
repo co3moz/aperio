@@ -64,7 +64,10 @@ async fn server_schema_omits_settings_of_inactive_modules_until_enabled() {
   // Re-enabling both modules immediately restores their settings in the schema.
   state
     .modules
-    .apply_modules(&aperio_config::ModulesSettings::default());
+    .apply_modules(&aperio_config::ModulesSettings {
+      enabled: disabled.disabled.clone(),
+      ..Default::default()
+    });
   let resp = config_schema_handler(State(state), Path("server".to_string())).await;
   assert_eq!(resp.status(), StatusCode::OK);
   let restored = body_json(resp).await;

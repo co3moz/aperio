@@ -329,9 +329,9 @@ Dynamic and official server modules: which modules are enabled, approved for on-
 | --- | --- | --- |
 | `modules.allow_unsigned` | Skip the integrity checks on dynamic module libraries, for local development only. Without it, a library needs a matching `<file>.sha256` sidecar (which `aperio-server module install` writes) and is refused when it, or its directory, is writable by every user. The sidecar catches a truncated or swapped copy; it is not a signature, since whoever can write the modules directory can write both files. That directory is the trust boundary: keep it writable only by the server's administrator. | `false` |
 | `modules.config` | Per-module dynamic configuration documents keyed by module id, passed to loaded modules via `on_settings`. |  |
-| `modules.dir` | Directory holding dynamic `.dll`/`.so`/`.dylib` module binaries. Unset uses `<data_dir>/modules`. Read at startup. |  |
+| `modules.dir` | Directory holding the `.dll`/`.so`/`.dylib` module libraries you installed yourself, asked before the ones that came with the server. Unset uses `<data_dir>/modules`. Read at startup. |  |
 | `modules.disabled` | Module identifiers explicitly disabled. | `[]` |
-| `modules.enabled` | Module identifiers enabled at startup. | `[]` |
+| `modules.enabled` | Modules to run. With no list, only the libraries installed in `modules.dir` run: the official modules that come with the container image and the packages stay off until this or `on_demand` names them. | `[]` |
 | `modules.on_demand` | Pre-approved module identifiers loaded lazily the first time an authorized client requests them via `requires:`. | `[]` |
 
 ### `oidc`

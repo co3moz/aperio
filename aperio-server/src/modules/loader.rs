@@ -135,17 +135,26 @@ pub(crate) fn verify_checksum(path: &Path, allow_unsigned: bool) -> Result<Strin
   Ok(actual)
 }
 
+/// True when every local user may write `path`.
+#[cfg(unix)]
+pub(crate) fn world_writable(path: &Path) -> Result<bool, String> {
+  use std::os::unix::fs::PermissionsExt;
+  let meta = std::fs::metadata(path).map_err(|e| format!("stat {}: {e}", path.display()))?;
+  Ok(meta.permissions().mode() & 0o002 != 0)
+}
+
+/// Windows has no mode bits to read; see [`check_permissions`].
+#[cfg(not(unix))]
+pub(crate) fn world_writable(_path: &Path) -> Result<bool, String> {
+  Ok(false)
+}
+
 /// Refuses a library that any local user could have replaced: one that is
 /// itself world-writable, or sits in a world-writable directory. Code loaded
 /// from there runs inside the server with all of its privileges, and the
 /// checksum sidecar next to it proves nothing against whoever wrote both.
 #[cfg(unix)]
 pub(crate) fn check_permissions(path: &Path) -> Result<(), String> {
-  use std::os::unix::fs::PermissionsExt;
-  let world_writable = |p: &Path| -> Result<bool, String> {
-    let meta = std::fs::metadata(p).map_err(|e| format!("stat {}: {e}", p.display()))?;
-    Ok(meta.permissions().mode() & 0o002 != 0)
-  };
   if world_writable(path)? {
     return Err(format!(
       "refusing module {}: the file is writable by every user (chmod o-w it)",
