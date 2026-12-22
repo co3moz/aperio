@@ -119,6 +119,7 @@ export class TieredCacheBackend extends MockBackendBase() {
   _lastCookieSeen: string | undefined
   _reval304Count = 0
   _sliceOriginFetches = 0
+  _unslicedOriginFetches = 0
 
   _routes(): Record<string, Route> {
     return {
@@ -159,6 +160,18 @@ export class TieredCacheBackend extends MockBackendBase() {
             'content-type': 'application/octet-stream',
             'cache-control': 'no-cache',
             etag: '"reval-v1"',
+          },
+        }
+      },
+      // An origin that has never heard of `Range`: always the whole file.
+      '/slices/no-range.bin': () => {
+        this._unslicedOriginFetches++
+        return {
+          body: this._slice600k,
+          headers: {
+            'content-type': 'application/octet-stream',
+            'cache-control': 'public, max-age=300',
+            etag: '"no-range-v1"',
           },
         }
       },

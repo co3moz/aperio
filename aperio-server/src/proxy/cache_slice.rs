@@ -16,7 +16,8 @@
 //!   sibling slices under `parent_key` are purged immediately and the stream
 //!   aborts rather than mixing bytes from two object versions.
 //! - If the origin ignores `Range` and replies `200 OK`, the response is
-//!   served and cached directly as a full persistent object without re-fetching.
+//!   served and cached directly as a full persistent object without re-fetching,
+//!   and requests after it are answered from that object, not sliced.
 
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -38,8 +39,9 @@ use crate::state::{AppState, BodyFrame, PendingRequest, TunnelResponse};
 pub(crate) enum SliceOutcome {
   /// The request was completely answered (200, 206, 304, 416, or fallback 200).
   Served(Response),
-  /// Slice mode does not apply (persistent disk cache disabled or unsupported
-  /// multi-range request): continue on the regular full-object cache path.
+  /// Slice mode does not apply (persistent disk cache disabled, unsupported
+  /// multi-range request, or an object already stored whole): continue on the
+  /// regular full-object cache path.
   Fallback,
 }
 
@@ -162,6 +164,18 @@ pub(crate) async fn try_serve_sliced(
   let Some(visitor_range) = parse_visitor_range(headers) else {
     return SliceOutcome::Fallback;
   };
+  // Stored whole, because its origin answered a slice with all of it. The
+  // full-object path serves and revalidates that entry, ranges included;
+  // asking for a slice again would only fetch and store all of it again.
+  let whole_key = ctx.cache_key.clone();
+  let disk_whole = disk.clone();
+  let stored_whole =
+    tokio::task::spawn_blocking(move || disk_whole.stored_entry_meta(&whole_key).is_some())
+      .await
+      .unwrap_or(false);
+  if stored_whole {
+    return SliceOutcome::Fallback;
+  }
 
   let base_headers = build_slice_origin_headers(
     state,

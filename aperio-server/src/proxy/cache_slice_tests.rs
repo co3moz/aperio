@@ -502,5 +502,32 @@ async fn sliced_origin_200_falls_back_gracefully_without_double_fetch() {
   );
   assert!(matches!(lookup, crate::cache::TieredLookup::Fresh(_)));
 
+  // And the next request is left to the full-object path, which serves it,
+  // instead of asking the origin for a slice it is known not to cut.
+  let mut ranged = HeaderMap::new();
+  ranged.insert("range", HeaderValue::from_static("bytes=0-5"));
+  for headers in [HeaderMap::new(), ranged] {
+    let outcome = try_serve_sliced(
+      &state,
+      &selected,
+      &ctx,
+      1000,
+      &headers,
+      "GET",
+      "/video.bin",
+      "/video.bin",
+      Some("blobs.example.com"),
+      None,
+      Instant::now(),
+    )
+    .await;
+    assert!(matches!(outcome, SliceOutcome::Fallback));
+  }
+  assert_eq!(
+    fetches.load(Ordering::SeqCst),
+    1,
+    "served from the disk tier"
+  );
+
   let _ = std::fs::remove_dir_all(&dir);
 }

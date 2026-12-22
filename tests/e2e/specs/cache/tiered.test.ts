@@ -130,6 +130,37 @@ export class TieredCacheSpec extends Test({
     assert.equal(this.backend._sliceOriginFetches - before, 3, 'zero extra origin hits')
   }
 
+  async aFileFromAnOriginWithoutRangeIsCachedWholeUnderASliceRule() {
+    const first = await this.server._fetch('/slices/no-range.bin', { host: HOST })
+    assert.equal(first.status, 200)
+    assert.equal(first.headers['x-aperio-cache'], 'miss')
+    assert.equal(Buffer.compare(first.bytes, this.backend._slice600k), 0)
+
+    // Stored as the last byte leaves, so the hit may be a moment behind.
+    await waitFor(
+      async () => {
+        const res = await this.server._fetch('/slices/no-range.bin', { host: HOST })
+        return res.headers['x-aperio-cache'] === 'hit'
+      },
+      { timeoutMs: 5_000, intervalMs: 100, label: 'the whole file served from disk' },
+    )
+    const asked = this.backend._unslicedOriginFetches
+
+    // A range is cut from the stored file, not asked of the origin.
+    const partial = await this.server._fetch('/slices/no-range.bin', {
+      host: HOST,
+      headers: { range: 'bytes=1000-1999' },
+    })
+    assert.equal(partial.status, 206)
+    assert.equal(partial.headers['x-aperio-cache'], 'hit')
+    assert.equal(partial.headers['x-aperio-cache-tier'], 'persistent')
+    assert.equal(
+      Buffer.compare(partial.bytes, this.backend._slice600k.subarray(1_000, 2_000)),
+      0,
+    )
+    assert.equal(this.backend._unslicedOriginFetches, asked)
+  }
+
   async persistentDiskCacheSurvivesServerRestartAndSupportsTierPurge() {
     const hitsBeforeRestart = this.backend._hitsFor('/blobs/large.bin')
     await this.server._restart()

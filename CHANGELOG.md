@@ -4,6 +4,12 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Fixed
+
+- **`range: slice` caches files from an origin that does not support `Range`.** Such an origin answers the request for a slice with the whole file, which the server stored on disk and then never looked for: every request was a `miss`, fetched the whole file through the tunnel and wrote it to disk again. The stored file now answers the requests after it, `Range` requests included, and is revalidated with the origin's `ETag` like any other entry.
+
 ## [0.14.3] - 2026-12-22
 
 ### Fixed
