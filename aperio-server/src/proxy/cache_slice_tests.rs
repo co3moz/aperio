@@ -138,11 +138,29 @@ async fn setup_slice_harness(
   SelectedClient,
   ResolvedRequestCache,
 ) {
+  let (dir, state, selected, ctx, rx) = slice_fixture(label, |_| {}).await;
+  spawn_mock_tunnel_origin(state.clone(), rx, origin);
+  (dir, state, selected, ctx)
+}
+
+/// A server with a disk tier, a connected client and one cacheable request,
+/// and what arrives at that client for the test to answer.
+pub(super) async fn slice_fixture(
+  label: &str,
+  configure: impl FnOnce(&mut crate::settings::ServerConfig),
+) -> (
+  std::path::PathBuf,
+  Arc<AppState>,
+  SelectedClient,
+  ResolvedRequestCache,
+  tokio::sync::mpsc::Receiver<Message>,
+) {
   let dir = temp_slice_dir(label);
   let mut cfg = test_config();
   cfg.cache_enabled = true;
   cfg.cache_persistent_enabled = true;
   cfg.cache_persistent_dir = dir.to_string_lossy().to_string();
+  configure(&mut cfg);
   let state = Arc::new(test_state_with(cfg));
   state
     .response_cache
@@ -152,7 +170,6 @@ async fn setup_slice_harness(
     .unwrap();
 
   let (tx, rx) = tokio::sync::mpsc::channel(32);
-  spawn_mock_tunnel_origin(state.clone(), rx, origin);
 
   let selected = SelectedClient {
     id: "c1".to_string(),
@@ -192,7 +209,7 @@ async fn setup_slice_harness(
     visitor_headers: HeaderMap::new(),
   };
 
-  (dir, state, selected, ctx)
+  (dir, state, selected, ctx, rx)
 }
 
 #[test]

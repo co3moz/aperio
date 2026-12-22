@@ -789,32 +789,14 @@ pub(crate) async fn proxy_http_request(
         ctx.revalidation = reval_ctx;
         break;
       }
-      let follow_rx = {
-        let mut inflight = state
-          .cache_inflight
-          .lock()
-          .unwrap_or_else(|e| e.into_inner());
-        match inflight.get(&ctx.cache_key) {
-          Some(rx) => Some(rx.clone()),
-          None => {
-            let (tx, rx) = tokio::sync::watch::channel(false);
-            inflight.insert(ctx.cache_key.clone(), rx);
-            cache_single_flight = Some(CacheSingleFlight {
-              state: state.clone(),
-              key: ctx.cache_key.clone(),
-              _done: tx,
-            });
-            None
-          }
-        }
-      };
-      match follow_rx {
+      match CacheSingleFlight::claim(&state, &ctx.cache_key) {
         // Leader: carry any revalidation validators into Attempt.
-        None => {
+        Ok(flight) => {
+          cache_single_flight = Some(flight);
           ctx.revalidation = reval_ctx;
           break;
         }
-        Some(mut rx) => {
+        Err(mut rx) => {
           waited = true;
           let wait_budget = state
             .config()

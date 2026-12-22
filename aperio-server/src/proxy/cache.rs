@@ -27,6 +27,30 @@ pub(crate) struct CacheSingleFlight {
   pub(crate) _done: tokio::sync::watch::Sender<bool>,
 }
 
+impl CacheSingleFlight {
+  /// Leadership over `key`, or, when somebody has it, what wakes when they
+  /// are done.
+  pub(crate) fn claim(
+    state: &Arc<AppState>,
+    key: &str,
+  ) -> Result<CacheSingleFlight, tokio::sync::watch::Receiver<bool>> {
+    let mut inflight = state
+      .cache_inflight
+      .lock()
+      .unwrap_or_else(|e| e.into_inner());
+    if let Some(rx) = inflight.get(key) {
+      return Err(rx.clone());
+    }
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    inflight.insert(key.to_string(), rx);
+    Ok(CacheSingleFlight {
+      state: state.clone(),
+      key: key.to_string(),
+      _done: tx,
+    })
+  }
+}
+
 impl Drop for CacheSingleFlight {
   fn drop(&mut self) {
     if let Ok(mut inflight) = self.state.cache_inflight.lock() {
@@ -128,6 +152,17 @@ pub(crate) fn resolve_request_cache(
     return None;
   }
 
+  // Slices are on disk whatever `storage` says. A file whose origin will not
+  // cut them is stored whole, and in memory alone, the default, a large one
+  // would never fit: it goes to disk as its slices would have.
+  let slices = resolved
+    .range
+    .is_some_and(|r| r.resolved().0 == RangeMode::Slice);
+  let storage = match resolved.storage {
+    CacheStorage::Memory if slices => CacheStorage::Auto,
+    storage => storage,
+  };
+
   let vary_fp = crate::cache::vary_lookup_fingerprint(headers, resolved.vary);
   let cache_key = crate::cache::build_cache_key(
     selected.org_id.as_deref(),
@@ -142,7 +177,7 @@ pub(crate) fn resolve_request_cache(
     host: request_host.map(str::to_string),
     uri_str: uri_str.to_string(),
     head_only: method_str.eq_ignore_ascii_case("HEAD"),
-    storage: resolved.storage,
+    storage,
     offline: resolved.offline,
     revalidate: resolved.revalidate,
     ignore_cookies: resolved.ignore_cookies,
@@ -556,18 +591,7 @@ pub(crate) fn cache_hit_response_with(
   let range_outcome = if not_modified || hit.status != 200 {
     crate::cache::RangeOutcome::Full
   } else {
-    let if_range_ok = match request_headers
-      .get("if-range")
-      .and_then(|v| v.to_str().ok())
-    {
-      // An If-Range with a date (or a stale validator) means "full body".
-      Some(validator) => etag.as_deref() == Some(validator.trim()),
-      None => true,
-    };
-    match request_headers.get("range").and_then(|v| v.to_str().ok()) {
-      Some(range) if if_range_ok => crate::cache::evaluate_range(range, total_len),
-      _ => crate::cache::RangeOutcome::Full,
-    }
+    requested_range(request_headers, etag.as_deref(), total_len)
   };
 
   let status = match range_outcome {
@@ -647,6 +671,21 @@ pub(crate) fn cache_hit_response_with(
     .body(body)
     .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "cache error").into_response());
   (status, bytes, response)
+}
+
+/// The part of a `total_len` byte body, tagged `etag`, a request asks for.
+pub(crate) fn requested_range(
+  request_headers: &HeaderMap,
+  etag: Option<&str>,
+  total_len: u64,
+) -> crate::cache::RangeOutcome {
+  let text = |name: &str| request_headers.get(name).and_then(|v| v.to_str().ok());
+  // An If-Range with a date (or a stale validator) means "full body".
+  let if_range_ok = text("if-range").is_none_or(|validator| etag == Some(validator.trim()));
+  match text("range") {
+    Some(range) if if_range_ok => crate::cache::evaluate_range(range, total_len),
+    _ => crate::cache::RangeOutcome::Full,
+  }
 }
 
 /// Serve-stale fallback: when a route has no client to dispatch to, a

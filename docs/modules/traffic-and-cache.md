@@ -88,6 +88,8 @@ services:
         '/blobs/**': { enabled: true, storage: persistent, range: { mode: slice, slice_size: 4MB } }
 ```
 
+`range: slice` fetches only the parts a visitor asks for, which takes an origin that supports `Range`. In front of one that does not, the server downloads the whole file once, answers `Range` requests from it, and finishes the download even when the visitor leaves. For large files that are rarely read to the end, that is more traffic through the tunnel than `range: full`, which stores a file only once somebody has downloaded all of it.
+
 Purge entries anytime with `aperio-client api cache purge --hostname www.example.com --path-prefix /assets/`.
 
 ---

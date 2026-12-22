@@ -1,5 +1,6 @@
 //! The streaming tee: a response body on its way to the visitor, stored in the
-//! response cache as it goes past.
+//! response cache as it goes past, and the visitor's part of it when that is
+//! not all of it.
 
 use aperio_config::CacheStorage;
 use axum::body::Body;
@@ -27,6 +28,37 @@ pub(crate) struct StreamTeeCommit {
   pub(crate) validators: OriginValidators,
 }
 
+/// How many bodies may be stored after their visitor has left, over every
+/// file. Past it a visitor leaving ends the download, as it does without a
+/// slice rule.
+static FINISHING_ALONE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
+
+/// How a streamed body reaches the visitor while it is stored.
+#[derive(Default)]
+pub(crate) struct Delivery {
+  /// The visitor gets these bytes of the body only, both ends included.
+  pub(crate) cut: Option<(u64, u64)>,
+  /// Store the rest of the body once the visitor is gone, giving up when the
+  /// origin says nothing for this long.
+  pub(crate) finish_alone: Option<Duration>,
+}
+
+/// The part of `chunk`, which starts `offset` bytes into the body, that falls
+/// inside `cut`.
+pub(crate) fn cut_chunk(
+  chunk: &axum::body::Bytes,
+  offset: u64,
+  cut: Option<(u64, u64)>,
+) -> axum::body::Bytes {
+  let Some((first, last)) = cut else {
+    return chunk.clone();
+  };
+  let len = chunk.len() as u64;
+  let from = first.saturating_sub(offset).min(len);
+  let to = (last + 1).saturating_sub(offset).min(len);
+  chunk.slice(from as usize..to.max(from) as usize)
+}
+
 /// Wraps a streamed origin body (`chunk_rx`) with a zero-TTFB tee into the
 /// response cache when the response is cacheable, returning the visitor-facing
 /// `Body`. Holds `single_flight` until the streamed body finishes committing
@@ -45,12 +77,32 @@ pub(crate) async fn wrap_stream_with_cache_tee(
     drop(single_flight);
     return passthrough_stream(chunk_rx, stream_slot);
   };
-
-  let ResponseCacheDecision::Store { ttl, swr, .. } =
-    decide_response_caching(status, headers, &ctx)
-  else {
+  let Some(tee) = prepare_tee(&state, &ctx, status, headers).await else {
     drop(single_flight);
     return passthrough_stream(chunk_rx, stream_slot);
+  };
+  // A file a slice rule keeps whole is refreshed the way it was first stored:
+  // by whoever holds the flight, to the end.
+  let finish_alone = (ctx.slice_mode().is_some() && single_flight.is_some())
+    .then(|| state.config().gateway_response_timeout);
+  let delivery = Delivery {
+    cut: None,
+    finish_alone,
+  };
+  deliver(chunk_rx, Some(tee), delivery, single_flight, stream_slot)
+}
+
+/// Where this response is to be stored as it streams, or `None` when it is
+/// not: its headers forbid it, or it is larger than the tier takes.
+pub(crate) async fn prepare_tee(
+  state: &Arc<AppState>,
+  ctx: &ResolvedRequestCache,
+  status: u16,
+  headers: &[(String, String)],
+) -> Option<(CacheTeeWriter, StreamTeeCommit)> {
+  let ResponseCacheDecision::Store { ttl, swr, .. } = decide_response_caching(status, headers, ctx)
+  else {
+    return None;
   };
 
   let cfg = state.config();
@@ -71,23 +123,20 @@ pub(crate) async fn wrap_stream_with_cache_tee(
   let tee = match ctx.storage {
     CacheStorage::Memory => {
       if declared_len.is_some_and(|l| l > cfg.cache_max_object_bytes) {
-        drop(single_flight);
-        return passthrough_stream(chunk_rx, stream_slot);
+        return None;
       }
       CacheTeeWriter::memory(cfg.cache_max_object_bytes as usize, synth_etag)
     }
     CacheStorage::Persistent => match disk.as_ref() {
       Some(d) => {
         if declared_len.is_some_and(|l| l > cfg.cache_persistent_max_file_bytes) {
-          drop(single_flight);
-          return passthrough_stream(chunk_rx, stream_slot);
+          return None;
         }
         CacheTeeWriter::disk(d.root(), cfg.cache_persistent_max_file_bytes, synth_etag).await
       }
       None => {
         if declared_len.is_some_and(|l| l > cfg.cache_max_object_bytes) {
-          drop(single_flight);
-          return passthrough_stream(chunk_rx, stream_slot);
+          return None;
         }
         CacheTeeWriter::memory(cfg.cache_max_object_bytes as usize, synth_etag)
       }
@@ -95,8 +144,7 @@ pub(crate) async fn wrap_stream_with_cache_tee(
     CacheStorage::Auto => match disk.as_ref() {
       Some(d) => {
         if declared_len.is_some_and(|l| l > cfg.cache_persistent_max_file_bytes) {
-          drop(single_flight);
-          return passthrough_stream(chunk_rx, stream_slot);
+          return None;
         }
         CacheTeeWriter::auto(
           cfg.cache_max_object_bytes as usize,
@@ -107,8 +155,7 @@ pub(crate) async fn wrap_stream_with_cache_tee(
       }
       None => {
         if declared_len.is_some_and(|l| l > cfg.cache_max_object_bytes) {
-          drop(single_flight);
-          return passthrough_stream(chunk_rx, stream_slot);
+          return None;
         }
         CacheTeeWriter::memory(cfg.cache_max_object_bytes as usize, synth_etag)
       }
@@ -117,9 +164,9 @@ pub(crate) async fn wrap_stream_with_cache_tee(
 
   let validators = crate::cache::extract_origin_validators(headers);
   let commit = StreamTeeCommit {
-    state,
+    state: state.clone(),
     disk,
-    ctx,
+    ctx: ctx.clone(),
     status,
     headers: headers.to_vec(),
     ttl,
@@ -127,67 +174,117 @@ pub(crate) async fn wrap_stream_with_cache_tee(
     surrogate_keys: crate::cache::response_surrogate_keys(headers),
     validators,
   };
+  Some((tee, commit))
+}
 
-  // Pump `chunk_rx` in a dedicated task rather than coupling commit to the
-  // visitor `Body` stream being polled past the final byte. With a known
-  // `Content-Length`, hyper stops polling the response body the moment the
-  // last byte is emitted and drops the stream without polling for `None`; a
-  // spawned pump still observes `chunk_rx` closing cleanly on `ResponseEnd`,
-  // commits the staged memory/disk entry, and only then releases
-  // `single_flight` (so an immediate follow-up request coalesces onto the
-  // newly committed entry) and closes `out_tx`.
+/// Hands a streamed body to the visitor, storing it on the way when there is
+/// a `tee`, and holds `single_flight` until it is stored or given up on.
+///
+/// Pumps `chunk_rx` in a dedicated task rather than coupling the commit to the
+/// visitor `Body` being polled past the final byte. With a known
+/// `Content-Length`, hyper stops polling the response body the moment the last
+/// byte is emitted and drops the stream without polling for `None`; a spawned
+/// pump still observes `chunk_rx` closing cleanly on `ResponseEnd`, commits
+/// the staged memory/disk entry, and only then releases `single_flight` (so an
+/// immediate follow-up request coalesces onto the newly committed entry) and
+/// closes `out_tx`.
+pub(crate) fn deliver(
+  mut chunk_rx: tokio::sync::mpsc::Receiver<Result<BodyFrame, std::io::Error>>,
+  tee: Option<(CacheTeeWriter, StreamTeeCommit)>,
+  delivery: Delivery,
+  mut single_flight: Option<CacheSingleFlight>,
+  stream_slot: Option<StreamSlot>,
+) -> Body {
   let (out_tx, out_rx) = tokio::sync::mpsc::channel::<Result<BodyFrame, std::io::Error>>(32);
   tokio::spawn(async move {
-    let mut chunk_rx = chunk_rx;
-    let mut tee = Some(tee);
-    let mut single_flight = single_flight;
-    let mut aborted = false;
+    let (mut tee, commit) = tee.unzip();
+    // `None` once the visitor has left, or has every byte they asked for.
+    let mut visitor = Some(out_tx);
+    let mut alone: Option<tokio::sync::SemaphorePermit<'static>> = None;
+    let mut offset = 0u64;
+    let mut complete = false;
 
-    while let Some(item) = chunk_rx.recv().await {
+    loop {
+      let item = match (&visitor, delivery.finish_alone) {
+        // Noticed here and not at the next chunk, which an origin that went
+        // quiet never sends.
+        (Some(tx), Some(_)) => tokio::select! {
+          biased;
+          item = chunk_rx.recv() => item,
+          () = tx.closed() => {
+            visitor = None;
+            continue;
+          }
+        },
+        // Nobody is left to hang up on that origin.
+        (None, Some(idle)) => match tokio::time::timeout(idle, chunk_rx.recv()).await {
+          Ok(item) => item,
+          Err(_) => break,
+        },
+        // A visitor with every byte hangs up too, before the end of the
+        // stream is seen here, so it does not count as leaving.
+        _ => chunk_rx.recv().await,
+      };
       match item {
-        Ok(BodyFrame::Data(bytes)) => {
+        None => {
+          complete = true;
+          break;
+        }
+        Some(Ok(BodyFrame::Data(bytes))) => {
           if bytes.is_empty() {
             continue;
           }
-          if let Some(ref mut t) = tee {
+          if let Some(t) = tee.as_mut() {
             t.write_chunk(&bytes).await;
           }
-          if out_tx.send(Ok(BodyFrame::Data(bytes))).await.is_err() {
-            // Visitor disconnected mid-stream while more body bytes are still
-            // arriving: abort caching and drop `chunk_rx` to stop upstream.
-            aborted = true;
-            if let Some(mut t) = tee.take() {
-              t.abandon();
+          let start = offset;
+          offset += bytes.len() as u64;
+          if let Some(tx) = &visitor {
+            let part = cut_chunk(&bytes, start, delivery.cut);
+            let left = tx.is_closed()
+              || (!part.is_empty() && tx.send(Ok(BodyFrame::Data(part))).await.is_err());
+            if left || delivery.cut.is_some_and(|(_, last)| offset > last) {
+              visitor = None;
             }
-            single_flight.take();
-            break;
+          }
+          if visitor.is_none() {
+            let storing = tee.as_ref().is_some_and(CacheTeeWriter::is_storing);
+            if storing && delivery.finish_alone.is_some() && alone.is_none() {
+              alone = FINISHING_ALONE.try_acquire().ok();
+            }
+            if !storing || alone.is_none() {
+              // Dropping `chunk_rx` is what stops the origin.
+              break;
+            }
           }
         }
-        Ok(BodyFrame::Trailers(trailers)) => {
-          aborted = true;
-          if let Some(mut t) = tee.take() {
-            t.abandon();
+        Some(Ok(BodyFrame::Trailers(trailers))) => {
+          // A body with trailers is not stored: a hit could not repeat them.
+          tee = None;
+          single_flight = None;
+          if let Some(tx) = &visitor {
+            let _ = tx.send(Ok(BodyFrame::Trailers(trailers))).await;
           }
-          single_flight.take();
-          let _ = out_tx.send(Ok(BodyFrame::Trailers(trailers))).await;
         }
-        Err(e) => {
-          aborted = true;
-          if let Some(mut t) = tee.take() {
-            t.abandon();
+        Some(Err(e)) => {
+          tee = None;
+          single_flight = None;
+          if let Some(tx) = &visitor {
+            let _ = tx.send(Err(e)).await;
           }
-          single_flight.take();
-          let _ = out_tx.send(Err(e)).await;
           break;
         }
       }
     }
 
-    if !aborted && let Some(t) = tee.take() {
-      commit_finished_tee(t.finish().await, commit).await;
+    if complete && let (Some(tee), Some(commit)) = (tee.take(), commit) {
+      commit_finished_tee(tee.finish().await, commit).await;
     }
+    // An unfinished tee removes its temporary file as it goes, before the
+    // next request is let in to start its own.
+    drop(tee);
     drop(single_flight);
-    drop(out_tx);
+    drop(visitor);
   });
 
   passthrough_stream(out_rx, stream_slot)

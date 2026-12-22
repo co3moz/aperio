@@ -246,7 +246,8 @@ pub enum RangeMode {
   Full,
   /// Aligned range-slice caching: split requests into fixed-size aligned
   /// chunks (`slice_size`, default `4MB`) cached and revalidated independently
-  /// on disk.
+  /// on disk. A file whose origin does not support `Range` is downloaded and
+  /// stored whole instead, and visitors' ranges are cut from it.
   Slice,
   /// Requests carrying a `Range` header bypass the cache.
   Off,

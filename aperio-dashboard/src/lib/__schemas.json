@@ -1580,7 +1580,7 @@
                     "const": "full"
                   },
                   {
-                    "description": "Aligned range-slice caching: split requests into fixed-size aligned\nchunks (`slice_size`, default `4MB`) cached and revalidated independently\non disk.",
+                    "description": "Aligned range-slice caching: split requests into fixed-size aligned\nchunks (`slice_size`, default `4MB`) cached and revalidated independently\non disk. A file whose origin does not support `Range` is downloaded and\nstored whole instead, and visitors' ranges are cut from it.",
                     "type": "string",
                     "const": "slice"
                   },
@@ -1646,7 +1646,7 @@
                 "const": "full"
               },
               {
-                "description": "Aligned range-slice caching: split requests into fixed-size aligned\nchunks (`slice_size`, default `4MB`) cached and revalidated independently\non disk.",
+                "description": "Aligned range-slice caching: split requests into fixed-size aligned\nchunks (`slice_size`, default `4MB`) cached and revalidated independently\non disk. A file whose origin does not support `Range` is downloaded and\nstored whole instead, and visitors' ranges are cut from it.",
                 "type": "string",
                 "const": "slice"
               },

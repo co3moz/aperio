@@ -131,34 +131,30 @@ export class TieredCacheSpec extends Test({
   }
 
   async aFileFromAnOriginWithoutRangeIsCachedWholeUnderASliceRule() {
-    const first = await this.server._fetch('/slices/no-range.bin', { host: HOST })
-    assert.equal(first.status, 200)
-    assert.equal(first.headers['x-aperio-cache'], 'miss')
-    assert.equal(Buffer.compare(first.bytes, this.backend._slice600k), 0)
+    // The origin sends all of it for any range; the visitor gets theirs.
+    const range = async (from: number, to: number) => {
+      const res = await this.server._fetch('/slices/no-range.bin', {
+        host: HOST,
+        headers: { range: `bytes=${from}-${to}` },
+      })
+      assert.equal(res.status, 206)
+      assert.equal(res.headers['content-range'], `bytes ${from}-${to}/${600 * 1024}`)
+      assert.equal(
+        Buffer.compare(res.bytes, this.backend._slice600k.subarray(from, to + 1)),
+        0,
+      )
+      return res.headers['x-aperio-cache']
+    }
+    assert.equal(await range(1_000, 1_999), 'miss')
 
-    // Stored as the last byte leaves, so the hit may be a moment behind.
-    await waitFor(
-      async () => {
-        const res = await this.server._fetch('/slices/no-range.bin', { host: HOST })
-        return res.headers['x-aperio-cache'] === 'hit'
-      },
-      { timeoutMs: 5_000, intervalMs: 100, label: 'the whole file served from disk' },
-    )
-    const asked = this.backend._unslicedOriginFetches
-
-    // A range is cut from the stored file, not asked of the origin.
-    const partial = await this.server._fetch('/slices/no-range.bin', {
-      host: HOST,
-      headers: { range: 'bytes=1000-1999' },
-    })
-    assert.equal(partial.status, 206)
-    assert.equal(partial.headers['x-aperio-cache'], 'hit')
-    assert.equal(partial.headers['x-aperio-cache-tier'], 'persistent')
-    assert.equal(
-      Buffer.compare(partial.bytes, this.backend._slice600k.subarray(1_000, 2_000)),
-      0,
-    )
-    assert.equal(this.backend._unslicedOriginFetches, asked)
+    // Everything after it, whole or in part, comes from the stored file.
+    assert.equal(await range(300_000, 400_000), 'hit')
+    const full = await this.server._fetch('/slices/no-range.bin', { host: HOST })
+    assert.equal(full.status, 200)
+    assert.equal(full.headers['x-aperio-cache'], 'hit')
+    assert.equal(full.headers['x-aperio-cache-tier'], 'persistent')
+    assert.equal(Buffer.compare(full.bytes, this.backend._slice600k), 0)
+    assert.equal(this.backend._unslicedOriginFetches, 1, 'the origin was asked once')
   }
 
   async persistentDiskCacheSurvivesServerRestartAndSupportsTierPurge() {
