@@ -15,8 +15,9 @@
 //! - If the origin's ETag changes while assembling multiple slices, all
 //!   sibling slices under `parent_key` are purged immediately and the stream
 //!   aborts rather than mixing bytes from two object versions.
-//! - If the origin ignores `Range` and replies `200 OK`, the response is
-//!   served and cached directly as a full persistent object without re-fetching.
+//! - If the origin ignores `Range` and replies `200 OK`, the visitor's range is
+//!   cut from that reply while all of it is stored (`whole`), and requests
+//!   after it are answered from the stored object, not sliced.
 
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -34,12 +35,15 @@ use crate::cache::{
 use crate::routing::select::SelectedClient;
 use crate::state::{AppState, BodyFrame, PendingRequest, TunnelResponse};
 
+mod whole;
+
 /// Result of attempting to serve a request via aligned range-slice caching.
 pub(crate) enum SliceOutcome {
   /// The request was completely answered (200, 206, 304, 416, or fallback 200).
   Served(Response),
-  /// Slice mode does not apply (persistent disk cache disabled or unsupported
-  /// multi-range request): continue on the regular full-object cache path.
+  /// Slice mode does not apply (persistent disk cache disabled, unsupported
+  /// multi-range request, or an object already stored whole): continue on the
+  /// regular full-object cache path.
   Fallback,
 }
 
@@ -162,6 +166,12 @@ pub(crate) async fn try_serve_sliced(
   let Some(visitor_range) = parse_visitor_range(headers) else {
     return SliceOutcome::Fallback;
   };
+  // Stored whole, because its origin answered a slice with all of it. The
+  // full-object path serves and revalidates that entry, ranges included;
+  // asking for a slice again would only fetch and store all of it again.
+  if whole::stored_or_soon(state, &disk, ctx).await {
+    return SliceOutcome::Fallback;
+  }
 
   let base_headers = build_slice_origin_headers(
     state,
@@ -237,11 +247,12 @@ pub(crate) async fn try_serve_sliced(
         SliceFetchOutcome::Ready(s) => s,
         SliceFetchOutcome::NonSliceResponse(res) => {
           return SliceOutcome::Served(
-            serve_non_slice_fallback(
+            whole::serve_whole(
               state,
               selected,
               ctx,
               res,
+              headers,
               method_str,
               uri_str,
               request_host,
@@ -257,11 +268,12 @@ pub(crate) async fn try_serve_sliced(
     }
     SliceFetchOutcome::NonSliceResponse(res) => {
       return SliceOutcome::Served(
-        serve_non_slice_fallback(
+        whole::serve_whole(
           state,
           selected,
           ctx,
           res,
+          headers,
           method_str,
           uri_str,
           request_host,
@@ -956,96 +968,6 @@ async fn dispatch_slice_request(
     .await
     .ok()
     .and_then(Result::ok)
-}
-
-/// Serves a non-206 origin response (such as `200 OK` when an origin does not
-/// support `Range`, or `404`/`416`) without re-fetching it. When the response
-/// is `200 OK` and cacheable, stores it in the full-object persistent cache.
-#[allow(clippy::too_many_arguments)]
-async fn serve_non_slice_fallback(
-  state: &Arc<AppState>,
-  selected: &SelectedClient,
-  ctx: &ResolvedRequestCache,
-  mut tunnel_res: TunnelResponse,
-  method_str: &str,
-  uri_str: &str,
-  request_host: Option<&str>,
-  start_time: Instant,
-) -> Response {
-  let status_code =
-    StatusCode::from_u16(tunnel_res.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-  let mut builder = Response::builder()
-    .status(status_code)
-    .header("x-aperio-cache", "miss");
-
-  let mut visitor_headers = tunnel_res.headers.clone();
-  crate::cache::apply_browser_ttl(&mut visitor_headers, ctx.browser_ttl());
-  for (k, v) in visitor_headers.iter() {
-    let lower = k.to_ascii_lowercase();
-    if matches!(
-      lower.as_str(),
-      "connection" | "keep-alive" | "transfer-encoding"
-    ) {
-      continue;
-    }
-    if let (Ok(name), Ok(val)) = (
-      HeaderName::from_bytes(k.as_bytes()),
-      HeaderValue::from_str(v),
-    ) {
-      builder = builder.header(name, val);
-    }
-  }
-
-  let (wire_bytes, body) = if let Some(chunk_rx) = tunnel_res.stream_rx.take() {
-    if ctx.head_only {
-      (0u64, Body::empty())
-    } else {
-      let body = wrap_stream_with_cache_tee(
-        state.clone(),
-        Some(ctx.clone()),
-        tunnel_res.status,
-        &tunnel_res.headers,
-        chunk_rx,
-        None,
-        None,
-      )
-      .await;
-      (0u64, body)
-    }
-  } else {
-    use base64::prelude::*;
-    let bytes: axum::body::Bytes = match tunnel_res.body_raw.take() {
-      Some(raw) => raw,
-      None => tunnel_res
-        .body
-        .as_deref()
-        .and_then(|b| BASE64_STANDARD.decode(b).ok())
-        .unwrap_or_default()
-        .into(),
-    };
-    let _ =
-      store_buffered_response(state, ctx, tunnel_res.status, &tunnel_res.headers, &bytes).await;
-    if ctx.head_only {
-      (0u64, Body::empty())
-    } else {
-      (bytes.len() as u64, Body::from(bytes))
-    }
-  };
-
-  record_slice_telemetry(
-    state,
-    selected,
-    method_str,
-    uri_str,
-    request_host,
-    tunnel_res.status,
-    wire_bytes,
-    start_time,
-  )
-  .await;
-  builder
-    .body(body)
-    .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "slice fallback error").into_response())
 }
 
 fn build_slice_origin_headers(

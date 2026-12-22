@@ -211,6 +211,12 @@ impl CacheTeeWriter {
     }
   }
 
+  /// False once nothing will come of it: the body outgrew its cap, or a write
+  /// failed.
+  pub(crate) fn is_storing(&self) -> bool {
+    !matches!(self.state, TeeState::Abandoned)
+  }
+
   /// Finalizes the tee after a clean end-of-stream (`ResponseEnd`), flushing
   /// any buffered disk bytes and returning the ready payload for commit.
   pub(crate) async fn finish(mut self) -> TeeFinished {

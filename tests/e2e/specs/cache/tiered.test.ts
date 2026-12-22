@@ -130,6 +130,33 @@ export class TieredCacheSpec extends Test({
     assert.equal(this.backend._sliceOriginFetches - before, 3, 'zero extra origin hits')
   }
 
+  async aFileFromAnOriginWithoutRangeIsCachedWholeUnderASliceRule() {
+    // The origin sends all of it for any range; the visitor gets theirs.
+    const range = async (from: number, to: number) => {
+      const res = await this.server._fetch('/slices/no-range.bin', {
+        host: HOST,
+        headers: { range: `bytes=${from}-${to}` },
+      })
+      assert.equal(res.status, 206)
+      assert.equal(res.headers['content-range'], `bytes ${from}-${to}/${600 * 1024}`)
+      assert.equal(
+        Buffer.compare(res.bytes, this.backend._slice600k.subarray(from, to + 1)),
+        0,
+      )
+      return res.headers['x-aperio-cache']
+    }
+    assert.equal(await range(1_000, 1_999), 'miss')
+
+    // Everything after it, whole or in part, comes from the stored file.
+    assert.equal(await range(300_000, 400_000), 'hit')
+    const full = await this.server._fetch('/slices/no-range.bin', { host: HOST })
+    assert.equal(full.status, 200)
+    assert.equal(full.headers['x-aperio-cache'], 'hit')
+    assert.equal(full.headers['x-aperio-cache-tier'], 'persistent')
+    assert.equal(Buffer.compare(full.bytes, this.backend._slice600k), 0)
+    assert.equal(this.backend._unslicedOriginFetches, 1, 'the origin was asked once')
+  }
+
   async persistentDiskCacheSurvivesServerRestartAndSupportsTierPurge() {
     const hitsBeforeRestart = this.backend._hitsFor('/blobs/large.bin')
     await this.server._restart()

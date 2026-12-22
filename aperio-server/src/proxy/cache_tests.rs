@@ -574,6 +574,9 @@ rules:
       mode: default
       default: 1h
       browser: 10m
+  '/slices/*':
+    enabled: true
+    range: slice
 "#;
   let policy: ServiceCache = serde_yaml::from_str(yaml).unwrap();
   let mut cfg = test_config();
@@ -639,6 +642,20 @@ rules:
     resolved.browser_ttl().map(|s| s.0),
     Some(Duration::from_secs(600))
   );
+
+  // A slice rule that names no storage still has the disk for large files.
+  let sliced = resolve_request_cache(
+    &state,
+    &selected,
+    "GET",
+    "/slices/movie.bin",
+    "/slices/movie.bin",
+    Some("app.example.com"),
+    &HeaderMap::new(),
+    None,
+  )
+  .expect("the slices rule caches");
+  assert_eq!(sliced.storage, CacheStorage::Auto);
 
   // Authorization is NEVER cached even with ignore_cookies: true.
   let mut with_auth = with_cookie.clone();

@@ -4,6 +4,16 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Changed
+
+- **Visitors can ask for a range of a file whose origin cannot serve one.** Under `range: slice` the server cuts the range out of the whole file the origin sends and answers `206`, from the first request on, and says `Accept-Ranges: bytes` for it. That download is finished and stored even when the visitor leaves (a cancelled download, a `curl -i`), so the file does not wait for somebody to read it to the end. It is one download per file, with other requests waiting up to `cache.lock_timeout` for it, at most sixteen go on without a visitor at a time, and one whose origin sends nothing for `gateway.response_timeout` is given up.
+
+### Fixed
+
+- **`range: slice` caches files from an origin that does not support `Range`.** Such an origin answers the request for a slice with the whole file, which the server stored on disk and then never looked for: every request was a `miss`, fetched the whole file through the tunnel and wrote it to disk again. The stored file now answers the requests after it and is revalidated with the origin's `ETag` like any other entry. A rule that names no `storage` keeps such a file on disk when it is too large for memory, where its slices would have gone.
+
 ## [0.14.3] - 2026-12-22
 
 ### Fixed
