@@ -7,6 +7,15 @@ set -e
 
 systemd-sysusers /usr/lib/sysusers.d/aperio-server.conf >/dev/null 2>&1 || true
 systemd-tmpfiles --create /usr/lib/tmpfiles.d/aperio-server.conf >/dev/null 2>&1 || true
+
+# The package asks for these to belong to the `aperio` group, which on a first
+# install does not exist until the line above: they were unpacked as root's,
+# and the service could not read its own first-start file.
+for f in /etc/aperio/aperio-server.env /etc/aperio/server-init.yaml; do
+  if [ -f "$f" ] && [ "$(stat -c %G "$f")" = root ]; then
+    chgrp aperio "$f" || true
+  fi
+done
 systemctl daemon-reload >/dev/null 2>&1 || true
 
 # On upgrade, restart what was already running; on first install, say what to do.
