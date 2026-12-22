@@ -368,7 +368,7 @@ pub(crate) fn build_specs(
         .map(|b| b.0 as usize)
         .filter(|b| *b > 0)
         .unwrap_or(usize::MAX),
-      reload_drain_secs: settings.reload_drain_secs,
+      reload_drain: settings.reload_drain,
       retry_attempts: retry.attempts.unwrap_or(profile_retry.0).clamp(1, 10),
       retry_backoff_ms: retry
         .delay
@@ -456,8 +456,10 @@ pub(crate) fn build_specs(
   validate_tls_floors(&specs)?;
   group_multiplexed(&mut specs)?;
   allocate_bandwidth(&mut specs, budget_bps);
-  settle_multiplexed_bandwidth(&mut specs);
   size_default_pools(&mut specs);
+  // What a shared connection announces is settled by the fleet, which knows
+  // who ends up sharing with whom once connections are already running
+  // (`settle_multiplexed_bandwidth`).
   Ok(specs)
 }
 

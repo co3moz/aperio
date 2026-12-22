@@ -738,8 +738,8 @@ async fn a_client_cannot_climb_above_the_limit_it_first_announced() {
   // The band is the operator's: this lowers a ceiling under pressure, it does
   // not raise one. Without the clamp a peer could announce an ever-growing
   // number and talk its way into more concurrency than its config asked for,
-  // and a legitimate raise already arrives the right way, a config reload
-  // respawns the connection and the new number becomes the new ceiling.
+  // and a legitimate raise already arrives the right way: a client whose file
+  // changed opens another connection for it, where the new number is the first.
   let state = Arc::new(test_state());
   let url = start_server(state.clone()).await;
   let mut ws = connect(&url, "test").await;

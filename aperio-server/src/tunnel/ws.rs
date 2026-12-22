@@ -438,6 +438,12 @@ fn service_of(declared_id: &str) -> &str {
 /// matters: two clients that happen to choose the same `client_id` base are
 /// still two processes, and neither should be able to spend the other's
 /// allowance.
+///
+/// A draining connection is not counted: it takes no new work, and what it
+/// stays open for is the sockets visitors already have on it. Counted, a few
+/// configuration reloads with a long-lived socket each would leave a client
+/// no connection to serve with. For the same reason it is not refused itself,
+/// though its heartbeats go on and its replacement has taken its place.
 fn service_connection_over_ceiling(
   clients: &std::collections::HashMap<String, ClientHandle>,
   own_connection_id: &str,
@@ -445,11 +451,18 @@ fn service_connection_over_ceiling(
   declared_id: &str,
   ceiling: u32,
 ) -> bool {
+  if clients
+    .get(own_connection_id)
+    .is_some_and(|own| own.draining)
+  {
+    return false;
+  }
   let service = service_of(declared_id);
   let siblings = clients
     .iter()
     .filter(|(id, handle)| {
       id.as_str() != own_connection_id
+        && !handle.draining
         && handle.instance_group.as_deref() == instance_group
         && handle
           .declared_client_id

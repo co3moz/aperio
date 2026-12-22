@@ -112,7 +112,7 @@ pub(crate) fn settings_from(assembled: layers::Assembled) -> Result<ClientSettin
     scaling: config.scaling.clone(),
     requires: config.requires.clone().unwrap_or_default(),
     idle_timeout: config.idle_timeout.map(|s| s.as_secs()).filter(|s| *s > 0),
-    reload_drain_secs: config.reload_drain.map(|s| s.as_secs()).unwrap_or(10),
+    reload_drain: config.reload_drain.map(|s| s.0),
     bandwidth: nonempty(config.bandwidth.clone()),
     max_message_size: config
       .max_message_size

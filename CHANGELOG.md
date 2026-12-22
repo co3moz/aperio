@@ -4,6 +4,20 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Changed
+
+- **Editing `aperio.yaml` touches only the services the edit changed.** The client used to replace every connection whenever the file was saved, even for a comment, which ended every open WebSocket and TCP session through it. It now compares the file with what is running. A service that did not change is left alone, along with the connection it is on. One that was added, changed or removed is updated on the connection that is already up, and what is open on a changed service carries on as it was opened. The log says what a reload found, such as `added shop; changed admin`. This works with any 0.14 server.
+- **Breaking: a connection that a reload replaces stays open until what is on it has finished.** Changing the server, the token or anything else a connection is opened with still needs a new connection. The old one was closed after `reload_drain`, `10s` by default, and WebSockets and TCP sessions did not get even that. It now takes nothing new and closes when its last request or socket ends, which may be hours later. Write `reload_drain: 10s` to limit it. A service that was removed still has `10s` by default, and its sockets now get that time too.
+- **A new configuration the server refuses no longer takes down the one that works.** When the new connection was not up within ten seconds, for example because of a wrong token or a missing server module, the client closed the old one anyway and served nothing. The old connection now serves until the new one is up. If the server has no room for both, the old one closes at the first moment nothing is open on it.
+
+### Fixed
+
+- **A connection pool that shrinks no longer ends open WebSockets.** A service on a connection of its own opens more under load and gives them back two minutes after the load drops, and every WebSocket and TCP session on the one it gave back was cut off. That connection now closes when they have ended.
+- **A client can publish messages after a configuration reload.** The connection that was replaced took the new one's place on the message bus with it as it closed, so publishing failed with `no tunnel connection is up to publish on`, and messages at QoS 1 were not acknowledged, until the client next reconnected.
+- **A server no longer holds a client's new connection to its old one.** A connection that is closing still counted towards `limits.connections_per_service`, and still decided the `access`, `allowed_ips` and `denied` of its routes, so a new connection that said something else about a route was refused. With old connections now staying open for their sockets, upgrade the server too: against an older one, a reload that changes the token can leave a service refused for as long as the old connection lasts, if the two tokens differ in whether they may publish public services.
+
 ## [0.14.4] - 2026-12-22
 
 ### Changed

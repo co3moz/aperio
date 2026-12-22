@@ -329,6 +329,9 @@ pub(crate) async fn handle_upgrade_request(
   let backend_writer = tokio::spawn(async move {
     loop {
       tokio::select! {
+          // The abort is sent just before the relay's sender goes away, and
+          // only the abort says goodbye to the backend.
+          biased;
           _ = abort_rx.recv() => {
               // Stream is being closed
               let _ = backend_sender.send(Message::Close(None)).await;
@@ -372,7 +375,11 @@ pub(crate) async fn handle_upgrade_request(
 }
 
 /// Sends an error UpgradeResponse to the server.
-async fn send_upgrade_error(stream_id: &str, tunnel_tx: &mpsc::Sender<Message>, status: u16) {
+pub(crate) async fn send_upgrade_error(
+  stream_id: &str,
+  tunnel_tx: &mpsc::Sender<Message>,
+  status: u16,
+) {
   let resp = TunnelMessage::UpgradeResponse {
     id: stream_id.to_string(),
     status,

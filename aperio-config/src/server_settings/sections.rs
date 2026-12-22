@@ -26,7 +26,8 @@ pub struct Limits {
   /// Tunnel connections at once. A client holds one per connection it runs:
   /// one for several services sharing it, which is their default, one per
   /// service that does not, and a few more for a pool under load while there
-  /// is room. A reload briefly wants two. Default `256`.
+  /// is room. A reload that has to replace a connection holds the old one too,
+  /// until what is open on it has finished. Default `256`.
   pub tunnels: u32,
   /// Parallel connections one client may open for one service; a token may
   /// lower it, never raise it. Default `16`.

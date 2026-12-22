@@ -137,10 +137,12 @@ pub struct FileConfig {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["5m"]))]
   pub idle_timeout: Option<Span>,
-  /// How long in-flight requests may finish when a configuration reload
-  /// stops a service, before its tunnel connection is dropped. The client
-  /// announces `Draining` first, so the server sends it nothing new while it
-  /// finishes. `0s` drops the connection immediately. Default: `10s`.
+  /// How long the requests, WebSockets and TCP sessions already open may go
+  /// on when a configuration reload ends what they are on: a service that was
+  /// removed, or a tunnel connection that had to be replaced. Nothing new is
+  /// sent there meanwhile, and `0s` ends them at once. A service that stays
+  /// or changes ends nothing. Default: `10s` for a removed service, and as
+  /// long as they last on a replaced connection.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["10s"]))]
   pub reload_drain: Option<Span>,

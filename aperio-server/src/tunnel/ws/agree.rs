@@ -11,7 +11,9 @@
 //! whose policy for a route differs from one already serving that route is
 //! refused, kept out of routing, and told why in its own log. It is asked again
 //! on every heartbeat, so it serves as soon as the disagreement is gone, either
-//! because it changed or because the other side left. The policy is the
+//! because it changed or because the other side left. A connection that is
+//! draining has left as far as this goes: it takes no visitor any more, and it
+//! may stay open for hours for the sockets already on it. The policy is the
 //! route's `access`, `allowed_ips` and `denied`; where a site's `access` covers
 //! the route, the site decides who reaches it and only the other two have to
 //! agree.
@@ -94,7 +96,7 @@ pub(super) fn settle(
   clients: &mut HashMap<String, ClientHandle>,
   client_id: &str,
 ) -> Vec<Refusal> {
-  let Some(this) = clients.get(client_id) else {
+  let Some(this) = clients.get(client_id).filter(|c| !c.draining) else {
     return Vec::new();
   };
   let cfg = state.config();
@@ -105,7 +107,7 @@ pub(super) fn settle(
       let mine = RoutePolicy::of(s);
       clients
         .iter()
-        .filter(|(id, c)| id.as_str() != client_id && !c.awaiting_declaration())
+        .filter(|(id, c)| id.as_str() != client_id && !c.awaiting_declaration() && !c.draining)
         .flat_map(|(id, c)| c.services.iter().map(move |t| (id, c, t)))
         // Only a service that is itself serving the route speaks for it.
         .filter(|(_, _, t)| t.policy_conflict.is_none())

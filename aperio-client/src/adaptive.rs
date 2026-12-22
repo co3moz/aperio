@@ -208,11 +208,17 @@ impl Adaptive {
   }
 }
 
-/// Runs the window loop for one service.
-pub(crate) fn spawn(adaptive: Arc<Adaptive>, label: String) {
+/// Runs the window loop for one service, for as long as something still uses
+/// its limit. A configuration reload may replace the service, and the loop of
+/// the version it replaced has nothing left to move.
+pub(crate) fn spawn(adaptive: &Arc<Adaptive>, label: String) {
+  let adaptive = Arc::downgrade(adaptive);
   tokio::spawn(async move {
     loop {
       tokio::time::sleep(WINDOW).await;
+      let Some(adaptive) = adaptive.upgrade() else {
+        return;
+      };
       if let Some(now) = adaptive.tick() {
         tracing::info!(
           "[{label}] adaptive concurrency: announcing {} of {} (backend queueing)",

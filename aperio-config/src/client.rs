@@ -382,7 +382,7 @@ pub struct ServiceLimits {
 ///
 /// The record outlives the client process on purpose: the whole point of
 /// `min: 0` is that the server can call this URL when nothing is running.
-#[derive(Deserialize, Serialize, Debug, Clone, JsonSchema)]
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScalingDecl {
   /// Endpoint the server POSTs to when it wants more capacity. HTTPS only

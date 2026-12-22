@@ -42,6 +42,14 @@ impl Drop for PoolConnection {
   }
 }
 
+/// Two of these are equal when they are the same counter: what one holds is a
+/// reading of the moment, not part of what a service was configured to be.
+impl PartialEq for PoolLoad {
+  fn eq(&self, other: &Self) -> bool {
+    std::ptr::eq(self, other)
+  }
+}
+
 impl PoolLoad {
   pub(crate) fn connection_up(&self) -> PoolConnection {
     self.ready.send_modify(|count| *count += 1);
@@ -103,9 +111,9 @@ pub(crate) enum Multiplex {
 }
 
 /// Everything a service needs to run, fully resolved. Built by `main` from
-/// the layered configuration; rebuilt (and the service respawned) on
-/// config hot-reload.
-#[derive(Clone, Debug)]
+/// the layered configuration, and built again when the file changes: the
+/// supervisor compares the two and touches the services that differ.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ServiceSpec {
   /// Handle from the `services:` list (None for the single default service).
   /// An identifier: a-z, 0-9 and `_`.
@@ -113,7 +121,7 @@ pub(crate) struct ServiceSpec {
   /// What to call it on screen, when the file said something friendlier.
   pub(crate) custom_name: Option<String>,
   /// Stable instance id announced to the server. Kept across reconnects
-  /// and config respawns so the server's failover `wait` mode keeps
+  /// and config reloads so the server's failover `wait` mode keeps
   /// recognizing this client.
   pub(crate) client_id: String,
   pub(crate) token: String,
@@ -141,10 +149,11 @@ pub(crate) struct ServiceSpec {
   pub(crate) pass_hostname: bool,
   /// `usize::MAX` = no limit.
   pub(crate) max_response_body: usize,
+  /// How long what is open may go on once a reload has asked for it to end,
+  /// when the file says (`reload_drain:`).
+  pub(crate) reload_drain: Option<Duration>,
   /// Backend resilience for this service: retry policy and circuit breaker,
   /// resolved from the entry with the top-level values as the fallback.
-  /// Seconds a config reload gives this service's in-flight requests.
-  pub(crate) reload_drain_secs: u64,
   pub(crate) retry_attempts: u32,
   pub(crate) retry_backoff_ms: u64,
   pub(crate) retry_all_methods: bool,
@@ -201,14 +210,15 @@ pub(crate) struct ServiceSpec {
   pub(crate) min_tls_version: Option<String>,
   /// Requests in flight across this service's whole pool, shared by every one
   /// of its connections because `ServiceSpec` is cloned per connection and the
-  /// `Arc` comes along. This is what the elastic supervisor reads; a config
-  /// reload rebuilds the specs and so starts the measurement over, which is
-  /// right, the pool it describes is a new one.
+  /// `Arc` comes along. This is what the elastic supervisor reads. A new
+  /// version of the service on the same connections takes it over, since the
+  /// pool it describes is the same one.
   pub(crate) pool_load: std::sync::Arc<PoolLoad>,
   pub(crate) priority: u32,
   /// Rate a single connection of this service announces, in bytes/second
   /// (None = unlimited). Already settled against the client-wide budget and
-  /// divided across `connections` by `allocate_bandwidth`.
+  /// divided across `connections` by `allocate_bandwidth`, and announced for
+  /// the whole connection when several services share one.
   pub(crate) bandwidth_bps: Option<u64>,
   /// The `bandwidth:` value as written in the config, kept so the client can
   /// report how it differs from what it ended up announcing.
@@ -473,101 +483,6 @@ pub(crate) async fn drain_inflight(shared: &Shared) {
 }
 
 /// Waits for in-flight requests to finish, giving up after `budget`.
-///
-/// Used with a long budget by process shutdown and a short one by a config
-/// reload, where the point is to finish what is in flight without holding the
-/// new configuration back for a stalled request.
-/// One proxied request's place in the in-flight counts: the process's, which
-/// the shutdown drain and the idle clock read, and the connection's, which a
-/// reload's drain reads (`planned_features.md` #156). Taken when the request
-/// is accepted and given back when this is dropped, so a panic on the
-/// forwarding path gives it back too; the bare `fetch_sub` at the end of the
-/// task it replaced did not, and one leaked count made every later drain wait
-/// out its whole budget.
-pub(crate) struct InflightGuard {
-  process: Arc<AtomicUsize>,
-  connection: Arc<AtomicUsize>,
-}
-
-impl InflightGuard {
-  pub(crate) fn enter(process: Arc<AtomicUsize>, connection: Arc<AtomicUsize>) -> InflightGuard {
-    process.fetch_add(1, Ordering::SeqCst);
-    connection.fetch_add(1, Ordering::SeqCst);
-    InflightGuard {
-      process,
-      connection,
-    }
-  }
-}
-
-impl Drop for InflightGuard {
-  fn drop(&mut self) {
-    self.process.fetch_sub(1, Ordering::SeqCst);
-    self.connection.fetch_sub(1, Ordering::SeqCst);
-  }
-}
-
-/// Waits for one connection's own in-flight requests to finish, up to
-/// `budget`. A reload closes one connection at a time, and what has to finish
-/// before it may close is what *it* is carrying: the process-wide count would
-/// hold it open for a sibling service's work, and a response that never ends
-/// (a live log, an event stream) would hold it open for the whole budget on
-/// every reload. That last one is still true of this connection's own such
-/// response, which is the honest limit of a drain, and why it is bounded.
-pub(crate) async fn drain_connection_inflight(inflight: &Arc<AtomicUsize>, budget: Duration) {
-  if budget.is_zero() {
-    return;
-  }
-  let deadline = Instant::now() + budget;
-  loop {
-    let n = inflight.load(Ordering::SeqCst);
-    if n == 0 {
-      info!("Drain complete for this connection.");
-      return;
-    }
-    if Instant::now() >= deadline {
-      warn!(
-        "Drain timeout with {} request(s) still in flight on this connection; closing anyway.",
-        n
-      );
-      return;
-    }
-    info!("Draining this connection: {} request(s) in flight...", n);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-  }
-}
-
-/// How long a drain waits for the server to acknowledge its `Draining`
-/// before counting what is in flight anyway. A round trip is milliseconds; a
-/// server that has not answered in this long is not going to, and the drain
-/// then does what it did before the acknowledgement existed.
-pub(crate) const DRAIN_ACK_BUDGET: Duration = Duration::from_secs(2);
-
-/// Waits until a Pong newer than `after` has been recorded, or `budget` is
-/// spent. The dispatch loop stamps `last_pong` when it reads a Pong, so a
-/// stamp past `after` means the server has read and answered everything the
-/// heartbeat sent at `after` was queued behind.
-pub(crate) async fn wait_for_pong_after(
-  last_pong: &Arc<tokio::sync::Mutex<Instant>>,
-  after: Instant,
-  budget: Duration,
-) -> bool {
-  let deadline = Instant::now() + budget;
-  loop {
-    if *last_pong.lock().await > after {
-      return true;
-    }
-    if Instant::now() >= deadline {
-      warn!(
-        "No Pong within {:?} of announcing the drain; counting what is in flight anyway.",
-        budget
-      );
-      return false;
-    }
-    tokio::time::sleep(Duration::from_millis(10)).await;
-  }
-}
-
 pub(crate) async fn drain_inflight_for(shared: &Shared, budget: Duration) {
   if budget.is_zero() {
     return;
@@ -614,8 +529,8 @@ pub(crate) async fn exit_if_shutting_down(shared: &Shared) {
 /// the worst way to learn that something worked as designed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AbortReason {
-  /// The supervisor asked for this connection to end: a config reload, a
-  /// shutdown, or an elastic pool retiring it because the load dropped.
+  /// The connection ended the way it was asked to: a config reload that
+  /// replaced it, or an elastic pool retiring it because the load dropped.
   Requested,
   /// No Pong inside the liveness window; the link is presumed gone.
   Liveness,
@@ -624,67 +539,3 @@ pub(crate) enum AbortReason {
 #[cfg(test)]
 #[path = "spec_tests.rs"]
 mod tests;
-
-/// One service, and everything this connection needs to serve it.
-///
-/// These were five `Vec`s walked in lockstep by the same service index:
-/// `specs`, `healths`, `local_limiters`, `adaptives` and
-/// `visitor_auth_policies`. Nothing said they were the same length, so
-/// `run_service` opened with a runtime check that they were, and a caller that
-/// got it wrong would otherwise have surfaced as an out-of-range panic six
-/// hundred lines in.
-///
-/// One list of one struct says it instead, and says it to the compiler. The
-/// three derived fields are built here from the spec, so they cannot be built
-/// for a different service than the one they end up beside.
-pub(crate) struct ServiceRuntime {
-  pub(crate) spec: ServiceSpec,
-  /// Shared with this service's other parallel connections: the backend is
-  /// probed once per service, not once per connection.
-  pub(crate) health: BackendHealth,
-  /// Per service rather than per connection, because `max_concurrent:` is what
-  /// a *backend* will take: one service's slow backend must not hold up
-  /// permits another service's requests are waiting for.
-  pub(crate) limiter: Option<std::sync::Arc<tokio::sync::Semaphore>>,
-  /// The controller that moves `limiter` with backend pressure, when this
-  /// service asked for one (#65).
-  pub(crate) adaptive: Option<std::sync::Arc<crate::adaptive::Adaptive>>,
-  /// The `auth:` this service was written with, negotiated against each server
-  /// separately on every connect (#111).
-  pub(crate) visitor_auth_policy: Option<aperio_config::AuthSetting>,
-}
-
-impl ServiceRuntime {
-  /// Builds the derived state for one service. `health` comes from the
-  /// supervisor rather than from here, because it is shared across the
-  /// service's parallel connections and this is called once per connection.
-  pub(crate) fn new(spec: ServiceSpec, health: BackendHealth) -> Self {
-    let limiter = spec
-      .max_concurrent
-      .map(|n| std::sync::Arc::new(tokio::sync::Semaphore::new(n as usize)));
-    let adaptive = match (spec.adaptive_concurrency, &limiter, spec.max_concurrent) {
-      (true, Some(limiter), Some(configured)) => {
-        let adaptive =
-          std::sync::Arc::new(crate::adaptive::Adaptive::new(configured, limiter.clone()));
-        crate::adaptive::spawn(adaptive.clone(), spec.label());
-        Some(adaptive)
-      }
-      (true, _, _) => {
-        warn!(
-          "[{}] limits.adaptive_concurrency needs limits.concurrent_requests to be set; there is no number to move",
-          spec.label()
-        );
-        None
-      }
-      _ => None,
-    };
-    let visitor_auth_policy = spec.visitor_auth_policy.clone();
-    Self {
-      spec,
-      health,
-      limiter,
-      adaptive,
-      visitor_auth_policy,
-    }
-  }
-}

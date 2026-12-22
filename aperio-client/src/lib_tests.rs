@@ -82,9 +82,11 @@ pub(crate) fn svc(name: &str, yaml: &str) -> Service {
   }
 }
 
-/// The specs `yaml` builds into.
+/// The specs `yaml` builds into, as a first start announces them.
 pub(crate) fn specs(yaml: &str) -> Vec<ServiceSpec> {
-  build_specs(&settings(yaml), "base-id").unwrap_or_else(|e| panic!("{e}\n{yaml}"))
+  let mut specs = build_specs(&settings(yaml), "base-id").unwrap_or_else(|e| panic!("{e}\n{yaml}"));
+  settle_multiplexed_bandwidth(&mut specs);
+  specs
 }
 
 /// Why `yaml` does not build, from whichever stage refuses it.
@@ -105,6 +107,7 @@ pub(crate) fn a_pool_hands_out_the_lowest_free_connection_number() {
   // server's ceiling stands down by itself, so a pool of [1, 3] would have
   // been told to open "3" again: two clients answering to one id, which is
   // the ambiguity the per-connection suffix exists to prevent.
+  use crate::client::pool::next_connection_number;
   assert_eq!(next_connection_number([]), 1);
   assert_eq!(next_connection_number([1, 2, 3]), 4);
   assert_eq!(next_connection_number([1, 3]), 2);
@@ -796,36 +799,6 @@ fn settings_plain(yaml: &str) -> ClientSettings {
 }
 
 // ---------------------------------------------------------------------------
-// spawn_services
-// ---------------------------------------------------------------------------
-
-#[tokio::test]
-async fn test_spawn_services_derives_connection_ids() {
-  init_tracing();
-  let settings = base_with("defaults: {connections: 3}");
-  let specs = build_specs(&settings, "base-id").unwrap();
-  let shared = Shared {
-    shutting_down: Arc::new(AtomicBool::new(false)),
-    shutdown_notify: Arc::new(tokio::sync::Notify::new()),
-    inflight_requests: Arc::new(AtomicUsize::new(0)),
-    ready_services: watch::channel(std::collections::HashMap::new()).0,
-    otel_exports: None,
-    last_request_at: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-    messages: crate::pubsub::MessageBus::new(Vec::new()),
-  };
-  let running = spawn_services(&specs, &shared);
-  // One spec with connections: 3 → three service tasks.
-  assert_eq!(running.len(), 3);
-  // Cancel them all and let them wind down (they never connect).
-  for (cancel_tx, _) in &running {
-    let _ = cancel_tx.send(true);
-  }
-  for (_, task) in running {
-    let _ = tokio::time::timeout(Duration::from_secs(5), task).await;
-  }
-}
-
-// ---------------------------------------------------------------------------
 // log_spec
 // ---------------------------------------------------------------------------
 pub(crate) fn specs_with_deps(entries: &[(&str, &[&str])]) -> Vec<ServiceSpec> {
@@ -989,72 +962,6 @@ async fn await_dependencies_wakes_when_the_dependency_comes_up() {
     .expect("the waiter is woken by the dependency coming up")
     .unwrap();
   assert!(missing.is_empty());
-}
-
-// --- make before break on reload (planned_features.md #156) ------------------
-
-#[tokio::test]
-async fn reload_waits_for_unnamed_replacements_and_ignores_the_old_generation() {
-  let settings = base_settings();
-  let old = build_specs(&settings, "client").unwrap();
-  let old_connection = old[0].pool_load.connection_up();
-  let fresh = build_specs(&settings, "client").unwrap();
-  assert!(fresh[0].name.is_none());
-  let budget = Duration::from_millis(100);
-  assert_eq!(
-    wait_for_replacements(&fresh, budget).await,
-    vec![fresh[0].label()]
-  );
-  let pool = fresh[0].pool_load.clone();
-  let connection = tokio::spawn(async move {
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    pool.connection_up()
-  });
-  assert!(
-    wait_for_replacements(&fresh, Duration::from_secs(2))
-      .await
-      .is_empty()
-  );
-  let connection = connection.await.unwrap();
-  drop(connection);
-  assert_eq!(wait_for_replacements(&fresh, budget).await.len(), 1);
-  drop(old_connection);
-}
-
-#[tokio::test]
-async fn reload_requires_all_replacements_to_be_live_at_the_same_time() {
-  let settings = base_settings();
-  let first = build_specs(&settings, "first").unwrap().remove(0);
-  let second = build_specs(&settings, "second").unwrap().remove(0);
-  let first_pool = first.pool_load.clone();
-  let second_pool = second.pool_load.clone();
-  let specs = vec![first, second];
-
-  let first_connection = first_pool.connection_up();
-  let mut waiting = Box::pin(wait_for_replacements(&specs, Duration::from_secs(2)));
-  tokio::select! {
-    _ = &mut waiting => panic!("the second service is still offline"),
-    _ = tokio::time::sleep(Duration::from_millis(20)) => {}
-  }
-
-  drop(first_connection);
-  let second_connection = second_pool.connection_up();
-  tokio::select! {
-    _ = &mut waiting => panic!("the services were never live together"),
-    _ = tokio::time::sleep(Duration::from_millis(20)) => {}
-  }
-
-  let first_connection = first_pool.connection_up();
-  assert!(waiting.await.is_empty());
-  drop((first_connection, second_connection));
-}
-
-#[test]
-fn the_reload_handover_budget_is_bounded() {
-  // A replacement that cannot connect must not keep a superseded
-  // configuration running forever; ten seconds is the drain's own order.
-  assert!(RELOAD_HANDOVER_BUDGET >= Duration::from_secs(5));
-  assert!(RELOAD_HANDOVER_BUDGET <= Duration::from_secs(30));
 }
 
 #[tokio::test]

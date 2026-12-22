@@ -9,8 +9,8 @@ use super::*;
 /// Per-service backend-health state, shared by every parallel connection of a
 /// service (`connections: N`) so the backend is probed once per service, not
 /// once per connection. Every connection reports `healthy`/`probed` in its
-/// heartbeat; only the probe-owning connection drives the probe/gate that
-/// writes them, and `changed` wakes all connections when the verdict flips.
+/// heartbeat; the service's one [`Probe`] writes them, and `changed` wakes all
+/// connections when the verdict flips.
 #[derive(Clone)]
 pub(crate) struct BackendHealth {
   pub(crate) healthy: Arc<AtomicBool>,
@@ -89,24 +89,6 @@ impl ConnectionCeiling {
   pub(crate) fn permitted(&self) -> Option<u32> {
     *self.rx.borrow()
   }
-}
-
-/// The parts of a service's heartbeat declaration that move while the
-/// connection is up, so the loop that sends it knows exactly what to re-read.
-///
-/// Everything else a `ServiceDecl` carries is settled by the config, and a
-/// config change respawns the connection rather than editing it underneath.
-/// Keeping the three that do move in one value beside the templates is what
-/// stops a heartbeat mixing a fresh reading of one with a stale one of another.
-pub(crate) struct LiveDecl {
-  /// Written by this service's backend probe, read as a pair.
-  pub(crate) health: BackendHealth,
-  /// The number adaptive concurrency has arrived at, when it is running.
-  pub(crate) adaptive: Option<Arc<crate::adaptive::Adaptive>>,
-  /// How deep this service's connection pool is right now.
-  pub(crate) pool: std::sync::Arc<PoolLoad>,
-  /// What the file asked for, which is what a pool with no supervisor reports.
-  pub(crate) connections_configured: u32,
 }
 
 /// Most services this client will put on one connection.
@@ -203,45 +185,6 @@ pub(crate) fn negotiate_visitor_gate(
   GateNegotiation::Methods(specs)
 }
 
-/// The service a server-named dispatch is for, as an index into `specs`.
-///
-/// An index rather than the spec itself because the spec is only one of the
-/// things a request needs from its service: the concurrency limiter it waits
-/// on, the adaptive controller that reads that wait, and the pool counter it
-/// is counted in are all kept in lists beside `specs`, and one lookup that
-/// answers for all of them cannot disagree with itself.
-///
-/// The server matched a route to a service and put its name in the frame, so
-/// this is a lookup rather than a decision. A name this client does not carry
-/// falls back to the first service it *announced*, which is the only answer
-/// that keeps a connection serving: the alternative is dropping a request the
-/// server has already committed to, and the pairing that could produce it (a
-/// server naming a service the client withdrew in the same instant) resolves
-/// itself on the next heartbeat.
-///
-/// Announced, not simply first, because the two differ: a service whose visitor
-/// gate this server could not carry is held back, and falling back onto it
-/// would forward a request to a backend this connection deliberately did not
-/// offer.
-///
-/// `None` is every client before v8 and every connection carrying one service,
-/// where there is nothing to choose.
-pub(crate) fn service_for(
-  services: &[ServiceRuntime],
-  announced: &[usize],
-  named: &Option<String>,
-) -> usize {
-  let fallback = announced.first().copied().unwrap_or(0);
-  match named {
-    Some(name) => services
-      .iter()
-      .position(|s| s.spec.name.as_deref() == Some(name.as_str()))
-      .filter(|i| announced.contains(i))
-      .unwrap_or(fallback),
-    None => fallback,
-  }
-}
-
 /// Everything one service needs to forward a request to its backend.
 ///
 /// Built per service and per connection: per service because every value in it
@@ -335,9 +278,8 @@ pub(crate) fn forward_context(
 /// property of the *service* and of nothing else: it reads the spec, writes the
 /// service's shared health state, and never touches the socket. That is what
 /// lets a connection carrying several services start one of these per service.
-/// The ownership rule is unchanged, only the connection that owns a service's
-/// probes runs them, and the rest of that service's parallel connections report
-/// what these write.
+/// Started once per service, by its [`Probe`]; every connection carrying the
+/// service reports what these write.
 pub(crate) fn spawn_health_probe(
   spec: &ServiceSpec,
   health: &BackendHealth,

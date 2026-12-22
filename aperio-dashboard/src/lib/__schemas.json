@@ -264,7 +264,7 @@
         "x-reload": "restart"
       },
       "reload_drain": {
-        "description": "How long in-flight requests may finish when a configuration reload\nstops a service, before its tunnel connection is dropped. The client\nannounces `Draining` first, so the server sends it nothing new while it\nfinishes. `0s` drops the connection immediately. Default: `10s`.",
+        "description": "How long the requests, WebSockets and TCP sessions already open may go\non when a configuration reload ends what they are on: a service that was\nremoved, or a tunnel connection that had to be replaced. Nothing new is\nsent there meanwhile, and `0s` ends them at once. A service that stays\nor changes ends nothing. Default: `10s` for a removed service, and as\nlong as they last on a replaced connection.",
         "anyOf": [
           {
             "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
@@ -5341,7 +5341,7 @@
             "minimum": 0
           },
           "tunnels": {
-            "description": "Tunnel connections at once. A client holds one per connection it runs:\none for several services sharing it, which is their default, one per\nservice that does not, and a few more for a pool under load while there\nis room. A reload briefly wants two. Default `256`.",
+            "description": "Tunnel connections at once. A client holds one per connection it runs:\none for several services sharing it, which is their default, one per\nservice that does not, and a few more for a pool under load while there\nis room. A reload that has to replace a connection holds the old one too,\nuntil what is open on it has finished. Default `256`.",
             "type": "integer",
             "format": "uint32",
             "default": 256,

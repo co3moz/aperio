@@ -15,11 +15,11 @@ async fn parallel_connections_of_one_service_keep_their_own_writers() {
   let bus = MessageBus::new(vec![]);
   let (tx_a, mut rx_a) = mpsc::channel::<Message>(4);
   let (tx_b, mut rx_b) = mpsc::channel::<Message>(4);
-  bus.attach("client-a", tx_a).await;
-  bus.attach("client-a-c2", tx_b).await;
+  let a = bus.attach("client-a", tx_a).await;
+  let b = bus.attach("client-a-c2", tx_b).await;
 
   // The first connection goes away; the second is still there.
-  bus.detach("client-a").await;
+  bus.detach(&a).await;
   bus
     .publish("things/x", b"hi")
     .await
@@ -31,29 +31,30 @@ async fn parallel_connections_of_one_service_keep_their_own_writers() {
   assert!(rx_a.try_recv().is_err(), "the detached one gets nothing");
 
   // And with the last one gone, the refusal is true rather than premature.
-  bus.detach("client-a-c2").await;
+  bus.detach(&b).await;
   assert!(bus.publish("things/x", b"hi").await.is_err());
 }
 
 #[tokio::test]
-async fn one_connection_reconnecting_replaces_only_its_own_writer() {
-  // Replacing by id is still the right behaviour for a reconnect: the old
-  // writer belongs to a socket that is gone.
+async fn a_replaced_connection_leaving_does_not_take_its_replacement_along() {
+  // A reload brings the new connection up before the old one goes, and both
+  // announce the same client id. Keyed by that id, the old one's detach
+  // removed the new one's writer, and the client could not publish or
+  // acknowledge anything until its next reconnect.
   let bus = MessageBus::new(vec![]);
   let (tx_old, mut rx_old) = mpsc::channel::<Message>(4);
   let (tx_new, mut rx_new) = mpsc::channel::<Message>(4);
-  let (tx_sibling, mut rx_sibling) = mpsc::channel::<Message>(4);
-  bus.attach("client-a", tx_old).await;
-  bus.attach("client-a-c2", tx_sibling).await;
-  bus.attach("client-a", tx_new).await;
+  let old = bus.attach("client-a", tx_old).await;
+  let new = bus.attach("client-a", tx_new).await;
+  assert_ne!(old, new);
 
-  // A publish goes to the first writer that takes it, so drain by detaching
-  // the others one at a time and checking who was handed the message.
-  bus.detach("client-a-c2").await;
-  bus.publish("things/x", b"hi").await.unwrap();
-  assert!(rx_new.try_recv().is_ok(), "the reconnected writer is live");
-  assert!(rx_old.try_recv().is_err(), "the replaced one is not");
-  assert!(rx_sibling.try_recv().is_err(), "the sibling was detached");
+  bus.detach(&old).await;
+  bus
+    .publish("things/x", b"hi")
+    .await
+    .expect("the replacement is up");
+  assert!(rx_new.try_recv().is_ok());
+  assert!(rx_old.try_recv().is_err());
 }
 
 #[tokio::test]

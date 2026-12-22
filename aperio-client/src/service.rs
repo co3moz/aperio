@@ -1,14 +1,22 @@
 //! One tunnel connection, from the dial to the read loop: the reconnect loop,
 //! the heartbeat, the backend health probes and the forwarding state. The
-//! supervisor in `main` spawns one task per connection and respawns them (with
-//! freshly resolved settings) when the configuration file changes, which is how
-//! every setting, not just a subset, takes effect on hot-reload.
+//! supervisor spawns one task per connection and then talks to it: a changed
+//! configuration is a new list of services for the connection that is up, and
+//! only what a connection is opened with needs another one.
 //!
 //! Split by what each piece is about, leaving [`run_service`] itself here
 //! because it *is* the connection: the reconnect loop, the handshake, and the
 //! dispatch loop that reads a frame and finds the service it belongs to.
 //!
-//! - [`startup`] is the four gates a connection passes before its first dial.
+//! - [`member`] is what the supervisor hands a connection: the services it
+//!   carries, the link it is opened with, and how it is asked to go.
+//! - [`carried`] is that list on one connection, and how a frame finds its
+//!   service in it.
+//! - [`startup`] is the gates a connection passes before its first dial.
+//! - [`heartbeat`] is what the connection says about itself every few seconds,
+//!   and where a changed list and a request to go take effect.
+//! - [`open`] counts what is open on a connection, which is what its closing
+//!   waits on.
 //! - [`writer`] is the write half of an established connection, the mirror of
 //!   [`dispatch`].
 //! - [`spec`] is what a service is once the config has been resolved, plus the
@@ -25,16 +33,24 @@
 //!
 //! Everything is re-exported, so `crate::service::Thing` resolves where it did.
 
+pub(crate) mod carried;
 pub(crate) mod connect;
 pub(crate) mod device_key;
 pub(crate) mod dispatch;
+pub(crate) mod heartbeat;
+pub(crate) mod member;
+pub(crate) mod open;
 pub(crate) mod relay;
 pub(crate) mod spec;
 pub(crate) mod startup;
 pub(crate) mod writer;
 
+pub(crate) use carried::*;
 pub(crate) use connect::*;
 pub(crate) use device_key::*;
+pub(crate) use heartbeat::*;
+pub(crate) use member::*;
+pub(crate) use open::*;
 pub(crate) use relay::*;
 pub(crate) use spec::*;
 
@@ -65,30 +81,49 @@ use crate::tcp::{TcpStreamHandle, handle_tcp_open};
 use crate::udp::{UdpStreamHandle, handle_udp_open};
 use crate::upload::{Fed, UploadFeeder};
 
-/// Runs one tunnel connection, carrying every service in `services`, until the
-/// process shuts down or `cancel` fires.
-///
-/// `services` is one entry in the ordinary shape and several under `multiplex:
-/// true`. Each carries its own backend health, which the supervisor created so
-/// a service's parallel connections share it.
-/// `run_probe` is true only for the connection that owns those probes, the
-/// others just report what they write.
-pub(crate) async fn run_service(
-  services: Vec<ServiceRuntime>,
-  shared: Shared,
-  mut cancel: watch::Receiver<bool>,
-  run_probe: bool,
-  connection_index: u32,
-  ceiling: ConnectionCeiling,
-) {
-  let startup::Prepared {
-    spec,
-    label,
-    probe_tasks,
-  } = match startup::prepare(&services, &shared, run_probe, connection_index, &ceiling).await {
-    Some(p) => p,
-    None => return,
+/// What one connection's task runs on.
+pub(crate) struct Connection {
+  pub(crate) link: Link,
+  /// The services to carry, which the supervisor may change at any time.
+  pub(crate) members: watch::Receiver<Members>,
+  pub(crate) shared: Shared,
+  pub(crate) stop: watch::Receiver<Stop>,
+  /// This connection's number in its service's pool, from one.
+  pub(crate) index: u32,
+  pub(crate) ceiling: ConnectionCeiling,
+  pub(crate) progress: Arc<Progress>,
+}
+
+/// Runs one tunnel connection until the process shuts down or the supervisor
+/// asks it to go.
+pub(crate) async fn run_service(connection: Connection) {
+  let Connection {
+    link,
+    mut members,
+    shared,
+    mut stop,
+    index,
+    ceiling,
+    progress,
+  } = connection;
+  let first: Members = members.borrow_and_update().clone();
+  let ready = tokio::select! {
+    ready = startup::prepare(&first, &shared, index, &ceiling) => ready,
+    // Nothing is open yet, so there is nothing to wait for.
+    _ = asked_to_go(&mut stop) => false,
   };
+  if !ready {
+    return;
+  }
+  // The backend is probed from here on, connected or not: what a server is
+  // told on the first heartbeat is what is already known.
+  for member in first.iter() {
+    member.probe.start();
+  }
+  // This connection's view of each service, kept across reconnects.
+  let runtimes = Arc::new(std::sync::Mutex::new(Runtimes::default()));
+  let named = members.clone();
+  let label = || label_of(named.borrow().iter().map(|m| &m.spec));
 
   // Reconnection Loop. Retries use exponential backoff with jitter so that a
   // fleet of clients does not stampede the server after a restart; the
@@ -108,23 +143,21 @@ pub(crate) async fn run_service(
   // than queueing, and the pool asks again later if the load stays. A floor
   // connection, or one of a fixed pool, is one the file asked for and keeps
   // retrying as before.
-  let yields_when_full =
-    spec.connections_min < spec.connections && connection_index > spec.connections_min;
-  // Index into `spec.ws_urls` for cross-server failover: advanced after each
+  let yields_when_full = link.connections_min < link.connections && index > link.connections_min;
+  // Index into `link.ws_urls` for cross-server failover: advanced after each
   // failed/dropped connection so the client rotates across the server fleet.
   let mut server_idx = 0usize;
   // This connection's candidate servers: the configured list, plus whatever
-  // the servers on it announce. Owned here rather than on the spec because it
-  // grows at runtime and a config reload rebuilds the spec, which is the right
-  // moment to forget what was learned.
-  let mut ws_urls: Vec<String> = spec.ws_urls.clone();
+  // the servers on it announce. Owned here rather than on the link because it
+  // grows at runtime.
+  let mut ws_urls: Vec<String> = link.ws_urls.clone();
   // Self-reported health for this connection: the ping task fills it in, the
   // read loop times the pongs, and the reconnect counter lives across
   // attempts, which is the point of it.
   let health_report = Arc::new(crate::health_report::HealthReport::default());
   let mut connected_once = false;
   'outer: loop {
-    if *cancel.borrow() {
+    if *stop.borrow() != Stop::No {
       break;
     }
     exit_if_shutting_down(&shared).await;
@@ -132,52 +165,31 @@ pub(crate) async fn run_service(
     let current_ws = ws_urls
       .get(server_idx % ws_urls.len().max(1))
       .cloned()
-      .unwrap_or_else(|| spec.ws_url.clone());
+      .unwrap_or_else(|| link.ws_url.clone());
     info!(
       "[{}] Connecting to Aperio Server at: {}...",
-      label, current_ws
+      label(),
+      current_ws
     );
 
     let ws_req_result = current_ws.into_client_request();
     let ws_req = match ws_req_result {
       Ok(mut req) => {
         // Set Authorization Token Header securely (avoids leaking token in query params / logs)
-        match HeaderValue::from_str(&format!("Bearer {}", spec.token)) {
+        match HeaderValue::from_str(&format!("Bearer {}", link.token)) {
           Ok(val) => {
             req.headers_mut().insert("Authorization", val);
             // Announce the process-wide instance group so the server can group
             // this process's connections and share one random hostname across
             // them. Non-secret; safe as a plain header.
-            if let Ok(g) = HeaderValue::from_str(&spec.instance_group) {
+            if let Ok(g) = HeaderValue::from_str(&link.instance_group) {
               req.headers_mut().insert("x-aperio-instance", g);
             }
             // Announce required and optional server modules for this connection
             // so the server can activate approved on-demand modules or reject
             // with HTTP 424 when a hard requirement is unavailable.
-            let mut merged_reqs: Vec<String> = Vec::new();
-            let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
-            for svc in &services {
-              for raw in &svc.spec.requires {
-                let (id, required) = aperio_config::parse_require_spec(raw);
-                if id.is_empty() {
-                  continue;
-                }
-                if seen_ids.insert(id.clone()) {
-                  merged_reqs.push(raw.clone());
-                } else if required {
-                  // Promote an earlier optional entry to required if any
-                  // service on the shared socket requires it strictly.
-                  if let Some(slot) = merged_reqs
-                    .iter_mut()
-                    .find(|e| aperio_config::parse_require_spec(e).0 == id)
-                  {
-                    *slot = raw.clone();
-                  }
-                }
-              }
-            }
-            if !merged_reqs.is_empty()
-              && let Ok(val) = HeaderValue::from_str(&merged_reqs.join(","))
+            if !link.requires.is_empty()
+              && let Ok(val) = HeaderValue::from_str(&link.requires.join(","))
             {
               req
                 .headers_mut()
@@ -196,8 +208,8 @@ pub(crate) async fn run_service(
         // Built from the default rather than as a literal: the config struct
         // is non-exhaustive, so its future fields keep their own defaults.
         let mut ws_config = WebSocketConfig::default();
-        ws_config.max_message_size = Some(spec.max_message_size);
-        ws_config.max_frame_size = Some(spec.max_message_size);
+        ws_config.max_message_size = Some(link.max_message_size);
+        ws_config.max_frame_size = Some(link.max_message_size);
         // Dial under the cancel signal so a shutdown aborts an in-progress
         // connect/handshake immediately instead of waiting for it to finish
         // (a half-open server can otherwise stall the handshake with no
@@ -205,7 +217,7 @@ pub(crate) async fn run_service(
         let connect_fut = crate::dial::connect_ws(req, Some(ws_config));
         tokio::pin!(connect_fut);
         let connect_result = tokio::select! {
-          _ = cancel.changed() => break 'outer,
+          _ = asked_to_go(&mut stop) => break 'outer,
           r = &mut connect_fut => r,
         };
         match connect_result {
@@ -216,12 +228,12 @@ pub(crate) async fn run_service(
           // and skipping them turned a refused connection into a dial as fast
           // as the network allows, forever, with an error line per attempt.
           Ok((ws_stream, response)) => 'connection: {
-            info!("[{}] Successfully connected to Aperio Server!", label);
+            info!("[{}] Successfully connected to Aperio Server!", label());
             // The same rule from this end: a server on another minor is not
             // served. Retried rather than given up, so the service comes back
             // by itself once the server is upgraded.
             if let Some(refused) = crate::dial::unpaired_server(&response) {
-              error!("[{}] Refusing to serve: {}", label, refused);
+              error!("[{}] Refusing to serve: {}", label(), refused);
               break 'connection;
             }
             // Warn when a module this client asks for as optional is not
@@ -230,7 +242,7 @@ pub(crate) async fn run_service(
               .headers()
               .get(aperio_config::MODULES_HEADER)
               .and_then(|v| v.to_str().ok());
-            for svc in &services {
+            for svc in members.borrow().iter() {
               for id in aperio_config::inactive_optional_modules(&svc.spec.requires, active_modules)
               {
                 warn!(
@@ -264,82 +276,6 @@ pub(crate) async fn run_service(
             // a one-way door: a client that failed over keeps coming back to
             // try the primary, and a server that was briefly restarting gets
             // its clients back on the next pass.
-            // What this server accepts as a client-declared visitor gate,
-            // read from the handshake response because that is the only
-            // moment where the answer is known and nothing has been declared
-            // yet. The reasoning lives on `negotiate_visitor_gate`.
-            //
-            // Asked once per service, because the answer depends on the policy
-            // each one was written with. A service whose gate this server
-            // cannot carry is withheld and the rest are served: on a connection
-            // of its own that means the connection is retried, which is what it
-            // always meant, and on a shared one it means the sibling services
-            // are not taken down over a gate that is not theirs.
-            let announced_methods = response
-              .headers()
-              .get("x-aperio-visitor-auth-methods")
-              .and_then(|v| v.to_str().ok());
-            let mut withheld: Vec<usize> = Vec::new();
-            let mut negotiated_gates: Vec<Option<Vec<aperio_config::AuthMethodSpec>>> =
-              Vec::with_capacity(services.len());
-            for (i, service) in services.iter().enumerate() {
-              let service_label = services[i].spec.label();
-              let gate = match negotiate_visitor_gate(
-                announced_methods,
-                service.visitor_auth_policy.as_ref(),
-              ) {
-                GateNegotiation::Scalar => None,
-                GateNegotiation::Methods(methods) => Some(methods),
-                GateNegotiation::Unsupported { wanted, accepted } => {
-                  // Withholding it is the only safe answer: this client cannot
-                  // serve the route under the gate that was written, and
-                  // serving it without one would be worse than being absent.
-                  if accepted.is_empty() {
-                    // The server named no method at all, which it does for a
-                    // connection that may not declare a gate rather than for one
-                    // whose method it does not know. Its own log says which
-                    // token and why; from here the honest thing is to name the
-                    // usual cause without asserting it.
-                    error!(
-                      "[{}] This server accepts no client-declared visitor gate on this connection, which is what it answers when the token may not control the visitor gate. Not serving this service: grant the token that permission, or write the gate on the server.",
-                      service_label
-                    );
-                  } else {
-                    error!(
-                      "[{}] This server does not accept `{}` as a client-declared visitor gate (it accepts: {}). Not serving this service: upgrade the server, or write a gate it understands.",
-                      service_label,
-                      wanted.join(", "),
-                      accepted.join(", ")
-                    );
-                  }
-                  withheld.push(i);
-                  None
-                }
-              };
-              negotiated_gates.push(gate);
-            }
-            // Nothing left to serve, so there is no connection to hold open.
-            // Retried rather than abandoned, for the reason each refusal above
-            // gives: every one of them is about what *this* server accepts, and
-            // the next reconnect may reach a different one.
-            if withheld.len() == services.len() {
-              warn!(
-                "[{}] No service on this connection can be served by this server. Retrying.",
-                label
-              );
-              break 'connection;
-            }
-            let announced_services: Vec<usize> = (0..services.len())
-              .filter(|i| !withheld.contains(i))
-              .collect();
-            if !withheld.is_empty() {
-              warn!(
-                "[{}] Serving {} of this connection's {} services; the rest are held back for the reasons above",
-                label,
-                announced_services.len(),
-                services.len()
-              );
-            }
             if let Some(learned) = response
               .headers()
               .get("x-aperio-alternate-servers")
@@ -350,31 +286,60 @@ pub(crate) async fn run_service(
                   && !ws_urls.iter().any(|u| u == url)
                   && ws_urls.len() < MAX_SERVER_URLS
                 {
-                  info!("[{}] Server announced an alternate: {}", label, url);
+                  info!("[{}] Server announced an alternate: {}", label(), url);
                   ws_urls.push(url.to_string());
                 }
               }
             }
+            // Channel to write messages to the WebSocket
+            let (tx_write, rx_write) = mpsc::channel::<Message>(100);
+
+            // The services on this socket. What this server accepts as a
+            // client-declared visitor gate is read from the handshake because
+            // that is the only moment where the answer is known and nothing
+            // has been declared yet.
+            let carrier = Carrier {
+              tunnel_tx: tx_write.clone(),
+              pauses: crate::flow::PauseRegistry::default(),
+              gate_methods: response
+                .headers()
+                .get("x-aperio-visitor-auth-methods")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string),
+            };
+            progress.learned_gate_methods(carrier.gate_methods.as_deref());
+            let set = {
+              let wanted: Members = members.borrow_and_update().clone();
+              let on_socket = runtimes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .follow(&wanted);
+              carrier.carry(&CarriedSet::default(), on_socket)
+            };
+            // Nothing left to serve, so there is no connection to hold open.
+            // Retried rather than abandoned: every refusal is about what
+            // *this* server accepts, and the next reconnect may reach a
+            // different one.
+            let withheld = set.current.iter().filter(|c| c.withheld).count();
+            if withheld == set.current.len() {
+              warn!(
+                "[{}] No service on this connection can be served by this server. Retrying.",
+                label()
+              );
+              break 'connection;
+            }
+            if withheld > 0 {
+              warn!(
+                "[{}] Serving {} of this connection's {} services; the rest are held back for the reasons above",
+                label(),
+                set.current.len() - withheld,
+                set.current.len()
+              );
+            }
+            let (set, set_rx) = watch::channel(Arc::new(set));
+            let carried = set_rx.clone();
+
             let connected_at = Instant::now();
-            let _connected: Vec<_> = services
-              .iter()
-              .map(|service| service.spec.pool_load.connection_up())
-              .collect();
-            // Announce every service this connection carries to anything
-            // waiting on one via `depends_on`. Keyed by service name, so every
-            // connection of a parallel pool announces the same name and the
-            // first one to connect is enough; a connection carrying several
-            // announces each, since a service that is up is up whether it has
-            // a socket to itself or shares one.
-            let announced_ready: Vec<String> = services
-              .iter()
-              .filter_map(|s| s.spec.name.clone())
-              .inspect(|name| {
-                shared.ready_services.send_modify(|live| {
-                  *live.entry(name.clone()).or_insert(0) += 1;
-                });
-              })
-              .collect();
             // Every established connection after the first is a reconnect,
             // and the count is what tells a flapping link from a quiet one:
             // two clients both answering pings look identical otherwise.
@@ -383,9 +348,6 @@ pub(crate) async fn run_service(
             }
             connected_once = true;
             let (ws_sender, mut ws_receiver) = ws_stream.split();
-
-            // Channel to write messages to the WebSocket
-            let (tx_write, rx_write) = mpsc::channel::<Message>(100);
 
             // OTel bridge, tunnel transport: one task per connection drains the
             // process-wide queue onto this socket. The queue is behind a mutex,
@@ -415,8 +377,9 @@ pub(crate) async fn run_service(
             // Ends the socket loop from outside it, saying why.
             let (abort_tx, mut abort_rx) = mpsc::channel::<AbortReason>(1);
 
-            // Track connection liveness via Pong response time
-            let last_pong_time = Arc::new(Mutex::new(Instant::now()));
+            // Every Pong read: the link is alive, and the server has acted
+            // on that many heartbeats.
+            let (pongs, pongs_rx) = watch::channel(Pongs::none_yet());
 
             // Active WebSocket proxy streams: stream_id → handle
             let active_ws_streams: Arc<Mutex<HashMap<String, WsStreamHandle>>> =
@@ -443,301 +406,39 @@ pub(crate) async fn run_service(
               compress_out_writer,
             ));
 
-            // Spawn task for heartbeat (Ping every 5 seconds & liveness check)
             // Every connection subscribes with the full filter set. The
             // server collapses the copies to one per client process, and a
             // connection that never subscribed would leave the process deaf
-            // the moment its sibling dropped.
-            {
-              let bus = shared.messages.clone();
-              let tx = tx_write.clone();
-              // This connection's own id, not the service label: a service
-              // with `connections: N` shares one label across N connections,
-              // and the bus keys its writers by connection.
-              let connection_id = spec.client_id.clone();
-              tokio::spawn(async move {
-                bus.attach(&connection_id, tx.clone()).await;
-                bus.subscribe_on(&tx).await;
-              });
-            }
-            let tx_ping = tx_write.clone();
-            let client_id_ping = spec.client_id.clone();
-            let name_ping = spec.client_name.clone();
-            let last_pong_time_ping = last_pong_time.clone();
-            let abort_tx_ping = abort_tx.clone();
-            let cancel_ping = cancel.clone();
-            let self_health_ping = health_report.clone();
-            // This connection's own in-flight requests, what its drain waits on
-            // when it is asked to close (`planned_features.md` #156).
-            let connection_inflight = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let connection_inflight_ping = connection_inflight.clone();
-            // The connection drains once, so the window is the longest any of
-            // its services asked for: cutting one short to honour another's
-            // shorter number would kill in-flight requests the file promised
-            // to let finish, and the drain is bounded by what is actually in
-            // flight rather than by running out the clock.
-            let drain_secs = services
-              .iter()
-              .map(|s| s.spec.reload_drain_secs)
-              .max()
-              .unwrap_or_default();
-            let reload_drain_ping = Duration::from_secs(drain_secs);
-            let client_key_ping = device_key::device_key();
-            let drain_secs_ping = Some(drain_secs);
-            // Everything the heartbeat says about a service, built once per
-            // service and per connection: these are the values the config
-            // settled, and a config change respawns the connection rather than
-            // editing them underneath it.
-            //
-            // Built as `ServiceDecl` values rather than as loose locals because
-            // that is the shape the wire wants, and because there is now more
-            // than one of them. Only three fields move while the connection is
-            // up, and the loop below is the one place that patches them.
-            let decl_templates: Vec<crate::protocol::ServiceDecl> = announced_services
-              .iter()
-              .map(|&i| {
-                let s = &services[i].spec;
-                crate::protocol::ServiceDecl {
-                  service: s.name.clone(),
-                  service_custom_name: s.custom_name.clone(),
-                  path_bind: s.path.clone(),
-                  hostname_bind: s.hostnames.first().cloned(),
-                  hostname_binds: s.hostnames.clone(),
-                  // A web target, so the server can say so when nothing
-                  // routes to it; a carrier or a raw TCP service has none.
-                  http: !s.target.is_empty() && s.tcp_target.is_none(),
-                  // Patched per heartbeat from this service's adaptive
-                  // controller; the configured number is what it starts at.
-                  max_concurrent: s.max_concurrent,
-                  tcp: s.tcp_target.is_some(),
-                  // Patched per heartbeat: this is the pair the probe writes.
-                  backend_healthy: false,
-                  backend_probed: false,
-                  priority: s.priority,
-                  bandwidth_bps: s.bandwidth_bps,
-                  public: s.public,
-                  server_side_target: s.server_side_target.clone(),
-                  visitor_auth: s.visitor_auth.clone(),
-                  visitor_auth_methods: negotiated_gates[i].clone(),
-                  allowed_ips: s.allowed_ips.clone(),
-                  tunnels: s.tunnels.clone(),
-                  cache: s.cache,
-                  cache_policy: s.cache_policy.clone(),
-                  resilience: s.resilience,
-                  no_capture: !s.capture,
-                  max_request_body: s.max_request_body,
-                  response_timeout: s.response_timeout,
-                  webhook_inbox: s.webhook_inbox,
-                  denied: s.denied.clone(),
-                  scaling: s.scaling.clone(),
-                  // Patched per heartbeat: what the pool is running right now,
-                  // not what it may grow to. The dashboard reads this as "this
-                  // service has N connections", and an elastic pool sitting at
-                  // its floor would otherwise claim its ceiling and look like
-                  // connections had gone missing. Read inside the heartbeat
-                  // because an elastic pool moves: taken once here it would
-                  // report the size the pool happened to be when this
-                  // connection opened, for as long as the connection lived.
-                  connections: None,
-                  // Only meaningful as a range; a fixed `connections: N`
-                  // announces nothing rather than a min and max that are the
-                  // same number.
-                  connections_min: (s.connections_min < s.connections).then_some(s.connections_min),
-                  connections_max: (s.connections_min < s.connections).then_some(s.connections),
-                  config_notes: s.config_notes.clone(),
-                  metrics_labels: s.metrics_labels.clone(),
-                  modules: s.modules.clone(),
-                }
-              })
-              .collect();
-            // The moving parts, in the same order as the templates.
-            let live_ping: Vec<LiveDecl> = announced_services
-              .iter()
-              .map(|&i| LiveDecl {
-                health: services[i].health.clone(),
-                adaptive: services[i].adaptive.clone(),
-                pool: services[i].spec.pool_load.clone(),
-                connections_configured: services[i].spec.connections,
-              })
-              .collect();
-            // Any service's health flipping is worth a heartbeat now rather
-            // than up to 5s later, so the wait below listens to all of them.
-            let health_changed_ping: Vec<Arc<tokio::sync::Notify>> = announced_services
-              .iter()
-              .map(|&i| services[i].health.changed.clone())
-              .collect();
+            // the moment its sibling dropped. Before the first heartbeat, so
+            // by the time that one is answered the subscription stands.
+            let bus_key = shared
+              .messages
+              .attach(&link.client_id, tx_write.clone())
+              .await;
+            shared.messages.subscribe_on(&tx_write).await;
 
-            let ping_task = tokio::spawn(async move {
-              // One heartbeat, built from this moment's figures. A closure
-              // rather than inline in the loop because the drain below needs
-              // one too, and the drain's is the one that has to be the same
-              // frame the server has always answered.
-              let build_ping = || -> TunnelMessage {
-                // This heartbeat's description of every service on the
-                // connection: the settled values, with the three that move
-                // read now so everything in the frame describes one moment.
-                let mut decls = decl_templates.clone();
-                for (decl, live) in decls.iter_mut().zip(&live_ping) {
-                  // One read, so the pair in this heartbeat is one observation.
-                  let reported = live.health.report();
-                  decl.backend_healthy = reported.0;
-                  decl.backend_probed = reported.1;
-                  // Not the configured number: what this service will take
-                  // right now, which adaptive concurrency may have lowered.
-                  decl.max_concurrent = live
-                    .adaptive
-                    .as_ref()
-                    .map(|a| a.announced())
-                    .or(decl.max_concurrent);
-                  decl.connections = Some(live.pool.open().unwrap_or(live.connections_configured));
-                }
-                // Likewise for the self-reported figures: everything in this
-                // heartbeat describes the same moment.
-                let (rtt_ms, jitter_ms, reconnects) = self_health_ping.link();
-                // The first service stands for the connection in the singular
-                // fields, which is what it has always done and what every
-                // server before v8 reads. The list is sent alongside only when
-                // there is more than one service to describe, because a server
-                // that reads it treats it as authoritative and a one-entry list
-                // says nothing the singular fields do not: what it would
-                // change is which servers can read the Ping at all.
-                TunnelMessage::Ping {
-                  services: decls.clone(),
-                  cpu_percent: self_health_ping.cpu_percent(),
-                  rss_bytes: crate::health_report::rss_bytes(),
-                  rtt_ms,
-                  jitter_ms,
-                  reconnects: Some(reconnects),
-                  client_id: client_id_ping.clone(),
-                  name: name_ping.clone(),
-                  timestamp: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs(),
-                  version: Some(env!("CARGO_PKG_VERSION").to_string()),
-                  protocol: Some(PROTOCOL_VERSION),
-                  client_key: client_key_ping.clone(),
-                  drain_secs: drain_secs_ping,
-                }
-              };
-              // The first Ping goes out immediately: it announces the binds,
-              // version/protocol, and health before any traffic is routed.
-              loop {
-                // The supervisor asked for this connection to end: a config
-                // reload, a shutdown, or an elastic pool giving it back. The
-                // cancel signal does not say which, and neither do these
-                // lines: whichever of the three it was has already logged its
-                // own reason, and guessing here is how a pool retirement came
-                // to announce a configuration change that never happened.
-                if *cancel_ping.borrow() {
-                  // Announce the drain before dropping the socket. Without
-                  // this, ending a connection killed whatever was in flight:
-                  // the visitor saw a failure caused by a change that was
-                  // meant to be invisible to them. `Draining` stops the
-                  // server dispatching anything new here, which is what makes
-                  // the wait below terminate rather than chase a moving
-                  // target.
-                  if reload_drain_ping.is_zero() {
-                    info!("Closing this connection...");
-                  } else {
-                    info!("Draining before closing this connection...");
-                    if let Ok(json) = serde_json::to_string(&TunnelMessage::Draining {}) {
-                      let _ = tx_ping.send(Message::Text(json.into())).await;
-                    }
-                    // A heartbeat right behind it, and its Pong is the proof
-                    // the server has read the Draining. The server reads one
-                    // connection's frames in order and answers in that order,
-                    // so by the time the Pong is here, anything it dispatched
-                    // to this connection before reading the Draining is ahead
-                    // of the Pong on the same socket, already read by the
-                    // dispatch loop, and in the count below. Without this the
-                    // count was read the moment the Draining was queued,
-                    // usually as zero, and a request that crossed it on the
-                    // wire was closed on: a 502 for a visitor, from a reload
-                    // written to be invisible (`planned_features.md` #156).
-                    // A Pong to the heartbeat before this one, still on its
-                    // way, would satisfy the wait early; heartbeats are five
-                    // seconds apart and a round trip is milliseconds, so that
-                    // is the old race narrowed to one round trip.
-                    let asked = Instant::now();
-                    if let Ok(json) = serde_json::to_string(&build_ping()) {
-                      let _ = tx_ping.send(Message::Text(json.into())).await;
-                    }
-                    wait_for_pong_after(&last_pong_time_ping, asked, DRAIN_ACK_BUDGET).await;
-                    // This connection's own work, not the process's: a
-                    // sibling service's in-flight request is not a reason to
-                    // hold this socket open.
-                    drain_connection_inflight(&connection_inflight_ping, reload_drain_ping).await;
-                  }
-                  // A Close frame, so the server learns at once rather than
-                  // when the operating system gets round to it. Dropping the
-                  // socket is noticed immediately on a direct connection and
-                  // minutes later through a proxy chain, and until then the
-                  // server believed this connection alive, kept its slot and
-                  // refused the replacement as one connection too many.
-                  let _ = tx_ping.send(Message::Close(None)).await;
-                  let _ = abort_tx_ping.send(AbortReason::Requested).await;
-                  break;
-                }
-
-                // Check last Pong receipt time (max 15s limit)
-                let elapsed = {
-                  let lock = last_pong_time_ping.lock().await;
-                  lock.elapsed()
-                };
-                if elapsed > Duration::from_secs(15) {
-                  warn!(
-                    "Liveness check failed: no Pong received for {} seconds. Resetting connection.",
-                    elapsed.as_secs()
-                  );
-                  let _ = abort_tx_ping.send(AbortReason::Liveness).await;
-                  break;
-                }
-
-                let ping_msg = build_ping();
-                if let Ok(ping_str) = serde_json::to_string(&ping_msg) {
-                  // Timed from the moment it is queued, which is the same
-                  // queue every other frame waits in: a round trip that
-                  // excluded the writer's backlog would report the link as
-                  // healthy while the connection was the thing falling behind.
-                  self_health_ping.ping_sent();
-                  if tx_ping.send(Message::Text(ping_str.into())).await.is_err() {
-                    break;
-                  }
-                }
-                // Wake early when any service's backend health verdict flips,
-                // so a change is reported at once rather than up to 5s later.
-                // The futures are built together and raced as one, which is
-                // what makes a notify on the last service as prompt as one on
-                // the first.
-                let flipped = futures_util::future::select_all(
-                  health_changed_ping
-                    .iter()
-                    .map(|n| Box::pin(n.notified()))
-                    .collect::<Vec<_>>(),
-                );
-                tokio::select! {
-                  _ = tokio::time::sleep(Duration::from_secs(5)) => {}
-                  _ = flipped => {}
-                }
-              }
-            });
-
-            // Pause switches for the streams this connection produces
-            // (server flow control, protocol v3). Per connection: stream ids
-            // do not survive a reconnect.
-            let stream_pauses = crate::flow::PauseRegistry::default();
-
-            // How a request is forwarded, one per service. Everything in it
-            // is the service's own, the backend URL and its TLS floor, the
-            // timeouts, the path bind, the header rules and the circuit
-            // breaker, so a connection carrying several needs one each: built
-            // once for the connection, every service on it would have been
-            // proxied to the first one's backend under the first one's rules.
-            let forward_ctxs: Vec<Arc<ForwardContext>> = services
-              .iter()
-              .map(|s| Arc::new(forward_context(&s.spec, &tx_write, &stream_pauses)))
-              .collect();
+            // What is open here, which the connection's closing waits on
+            // (`planned_features.md` #156).
+            let open = Arc::new(OpenWork::default());
+            let stream_pauses = carrier.pauses.clone();
+            let heartbeat = Heartbeat {
+              shared: shared.clone(),
+              client_id: link.client_id.clone(),
+              bus_key: bus_key.clone(),
+              members: members.clone(),
+              runtimes: runtimes.clone(),
+              carrier,
+              set,
+              stop: stop.clone(),
+              pongs: pongs_rx,
+              open: open.clone(),
+              tx: tx_write.clone(),
+              abort_tx,
+              health_report: health_report.clone(),
+              progress: progress.clone(),
+              otel_task: otel_task.as_ref().map(|t| t.abort_handle()),
+            };
+            let ping_task = tokio::spawn(heartbeat.run());
 
             // Streamed request bodies in flight: request id → chunk feeder.
             let active_request_streams: Arc<Mutex<HashMap<String, UploadFeeder>>> =
@@ -747,22 +448,19 @@ pub(crate) async fn run_service(
             // what comes back is the two things the reconnect loop below acts
             // on.
             let dispatch = dispatch::Dispatch {
-              services: &services,
+              set: set_rx,
               shared: &shared,
-              label: &label,
-              forward_ctxs: &forward_ctxs,
-              announced_services: &announced_services,
               health_report: &health_report,
               tx_write: tx_write.clone(),
-              last_pong_time: last_pong_time.clone(),
+              pongs: &pongs,
               compress_out: compress_out.clone(),
-              stream_pauses: stream_pauses.clone(),
-              max_message_size: spec.max_message_size,
+              stream_pauses,
+              max_message_size: link.max_message_size,
               active_request_streams: active_request_streams.clone(),
               active_ws_streams: active_ws_streams.clone(),
               active_tcp_streams: active_tcp_streams.clone(),
               active_udp_streams: active_udp_streams.clone(),
-              connection_inflight: connection_inflight.clone(),
+              open: open.clone(),
             };
             let dispatch::Ended {
               closed_on_request,
@@ -786,26 +484,28 @@ pub(crate) async fn run_service(
             if let Some(task) = otel_task {
               task.abort();
             }
+            // Awaited, so nothing marks a service up on this connection after
+            // the line below has said that none of them is.
             ping_task.abort();
-            // This connection is no longer live, so it no longer counts
-            // towards the service being up. Nothing used to take a name back
-            // out, which made `depends_on` a claim about the past: a service
-            // that connected once and then went away was still reported ready
-            // to anything that started later.
-            for name in &announced_ready {
-              shared.ready_services.send_modify(|live| {
-                if let Some(count) = live.get_mut(name) {
-                  *count -= 1;
-                  if *count == 0 {
-                    live.remove(name);
-                  }
-                }
-              });
+            let _ = ping_task.await;
+            for c in &carried.borrow().current {
+              c.mark_down();
+            }
+            // This connection's writer is gone: take it out of the bus so a
+            // publish is not handed to a dead channel, and so "no tunnel
+            // connection is up" stays a true statement when every one of them
+            // has dropped.
+            shared.messages.detach(&bus_key).await;
+            if pongs.borrow().count == 0 && !closed_on_request {
+              // Accepted and then closed without an answer to the first
+              // heartbeat, which is how a server refuses one connection too
+              // many for a service: it only learns the service from there.
+              progress.closed_unanswered();
             }
             if closed_on_request {
-              info!("[{}] Connection closed.", label);
+              info!("[{}] Connection closed.", label());
             } else {
-              warn!("[{}] Connection to server lost.", label);
+              warn!("[{}] Connection to server lost.", label());
             }
 
             // A connection that survived for a while counts as healthy:
@@ -822,13 +522,14 @@ pub(crate) async fn run_service(
               if code == 401 || code == 403 {
                 error!(
                   "[{}] Authentication failed (HTTP {}): the server rejected the tunnel token. Check --server-token / APERIO_SERVER_TOKEN / yaml server.token, it may be wrong, expired, or revoked.",
-                  label, code
+                  label(),
+                  code
                 );
               } else if code == 503 && yields_when_full {
                 warn!(
                   "[{}] The server has no room for another connection (HTTP 503); this one \
                    stands down, and the pool asks again later if the load stays.",
-                  label
+                  label()
                 );
                 break 'outer;
               } else if code == 503 {
@@ -838,9 +539,10 @@ pub(crate) async fn run_service(
                 // towards a minute's wait here is how a reload's third
                 // service stayed dark long after the way was clear.
                 server_full = true;
+                progress.found_it_full();
                 warn!(
                   "[{}] The server refused this connection as full (HTTP 503); retrying shortly.",
-                  label
+                  label()
                 );
               } else if code == 426 {
                 // The pairing gate. Its whole value is the sentence in the
@@ -854,7 +556,7 @@ pub(crate) async fn run_service(
                   .map(str::trim)
                   .filter(|d| !d.is_empty())
                   .unwrap_or("this client and this server are not a supported pairing");
-                error!("[{}] Refused by the server: {}", label, detail);
+                error!("[{}] Refused by the server: {}", label(), detail);
               } else if code == 424 {
                 let detail = resp
                   .body()
@@ -865,16 +567,18 @@ pub(crate) async fn run_service(
                   .unwrap_or("one or more required server modules are not active");
                 error!(
                   "[{}] Required server module unavailable (HTTP 424): {}",
-                  label, detail
+                  label(),
+                  detail
                 );
               } else {
                 error!(
                   "[{}] Server rejected the connection with HTTP {}.",
-                  label, code
+                  label(),
+                  code
                 );
               }
             } else {
-              error!("[{}] Failed to connect to server: {}.", label, e);
+              error!("[{}] Failed to connect to server: {}.", label(), e);
             }
           }
         }
@@ -884,13 +588,8 @@ pub(crate) async fn run_service(
       }
     }
 
-    // This connection's writer is gone: take it out of the bus so a publish
-    // is not handed to a dead channel, and so "no tunnel connection is up"
-    // stays a true statement when every one of them has dropped.
-    shared.messages.detach(&spec.client_id).await;
-
     exit_if_shutting_down(&shared).await;
-    if *cancel.borrow() {
+    if *stop.borrow() != Stop::No {
       break 'outer;
     }
     let delay = if fast_reconnect {
@@ -902,7 +601,7 @@ pub(crate) async fn run_service(
       let d = fast_reconnect_delay();
       info!(
         "[{}] Server shutdown announced; reconnecting in {:.2} seconds...",
-        label,
+        label(),
         d.as_secs_f64()
       );
       d
@@ -914,7 +613,7 @@ pub(crate) async fn run_service(
       let d = full_retry_delay();
       info!(
         "[{}] Retrying in {:.1} seconds, the server was full...",
-        label,
+        label(),
         d.as_secs_f64()
       );
       d
@@ -923,7 +622,7 @@ pub(crate) async fn run_service(
       let d = reconnect_delay(reconnect_attempt);
       info!(
         "[{}] Retrying connection in {:.1} seconds (attempt {})...",
-        label,
+        label(),
         d.as_secs_f64(),
         reconnect_attempt
       );
@@ -936,16 +635,21 @@ pub(crate) async fn run_service(
     }
     tokio::select! {
       _ = tokio::time::sleep(delay) => {}
-      _ = cancel.changed() => break 'outer,
+      _ = asked_to_go(&mut stop) => break 'outer,
       // The loop head does the exiting; this arm only cuts the wait short.
       _ = shutdown_requested(&shared) => {}
     }
   }
 
-  for t in probe_tasks {
-    t.abort();
+  info!("[{}] Connection task ended.", label());
+}
+
+/// Resolves once the supervisor wants this connection to go, whichever way.
+async fn asked_to_go(stop: &mut watch::Receiver<Stop>) {
+  if stop.wait_for(|s| *s != Stop::No).await.is_err() {
+    // The supervisor is gone and never asked.
+    std::future::pending::<()>().await;
   }
-  info!("[{}] Service stopped.", label);
 }
 
 /// One connect-probe of the wait-for-backend gate: true when the backend
@@ -1026,4 +730,4 @@ fn fast_reconnect_delay() -> Duration {
 
 #[cfg(test)]
 #[path = "service_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -121,9 +121,9 @@ pub(crate) struct ClientSettings {
   /// Retire this client after it has served nothing for this long, in
   /// seconds (None = never).
   pub(crate) idle_timeout: Option<u64>,
-  /// Seconds a config reload waits for in-flight requests before dropping a
-  /// stopped service's connection (0 = drop at once).
-  pub(crate) reload_drain_secs: u64,
+  /// How long a config reload lets what it ends go on, when the file says
+  /// (zero = not at all).
+  pub(crate) reload_drain: Option<std::time::Duration>,
   /// The client's whole link budget, divided across its services.
   pub(crate) bandwidth: Option<String>,
   pub(crate) max_message_size: usize,
