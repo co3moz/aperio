@@ -881,3 +881,24 @@ async fn importing_users_leaves_a_visitors_single_sign_on_session_standing() {
   );
   assert!(sessions.get(&named).is_none(), "a named session is revoked");
 }
+
+/// An imported organization brings its panel with it, working when the
+/// import answers rather than after the next restart.
+#[tokio::test]
+async fn an_imported_organizations_panel_works_at_once() {
+  let source = test_state();
+  let organizations = {
+    let mut orgs = source.org_store.lock().await;
+    let org = orgs
+      .create("acme", vec!["*.acme.com".to_string()], None)
+      .unwrap();
+    orgs
+      .set_panel_hostname(&org.id, Some("aperio.acme.com".to_string()))
+      .unwrap();
+    orgs.list().to_vec()
+  };
+  let state = Arc::new(test_state());
+  let Json(dump) = import_dump(FORMAT_VERSION, None, None, None, Some(organizations), None);
+  assert!(apply_document(&state, dump).await.is_ok());
+  assert!(state.is_panel_hostname("aperio.acme.com"));
+}

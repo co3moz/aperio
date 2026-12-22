@@ -775,6 +775,7 @@ pub(crate) async fn apply_document(
       "organizations",
       state.org_store.lock().await.import(organizations)
     );
+    state.apply_panel_hostnames().await;
     counts.insert("organizations".into(), n.into());
   }
   if let Some(document) = dump.exposes {

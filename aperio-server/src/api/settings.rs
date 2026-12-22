@@ -249,6 +249,9 @@ pub(crate) async fn swap_config(state: &Arc<AppState>, new_config: ServerConfig)
   if old_config.random_subdomain_suffix != new_config.random_subdomain_suffix {
     reassign_random_hostnames(state).await;
   }
+  if old_config.dashboard_hostname != new_config.dashboard_hostname {
+    state.apply_panel_hostnames().await;
+  }
   if !old_config.tunnel_compression && new_config.tunnel_compression {
     offer_compression_to_connected(state).await;
   }

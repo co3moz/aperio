@@ -4,6 +4,12 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Fixed
+
+- **A changed `dashboard.hostname` works when it is saved, and an imported organization's panel when it is imported.** Both were stored and reported as applied, but the server kept answering on the panel hostnames it had started with until the next restart: the new name was not a panel yet, and the old one still was. As with a panel set on an organization, a client serving a hostname that becomes a panel is disconnected.
+
 ## [0.14.1] - 2026-12-22
 
 ### Security
