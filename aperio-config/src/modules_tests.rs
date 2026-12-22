@@ -73,6 +73,20 @@ fn parse_require_spec_splits_required_and_optional() {
 }
 
 #[test]
+fn an_optional_module_is_missed_only_when_the_server_does_not_run_it() {
+  let requires: Vec<String> = ["waf?", "inbox?optional", "cache?", "alerts"]
+    .map(String::from)
+    .to_vec();
+  let missed = |header| inactive_optional_modules(&requires, header);
+  // The header carries versions. `cache` is built into the server, and a
+  // required module that is off refuses the connection instead.
+  assert_eq!(missed(Some("waf@0.14.2,edge@0.14.2")), vec!["inbox"]);
+  assert!(missed(Some("inbox@1.0.0, waf@0.14.2")).is_empty());
+  // A server running no module sends no header.
+  assert_eq!(missed(None), vec!["waf", "inbox"]);
+}
+
+#[test]
 fn every_catalog_module_is_a_crate_of_its_own_and_every_crate_is_listed() {
   // A module is code that is not in the server. An entry with no library
   // under `modules/` would be a server feature listed as a module, and a

@@ -359,6 +359,31 @@ pub fn parse_require_spec(raw: &str) -> (String, bool) {
   }
 }
 
+/// The module ids in a [`MODULES_HEADER`] value, which lists `id@version`.
+pub fn active_module_ids(header: &str) -> BTreeSet<&str> {
+  header
+    .split(',')
+    .filter_map(|entry| entry.split('@').next())
+    .map(str::trim)
+    .filter(|id| !id.is_empty())
+    .collect()
+}
+
+/// The modules a client's `requires` asks for as optional and the server is
+/// not running, given the [`MODULES_HEADER`] it answered with. A server that
+/// runs none sends no header, and a feature built into the server is no
+/// module to miss.
+pub fn inactive_optional_modules(requires: &[String], header: Option<&str>) -> Vec<String> {
+  let active = active_module_ids(header.unwrap_or_default());
+  requires
+    .iter()
+    .map(|raw| parse_require_spec(raw))
+    .filter(|(id, required)| !required && !id.is_empty())
+    .map(|(id, _)| id)
+    .filter(|id| !is_built_in_feature(id) && !active.contains(id.as_str()))
+    .collect()
+}
+
 /// Server settings block controlling active, on-demand, and disabled modules
 /// as well as per-module configuration for dynamic `.dll`/`.so`/`.dylib` plugins.
 #[derive(Deserialize, Serialize, Debug, Clone, Default, PartialEq, JsonSchema)]

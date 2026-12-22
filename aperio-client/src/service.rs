@@ -223,29 +223,20 @@ pub(crate) async fn run_service(
               error!("[{}] Refusing to serve: {}", label, refused);
               break 'connection;
             }
-            // Log active server modules and warn when an explicitly optional
-            // module requested by this client is not enabled on the server.
-            if let Some(active_hdr) = response
+            // Warn when a module this client asks for as optional is not
+            // running on the server.
+            let active_modules = response
               .headers()
               .get(aperio_config::MODULES_HEADER)
-              .and_then(|v| v.to_str().ok())
-            {
-              let active: std::collections::HashSet<&str> = active_hdr
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .collect();
-              for svc in &services {
-                for raw in &svc.spec.requires {
-                  let (id, required) = aperio_config::parse_require_spec(raw);
-                  if !required && !active.contains(id.as_str()) {
-                    warn!(
-                      "[{}] Optional server module '{}' is not active on this server; features backed by it will stay inactive.",
-                      svc.spec.label(),
-                      id
-                    );
-                  }
-                }
+              .and_then(|v| v.to_str().ok());
+            for svc in &services {
+              for id in aperio_config::inactive_optional_modules(&svc.spec.requires, active_modules)
+              {
+                warn!(
+                  "[{}] Optional server module '{}' is not active on this server; features backed by it will stay inactive.",
+                  svc.spec.label(),
+                  id
+                );
               }
             }
             // The server announces what this token may open for one service.

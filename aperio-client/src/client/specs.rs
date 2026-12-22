@@ -436,14 +436,6 @@ pub(crate) fn build_specs(
       requires: build_module_requires(
         &settings.requires,
         p.webhook_inbox.unwrap_or(false),
-        cache_active,
-        server_side,
-        !tunnels.is_empty(),
-        !settings.subscribe.is_empty()
-          || settings.messages_listen.is_some()
-          || settings.messages_mqtt_listen.is_some(),
-        settings.otel_bridge.is_some(),
-        settings.scaling.is_some(),
         entry.modules.as_ref(),
       ),
       modules: entry.modules.clone().unwrap_or_default(),
@@ -465,17 +457,12 @@ pub(crate) fn build_specs(
 /// Explicit entries in `requires:` keep their exact required/optional status;
 /// auto-inferred entries are suffixed with `?optional` so they can wake an
 /// on-demand module on the server without hard-failing existing configs that
-/// did not declare strict `requires:`.
-#[allow(clippy::too_many_arguments)]
+/// did not declare strict `requires:`. What the server has built in (the
+/// cache, tunnels, messages, ...) is never inferred: there is no module to
+/// wake.
 pub(crate) fn build_module_requires(
   explicit: &[String],
   webhook_inbox: bool,
-  cache_active: bool,
-  server_side: bool,
-  has_tunnels: bool,
-  has_pubsub: bool,
-  has_otel: bool,
-  has_scaling: bool,
   service_modules: Option<&std::collections::BTreeMap<String, serde_json::Value>>,
 ) -> Vec<String> {
   let mut out: Vec<String> = Vec::new();
@@ -494,31 +481,16 @@ pub(crate) fn build_module_requires(
 
   let mut push_optional = |id: &str| {
     let norm = id.trim().to_ascii_lowercase();
-    if !norm.is_empty() && seen_ids.insert(norm.clone()) {
+    if !norm.is_empty()
+      && !aperio_config::is_built_in_feature(&norm)
+      && seen_ids.insert(norm.clone())
+    {
       out.push(format!("{norm}?optional"));
     }
   };
 
   if webhook_inbox {
     push_optional("inbox");
-  }
-  if cache_active {
-    push_optional("cache");
-  }
-  if server_side {
-    push_optional("server-side");
-  }
-  if has_tunnels {
-    push_optional("tunnels");
-  }
-  if has_pubsub {
-    push_optional("pubsub");
-  }
-  if has_otel {
-    push_optional("otel");
-  }
-  if has_scaling {
-    push_optional("scaling");
   }
   if let Some(map) = service_modules {
     for mod_id in map.keys() {
