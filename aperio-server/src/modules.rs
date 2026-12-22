@@ -821,8 +821,8 @@ impl ModuleHost {
   /// Isolates a module whose hook panicked: it leaves the hook path and its
   /// instance is dropped (once callers still holding it finish), so a later
   /// settings change loads a fresh one instead of reusing a corrupted state.
-  /// A built-in implementation of the same id takes over meanwhile, see
-  /// [`Self::builtin_should_run`].
+  /// Nothing takes over meanwhile: what the module guards is refused, not
+  /// served unprotected.
   fn mark_faulted(&self, id: &str, reason: String) {
     error!("Dynamic module `{id}` faulted and was isolated: {reason}");
     let removed = {
