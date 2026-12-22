@@ -114,7 +114,7 @@ jobs:
         run: cargo build --release --locked -p aperio-client --target ${{ matrix.target }}
 
       - name: Build official dynamic modules
-        run: cargo build --release --locked -p aperio-mod-inbox -p aperio-mod-alerts -p aperio-mod-waf -p aperio-mod-compression -p aperio-mod-guard-pinning -p aperio-mod-guard-canary -p aperio-mod-guard-stealth -p aperio-mod-rate-limit -p aperio-mod-quotas --target ${{ matrix.target }}
+        run: cargo build --release --locked -p aperio-mod-inbox -p aperio-mod-alerts -p aperio-mod-waf -p aperio-mod-compression -p aperio-mod-guard-pinning -p aperio-mod-guard-canary -p aperio-mod-guard-stealth -p aperio-mod-rate-limit -p aperio-mod-quotas -p aperio-mod-maintenance -p aperio-mod-analytics -p aperio-mod-webhooks -p aperio-mod-edge -p aperio-mod-auth-jwt -p aperio-mod-auth-forward --target ${{ matrix.target }}
 
       - name: Package (tar.gz)
         if: runner.os != 'Windows'

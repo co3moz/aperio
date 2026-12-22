@@ -114,6 +114,26 @@ fn every_catalog_module_is_a_crate_of_its_own_and_every_crate_is_listed() {
 }
 
 #[test]
+fn every_catalog_module_is_built_by_the_release() {
+  // The workflows name each module crate by hand, because building the whole
+  // workspace at once would unify features across the server and the client.
+  // A module missing from the list is a feature the release does not ship at
+  // all: the server has no copy of its own to fall back to.
+  let workflows = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows");
+  for file in ["release.yml", "ci.yml"] {
+    let text = std::fs::read_to_string(workflows.join(file)).unwrap();
+    let built: BTreeSet<&str> = text
+      .lines()
+      .filter(|l| l.contains("cargo build --release"))
+      .flat_map(str::split_whitespace)
+      .filter_map(|word| word.strip_prefix("aperio-mod-"))
+      .collect();
+    let catalog: BTreeSet<&str> = OFFICIAL_MODULES.iter().map(|m| m.id).collect();
+    assert_eq!(built, catalog, "the modules {file} builds for a release");
+  }
+}
+
+#[test]
 fn every_enforced_setting_has_one_module() {
   assert_eq!(guard_owner("sites.waf"), Some("waf"));
   assert_eq!(guard_owner("sites.rate_limit"), Some("rate-limit"));
