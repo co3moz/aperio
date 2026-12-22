@@ -203,9 +203,6 @@ pub(crate) fn encode_binary_frame(tag: u8, id: &str, payload: &[u8]) -> Option<V
   Some(out)
 }
 
-/// Chunk feeder for one streamed request body in flight.
-pub(crate) type RequestBodyFeeder = mpsc::Sender<Result<bytes::Bytes, std::io::Error>>;
-
 /// One relay payload as a tagged binary frame carrying the raw bytes. The
 /// JSON message is only the shape for a stream id too long for the frame
 /// header, which no id the server mints is.

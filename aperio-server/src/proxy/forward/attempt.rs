@@ -190,6 +190,8 @@ impl Attempt<'_> {
       // timeout, the header rules, the stats, the cache, the capture and the
       // access log below all run unchanged and cannot tell the two apart.
       let server_side_target = selected.server_side_target.clone();
+      // Set by whichever branch relays a streamed body.
+      let mut upload: Option<Upload> = None;
       if let Some(target) = server_side_target.clone() {
         let st = state.clone();
         let method = method_str.clone();
@@ -200,7 +202,23 @@ impl Attempt<'_> {
         // relayed path. Taken here rather than in the dispatch below, which
         // this branch never reaches.
         let body = match streamed_body.take() {
-          Some(raw) => super::server_side::RequestBody::Stream(raw, body_limit as u64),
+          Some(raw) => {
+            let relayed = Arc::new(AtomicU64::new(0));
+            let (finished, done) = tokio::sync::oneshot::channel::<()>();
+            upload = Some(Upload {
+              relayed: relayed.clone(),
+              done,
+            });
+            // The target reading the body is what moves it, and dropping it,
+            // read to the end or not, is what ends the upload.
+            let counted = raw.into_data_stream().inspect(move |chunk| {
+              let _held = &finished;
+              if let Ok(bytes) = chunk {
+                relayed.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+              }
+            });
+            super::server_side::RequestBody::Stream(Body::from_stream(counted), body_limit as u64)
+          }
           None => super::server_side::RequestBody::Buffered(body_bytes.to_vec()),
         };
         tokio::spawn(async move {
@@ -371,7 +389,13 @@ impl Attempt<'_> {
         let pump_state = state.clone();
         let counter = streamed_bytes.clone();
         let max_body = body_limit;
+        let (finished, done) = tokio::sync::oneshot::channel::<()>();
+        upload = Some(Upload {
+          relayed: streamed_bytes.clone(),
+          done,
+        });
         tokio::spawn(async move {
+          let _finished = finished;
           let mut stream = raw_body.into_data_stream();
           let mut total: usize = 0;
           // Whether the whole upload was relayed. On an over-limit truncation or a
@@ -428,25 +452,14 @@ impl Attempt<'_> {
         });
       }
 
-      // Await the response with the per-attempt response timeout, most specific
-      // first: the most specific matching site's `timeout`, then the serving
-      // client's per-service `response_timeout` override when it declared one,
-      // then the global gateway response timeout. The route wins over the
-      // service because it is the operator's own server-side configuration,
-      // while the service value is announced by the client.
-      // A declared 0 means "use the global value" (not a zero-second timeout that
-      // would fail every request instantly), matching the global timeout's own
-      // `.max(1)` clamp.
-      let route_timeout = state
-        .config()
-        .sites
-        .timeout_for(request_host.as_deref(), &uri_path_owned);
-      let response_timeout = route_timeout
-        .or(selected.response_timeout.filter(|s| *s > 0))
-        .map(std::time::Duration::from_secs)
-        .unwrap_or_else(|| state.config().gateway_response_timeout);
+      let response_timeout = answer_within(
+        &state,
+        request_host.as_deref(),
+        &uri_path_owned,
+        selected.response_timeout,
+      );
       let outcome: Option<TunnelResponse> = if dispatched {
-        let timeout_fut = tokio::time::sleep(response_timeout);
+        let timeout_fut = answer_overdue(response_timeout, upload);
         tokio::pin!(timeout_fut);
         tokio::select! {
             _ = &mut timeout_fut => {

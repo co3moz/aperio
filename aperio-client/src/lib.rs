@@ -29,6 +29,7 @@ mod serve;
 mod service;
 mod tcp;
 mod udp;
+mod upload;
 
 // What `run` does, in the order it does it: resolve the file into specs, stand
 // up the process-wide facilities, then spawn a connection per service and

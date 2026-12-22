@@ -1,6 +1,7 @@
 //! HTTP request forwarding: proxies tunnel requests to the local target,
 //! streaming large response bodies back through the tunnel in chunks.
 
+use crate::upload::{UploadBody, answer_in_time};
 use base64::prelude::*;
 use futures_util::FutureExt;
 use futures_util::stream::StreamExt;
@@ -117,7 +118,7 @@ impl<E: std::fmt::Debug> std::fmt::Display for Failure<E> {
 pub(crate) async fn handle_incoming_request(
   ctx: &ForwardContext,
   req: ForwardRequest,
-  streamed_body: Option<mpsc::Receiver<Result<bytes::Bytes, std::io::Error>>>,
+  streamed_body: Option<UploadBody>,
 ) -> Option<TunnelMessage> {
   // HTTP/2 targets (h2c:// / h2://, e.g. gRPC backends) take the hyper-based
   // path, which speaks HTTP/2 to the backend and relays trailers.
@@ -208,11 +209,9 @@ pub(crate) async fn handle_incoming_request(
 
   // Map Body: either the buffered base64 payload, or a protocol v2 streamed
   // body fed chunk-by-chunk from the tunnel read loop.
-  if let Some(rx) = streamed_body {
-    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
-      rx.recv().await.map(|item| (item, rx))
-    });
-    builder = builder.body(reqwest::Body::wrap_stream(stream));
+  let upload = streamed_body.as_ref().map(UploadBody::progress);
+  if let Some(body) = streamed_body {
+    builder = builder.body(reqwest::Body::wrap_stream(body.into_stream()));
   } else if let Some(bytes) = raw_body {
     // v6: the body arrived as bytes in the dispatch frame, nothing to decode.
     builder = builder.body(bytes);
@@ -260,6 +259,7 @@ pub(crate) async fn handle_incoming_request(
   // timeout. It costs one extra dial, only for a request the same fences
   // already allow to be replayed, and only when no response head arrived.
   let mut redialed_stale = false;
+  let limit = std::time::Duration::from_secs(ctx.timeout_secs.max(1));
   let outcome = loop {
     let policy_retry = retries_allowed && attempt < ctx.resilience.attempts;
     let stale_retry_available = !redialed_stale && method_retryable;
@@ -268,12 +268,13 @@ pub(crate) async fn handle_incoming_request(
     } else {
       None
     };
-    let result = builder.send().await;
-    let Err(ref e) = result else {
-      break result;
+    let failure = match answer_in_time(limit, upload.as_ref(), builder.send()).await {
+      Some(Ok(res)) => break Ok(res),
+      Some(Err(e)) => Failure::Backend(e),
+      None => Failure::Timeout,
     };
     let Some(next) = replay else {
-      break result;
+      break Err(failure);
     };
     if policy_retry {
       warn!(
@@ -281,23 +282,24 @@ pub(crate) async fn handle_incoming_request(
         attempt,
         ctx.resilience.attempts,
         id,
-        e,
+        failure,
         backoff.as_millis()
       );
       tokio::time::sleep(backoff).await;
       backoff = backoff.saturating_mul(2);
       attempt += 1;
     } else {
-      if !is_stale_connection_error(e) {
-        break result;
-      }
+      let stale = match &failure {
+        Failure::Backend(e) if is_stale_connection_error(e) => e,
+        _ => break Err(failure),
+      };
       // No backoff and no warning: this is the pool cleaning up after itself,
       // not an incident. A second one on the same request is a backend that
       // really is closing on us, and that reaches the visitor.
       redialed_stale = true;
       debug!(
         "Backend closed a pooled connection for request ID {} ({}); dialing again once",
-        id, e
+        id, stale
       );
     }
     builder = next;
@@ -345,6 +347,24 @@ pub(crate) async fn handle_incoming_request(
         .content_length()
         .map(|len| len.min(threshold as u64 + 1) as usize)
         .unwrap_or(0);
+      let declared = res.content_length();
+      let patience = body_patience(declared, limit);
+      let start = || TunnelMessage::ResponseStart {
+        id: id.clone(),
+        status,
+        headers: res_headers.clone(),
+        // The head of a stream is the same milestone a buffered response
+        // reports at, reached with the same two backend stages behind it.
+        // Without this a streamed response told the server nothing at all
+        // about where its time went, which is precisely backwards: the big
+        // responses are the ones worth profiling.
+        timings: Some(crate::protocol::ClientTimings {
+          backend_sent_us,
+          backend_first_byte_us,
+          backend_done_us: None,
+          respond_us: received_at.elapsed().as_micros() as u64,
+        }),
+      };
       let mut stream = res.bytes_stream();
       let mut buf: Vec<u8> = Vec::with_capacity(reserve);
       let mut pause_guard: Option<crate::flow::PauseGuard> = None;
@@ -356,11 +376,21 @@ pub(crate) async fn handle_incoming_request(
         // While bytes wait in the coalescer, poll rather than wait: a backend
         // with more data ready keeps filling the frame, and one gone quiet
         // gets its bytes flushed now instead of held to the next read.
-        let item = if coalescer.is_empty() {
-          stream.next().await
+        let polled = if pause_guard.is_none() && declared.is_none() {
+          // Nothing has gone out yet, not even the head.
+          match tokio::time::timeout(HOLD_BACK, stream.next()).await {
+            Ok(item) => Ok(item),
+            Err(_) => {
+              pause_guard = Some(begin_stream(ctx, &id, start(), &buf).await?);
+              buf = Vec::new();
+              continue;
+            }
+          }
+        } else if coalescer.is_empty() {
+          tokio::time::timeout(patience, stream.next()).await
         } else {
           match stream.next().now_or_never() {
-            Some(item) => item,
+            Some(item) => Ok(item),
             None => {
               let guard = pause_guard
                 .as_ref()
@@ -372,9 +402,21 @@ pub(crate) async fn handle_incoming_request(
               {
                 return None;
               }
-              stream.next().await
+              tokio::time::timeout(patience, stream.next()).await
             }
           }
+        };
+        let Ok(item) = polled else {
+          warn!(
+            "Backend sent nothing for {}s in the middle of the response to request ID {}; giving up on it",
+            patience.as_secs(),
+            id
+          );
+          if pause_guard.is_some() {
+            aborted = true;
+            break;
+          }
+          return Some(make_error_response(id, 504));
         };
         match item {
           Some(Ok(chunk)) => {
@@ -402,39 +444,8 @@ pub(crate) async fn handle_incoming_request(
                 buf.extend_from_slice(&chunk);
                 if buf.len() > threshold {
                   // Switch to streaming: send head + buffered data as chunks.
-                  // Registering for pause first, so the server can throttle
-                  // this stream from its very first chunk.
-                  let guard = ctx.stream_pauses.register(&id);
-                  let start = TunnelMessage::ResponseStart {
-                    id: id.clone(),
-                    status,
-                    headers: res_headers.clone(),
-                    // The head of a stream is the same milestone a buffered
-                    // response reports at, reached with the same two backend
-                    // stages behind it. Without this a streamed response told
-                    // the server nothing at all about where its time went,
-                    // which is precisely backwards: the big responses are the
-                    // ones worth profiling.
-                    timings: Some(crate::protocol::ClientTimings {
-                      backend_sent_us,
-                      backend_first_byte_us,
-                      backend_done_us: None,
-                      respond_us: received_at.elapsed().as_micros() as u64,
-                    }),
-                  };
-                  if send_tunnel_msg(tunnel_tx, &start).await.is_err() {
-                    return None;
-                  }
-                  for part in buf.chunks(STREAM_CHUNK_SIZE) {
-                    if send_response_chunk(tunnel_tx, &id, part, guard.signal())
-                      .await
-                      .is_err()
-                    {
-                      return None;
-                    }
-                  }
+                  pause_guard = Some(begin_stream(ctx, &id, start(), &buf).await?);
                   buf = Vec::new();
-                  pause_guard = Some(guard);
                 }
               }
               Some(guard) => {
@@ -541,8 +552,8 @@ pub(crate) async fn handle_incoming_request(
         timings,
       })
     }
-    Err(e) => {
-      warn!("Tunnel request FAILURE: ID={} Error={:?}", id, e);
+    Err(failure) => {
+      warn!("Tunnel request FAILURE: ID={} Error={}", id, failure);
       if ctx.resilience.record_failure() {
         warn!(
           "Circuit breaker opened for {}: {} consecutive backend failures; not dialing again for {}s",
@@ -551,7 +562,13 @@ pub(crate) async fn handle_incoming_request(
           ctx.resilience.breaker_open_for.as_secs()
         );
       }
-      Some(make_error_response(id, 502))
+      Some(make_error_response(
+        id,
+        match failure {
+          Failure::Timeout => 504,
+          Failure::Backend(_) => 502,
+        },
+      ))
     }
   }
 }

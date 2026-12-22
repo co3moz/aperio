@@ -4,22 +4,23 @@
 //! its status (`grpc-status`) in the trailers.
 
 use crate::proxy::http::Failure;
+use crate::upload::{UploadBody, answer_in_time};
 use base64::prelude::*;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, StreamBody, combinators::BoxBody};
 use hyper::body::Frame;
 use hyper_util::client::legacy::{Client, connect::HttpConnector};
 use hyper_util::rt::TokioExecutor;
-use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
 use crate::protocol::TunnelMessage;
 use crate::protocol::send_tunnel_msg;
 use crate::proxy::http::{
-  ChunkCoalescer, ForwardContext, ForwardRequest, STREAM_CHUNK_SIZE, STREAM_THRESHOLD,
-  build_dest_url, declared_oversize, make_error_response, oversize_response, send_response_chunk,
+  ChunkCoalescer, ForwardContext, ForwardRequest, HOLD_BACK, STREAM_THRESHOLD, begin_stream,
+  body_patience, build_dest_url, declared_oversize, make_error_response, oversize_response,
+  send_response_chunk,
 };
-use futures_util::FutureExt;
+use futures_util::{FutureExt, StreamExt};
 
 /// Headers this path never hands to the backend.
 ///
@@ -135,7 +136,7 @@ impl H2Client {
 pub(crate) async fn handle_incoming_request_h2(
   ctx: &ForwardContext,
   req: ForwardRequest,
-  streamed_body: Option<mpsc::Receiver<Result<bytes::Bytes, std::io::Error>>>,
+  streamed_body: Option<UploadBody>,
 ) -> Option<TunnelMessage> {
   let ForwardRequest {
     id,
@@ -211,6 +212,7 @@ pub(crate) async fn handle_incoming_request_h2(
   // so the request can be built again. That is the same fence the HTTP/1 path
   // applies, and it is what makes retrying safe rather than a second delivery
   // of a body nobody has.
+  let upload = streamed_body.as_ref().map(UploadBody::progress);
   let mut streamed = streamed_body;
   let replayable_body: Option<Bytes> = if streamed.is_some() {
     None
@@ -257,12 +259,9 @@ pub(crate) async fn handle_incoming_request_h2(
   let mut redialed_stale = false;
   let res = loop {
     let body: H2Body = match (&replayable_body, streamed.take()) {
-      (_, Some(rx)) => {
-        let stream = futures_util::stream::unfold(rx, |mut rx| async move {
-          rx.recv().await.map(|item| (item.map(Frame::data), rx))
-        });
-        BoxBody::new(StreamBody::new(stream))
-      }
+      (_, Some(body)) => BoxBody::new(StreamBody::new(
+        body.into_stream().map(|item| item.map(Frame::data)),
+      )),
       (Some(bytes), None) => BoxBody::new(Full::new(bytes.clone()).map_err(|never| match never {})),
       (None, None) => {
         // The stream was spent by the previous attempt, which is why it is
@@ -271,8 +270,9 @@ pub(crate) async fn handle_incoming_request_h2(
       }
     };
     let request = hyper::Request::from_parts(head.clone(), body);
-    let outcome = tokio::time::timeout(
+    let outcome = answer_in_time(
       std::time::Duration::from_secs(ctx.timeout_secs.max(1)),
+      upload.as_ref(),
       h2_client.request(request),
     )
     .await;
@@ -282,9 +282,9 @@ pub(crate) async fn handle_incoming_request_h2(
     // stalled backend is the case an operator most expects a retry to cover,
     // and it was the one case that skipped the loop it was standing in.
     let failure = match outcome {
-      Ok(Ok(res)) => break Ok(res),
-      Ok(Err(e)) => Failure::Backend(e),
-      Err(_) => Failure::Timeout,
+      Some(Ok(res)) => break Ok(res),
+      Some(Err(e)) => Failure::Backend(e),
+      None => Failure::Timeout,
     };
     let replayable = method_retryable && replayable_body.is_some();
     if replayable && attempt < ctx.resilience.attempts {
@@ -354,6 +354,16 @@ pub(crate) async fn handle_incoming_request_h2(
   // chunked streaming beyond it. Trailers ride on ResponseEnd (streamed) or
   // Response (buffered).
   let threshold = STREAM_THRESHOLD.min(ctx.max_response_body_size);
+  let patience = body_patience(
+    declared,
+    std::time::Duration::from_secs(ctx.timeout_secs.max(1)),
+  );
+  let start = || TunnelMessage::ResponseStart {
+    id: id.clone(),
+    status,
+    headers: res_headers.clone(),
+    timings: None,
+  };
   let mut body = res.into_body();
   let mut buf: Vec<u8> = Vec::new();
   let mut streaming = false;
@@ -362,7 +372,6 @@ pub(crate) async fn handle_incoming_request_h2(
   let mut aborted = false;
   let mut total: usize = 0;
   let mut trailers: Option<Vec<(String, String)>> = None;
-  let read_budget = std::time::Duration::from_secs(ctx.timeout_secs.max(1));
 
   loop {
     // Bound each body read: the head timeout above does not cover the body, so
@@ -371,10 +380,21 @@ pub(crate) async fn handle_incoming_request_h2(
     //
     // While bytes wait in the coalescer, poll rather than wait: a backend
     // gone quiet gets its bytes flushed now instead of held to the next read.
-    let polled = if coalescer.is_empty() {
-      tokio::time::timeout(read_budget, body.frame()).await
+    let polled = if !streaming && declared.is_none() {
+      // Nothing has gone out yet, not even the head.
+      match tokio::time::timeout(HOLD_BACK, body.frame()).await {
+        Ok(frame) => Ok(frame),
+        Err(_) => {
+          pause_guard = Some(begin_stream(ctx, &id, start(), &buf).await?);
+          buf = Vec::new();
+          streaming = true;
+          continue;
+        }
+      }
+    } else if coalescer.is_empty() {
+      tokio::time::timeout(patience, body.frame()).await
     } else {
-      match tokio::time::timeout(read_budget, body.frame()).now_or_never() {
+      match tokio::time::timeout(patience, body.frame()).now_or_never() {
         Some(r) => r,
         None => {
           let guard = pause_guard
@@ -387,7 +407,7 @@ pub(crate) async fn handle_incoming_request_h2(
           {
             return None;
           }
-          tokio::time::timeout(read_budget, body.frame()).await
+          tokio::time::timeout(patience, body.frame()).await
         }
       }
     };
@@ -442,27 +462,8 @@ pub(crate) async fn handle_incoming_request_h2(
       if !streaming {
         buf.extend_from_slice(&chunk);
         if buf.len() > threshold {
-          // Register for server flow control before the first chunk goes out.
-          let guard = ctx.stream_pauses.register(&id);
-          let start = TunnelMessage::ResponseStart {
-            id: id.clone(),
-            status,
-            headers: res_headers.clone(),
-            timings: None,
-          };
-          if send_tunnel_msg(tunnel_tx, &start).await.is_err() {
-            return None;
-          }
-          for part in buf.chunks(STREAM_CHUNK_SIZE) {
-            if send_response_chunk(tunnel_tx, &id, part, guard.signal())
-              .await
-              .is_err()
-            {
-              return None;
-            }
-          }
+          pause_guard = Some(begin_stream(ctx, &id, start(), &buf).await?);
           buf = Vec::new();
-          pause_guard = Some(guard);
           streaming = true;
         }
       } else {

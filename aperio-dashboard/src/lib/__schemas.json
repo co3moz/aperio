@@ -2515,7 +2515,7 @@
             ]
           },
           "response_timeout": {
-            "description": "How long the server waits for this service to answer a dispatched\nrequest before failing it: the service's own `gateway.response_timeout`,\nfor slow report and upload endpoints. Unset: the server's applies.",
+            "description": "How long the server waits for this service to answer a dispatched\nrequest before failing it: the service's own `gateway.response_timeout`,\nfor slow report endpoints. Counted from the end of an upload, not its\nstart. Unset: `timeout` when the service writes one, else the server's.",
             "anyOf": [
               {
                 "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
@@ -2652,7 +2652,7 @@
             ]
           },
           "timeout": {
-            "description": "How long to wait for the backend to answer before failing the request.\nDefault: `30s`.",
+            "description": "How long to wait for the backend to answer before failing the request.\nThe server waits at least as long for a service that writes this, so a\nslow endpoint needs no `response_timeout` as well. A body whose length\nthe backend declared may not stall for longer either; one without a\nlength (server-sent events, long polling, a gRPC stream) may stay quiet\nfor ten minutes, or for this when it is longer. Default: `30s`.",
             "anyOf": [
               {
                 "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
@@ -3085,7 +3085,7 @@
             ]
           },
           "response_timeout": {
-            "description": "How long the server waits for this service to answer a dispatched\nrequest before failing it: the service's own `gateway.response_timeout`,\nfor slow report and upload endpoints. Unset: the server's applies.",
+            "description": "How long the server waits for this service to answer a dispatched\nrequest before failing it: the service's own `gateway.response_timeout`,\nfor slow report endpoints. Counted from the end of an upload, not its\nstart. Unset: `timeout` when the service writes one, else the server's.",
             "anyOf": [
               {
                 "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",
@@ -3188,7 +3188,7 @@
             ]
           },
           "timeout": {
-            "description": "How long to wait for the backend to answer before failing the request.\nDefault: `30s`.",
+            "description": "How long to wait for the backend to answer before failing the request.\nThe server waits at least as long for a service that writes this, so a\nslow endpoint needs no `response_timeout` as well. A body whose length\nthe backend declared may not stall for longer either; one without a\nlength (server-sent events, long polling, a gRPC stream) may stay quiet\nfor ten minutes, or for this when it is longer. Default: `30s`.",
             "anyOf": [
               {
                 "description": "A duration: 250ms, 30s, 5m, 2h, 1d or 1w. A bare number is seconds.",

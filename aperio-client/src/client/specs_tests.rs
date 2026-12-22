@@ -451,3 +451,19 @@ fn a_response_has_a_size_limit_only_where_one_is_written() {
     [10 * 1024 * 1024, usize::MAX]
   );
 }
+
+/// `timeout: 5m` used to change nothing past thirty seconds, which is where
+/// the server gave up on its own.
+#[test]
+fn a_timeout_that_is_written_is_what_the_server_waits_for_too() {
+  let wait = |extra: &str| {
+    specs(&format!(
+      "services:\n\x20 a: {{target: 'http://localhost:3000', hostname: a.test{extra}}}\n"
+    ))[0]
+      .response_timeout
+  };
+  assert_eq!(wait(""), None, "the server's own applies");
+  // A little longer, so the side that knows what happened answers first.
+  assert_eq!(wait(", timeout: 5m"), Some(305));
+  assert_eq!(wait(", timeout: 5m, response_timeout: 1m"), Some(60));
+}

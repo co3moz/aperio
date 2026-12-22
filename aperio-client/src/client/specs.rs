@@ -19,6 +19,9 @@ use crate::service::{self, Multiplex, ServiceSpec};
 /// cannot cost anyone more than they were already spending.
 pub(crate) const DEFAULT_CONNECTIONS_MAX: u32 = 4;
 
+/// How much longer than a service's `timeout` the server is asked to wait.
+const SERVER_WAITS_LONGER_SECS: u64 = 5;
+
 /// Whether a service that writes no `multiplex:` shares its connection with
 /// the others. It does, since a connection per service is the whole cost
 /// sharing removes, unless it says something a shared socket would quietly
@@ -375,7 +378,12 @@ pub(crate) fn build_specs(
       breaker_failures: breaker.failures.unwrap_or(profile_breaker.0),
       breaker_open_for_secs: secs(breaker.open_for).unwrap_or(profile_breaker.1).max(1),
       max_request_body: limits.request_body.map(|b| b.0),
-      response_timeout: secs(p.response_timeout).filter(|s| *s > 0),
+      // A `timeout` somebody raised is no use while the server gives up at
+      // its own, so the server is told to wait for it, and a little longer:
+      // this side answers first and says what went wrong.
+      response_timeout: secs(p.response_timeout)
+        .filter(|s| *s > 0)
+        .or_else(|| secs(p.timeout).map(|s| s.max(1) + SERVER_WAITS_LONGER_SECS)),
       timeout_secs: secs(p.timeout).unwrap_or(30),
       max_concurrent: limits.concurrent_requests.filter(|n| *n > 0),
       adaptive_concurrency: limits.adaptive_concurrency.unwrap_or(false),

@@ -11,6 +11,7 @@ use super::*;
 pub(crate) fn make_error_response(id: String, status: u16) -> TunnelMessage {
   let user_error = match status {
     502 => "502 Bad Gateway - Target server connection failed.",
+    504 => "504 Gateway Timeout - The backend did not answer in time.",
     400 => "400 Bad Request - Invalid request payload data.",
     _ => "500 Internal Server Error - Tunnel client failed to process request.",
   };

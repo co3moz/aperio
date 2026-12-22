@@ -111,9 +111,13 @@ async fn test_streamed_request_body_forwarded() {
   });
 
   // Feed the request body through the streamed-body channel.
-  let (btx, brx) = mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(4);
-  btx.send(Ok(b"stream-".to_vec().into())).await.unwrap();
-  btx.send(Ok(b"payload".to_vec().into())).await.unwrap();
+  let (btx, brx) = crate::upload::upload();
+  btx
+    .feed(b"stream-".to_vec().into(), Default::default())
+    .await;
+  btx
+    .feed(b"payload".to_vec().into(), Default::default())
+    .await;
   drop(btx);
 
   let (tunnel_tx, mut tunnel_rx) = mpsc::channel::<Message>(64);
@@ -386,4 +390,144 @@ fn coalescer_pops_every_full_frame_of_a_large_chunk() {
 fn coalescer_take_on_empty_is_none() {
   let mut c = ChunkCoalescer::new();
   assert!(c.take().is_none());
+}
+
+/// A backend that answers with `head`, and then one of `parts` whenever the
+/// test says so.
+async fn backend_on_cue(
+  head: &'static str,
+  parts: Vec<&'static [u8]>,
+) -> (String, mpsc::Sender<()>) {
+  use tokio::io::{AsyncReadExt, AsyncWriteExt};
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+  let (cue, mut cued) = mpsc::channel::<()>(8);
+  tokio::spawn(async move {
+    let (mut socket, _) = listener.accept().await.unwrap();
+    let mut buf = [0; 1024];
+    let _ = socket.read(&mut buf).await.unwrap();
+    socket.write_all(head.as_bytes()).await.unwrap();
+    for part in parts {
+      if cued.recv().await.is_none() {
+        break;
+      }
+      let _ = socket.write_all(part).await;
+    }
+    // Quiet, and still connected, until the test is over.
+    cued.recv().await;
+  });
+  (url, cue)
+}
+
+fn a_get(id: &str) -> ForwardRequest {
+  ForwardRequest {
+    id: id.to_string(),
+    method: "GET".to_string(),
+    uri: "/".to_string(),
+    headers: vec![],
+    body: None,
+    raw_body: None,
+  }
+}
+
+/// Server-sent events used to be held until 32 KB of them had piled up, and a
+/// stream with nothing to say for `timeout` was cut off.
+#[tokio::test]
+async fn events_go_out_as_they_come_and_a_quiet_stream_stays_open() {
+  let (url, cue) = backend_on_cue(
+    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+    vec![
+      b"9\r\ndata: 1\n\n\r\n",
+      b"9\r\ndata: 2\n\n\r\n",
+      b"0\r\n\r\n",
+    ],
+  )
+  .await;
+  let (tx, mut rx) = mpsc::channel::<Message>(64);
+  let ctx = ForwardContext {
+    timeout_secs: 1,
+    ..test_ctx(&url, tx)
+  };
+  let request = tokio::spawn(async move {
+    handle_incoming_request(&ctx, a_get("req-sse"), None).await;
+  });
+  let mut next = async || {
+    tokio::time::timeout(Duration::from_secs(5), rx.recv())
+      .await
+      .expect("sent without waiting for more")
+      .unwrap()
+  };
+
+  // The head, before there is any event: `EventSource` is open from here.
+  let head = next().await;
+  assert!(matches!(
+    crate::protocol::decode_sent(&head),
+    Some(TunnelMessage::ResponseStart { status: 200, .. })
+  ));
+  for expected in ["data: 1\n\n", "data: 2\n\n"] {
+    // Longer than `timeout` without a word, between every two events.
+    tokio::time::sleep(Duration::from_millis(1_300)).await;
+    cue.send(()).await.unwrap();
+    let Message::Binary(frame) = next().await else {
+      panic!("expected a chunk");
+    };
+    let (_, _, payload) = crate::protocol::decode_binary_frame(&frame).unwrap();
+    assert_eq!(payload, expected.as_bytes());
+  }
+  cue.send(()).await.unwrap();
+  assert!(matches!(
+    crate::protocol::decode_sent(&next().await),
+    Some(TunnelMessage::ResponseEnd { .. })
+  ));
+  request.await.unwrap();
+}
+
+/// Quiet is allowed where nothing was promised. A file that stops half way is
+/// still given up on after `timeout`.
+#[tokio::test]
+async fn a_declared_body_that_stalls_is_given_up_after_the_timeout() {
+  let (url, _cue) = backend_on_cue("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", vec![]).await;
+  let (tx, _rx) = mpsc::channel::<Message>(64);
+  let ctx = ForwardContext {
+    timeout_secs: 1,
+    ..test_ctx(&url, tx)
+  };
+  let started = std::time::Instant::now();
+  let answer = handle_incoming_request(&ctx, a_get("req-stall"), None).await;
+  let Some(TunnelMessage::Response { status, .. }) = answer else {
+    panic!("expected an answer, got {answer:?}");
+  };
+  assert_eq!(status, 504);
+  assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn a_short_answer_of_unknown_length_is_still_sent_in_one_piece() {
+  let (url, cue) = backend_on_cue(
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+    vec![b"5\r\nhello\r\n0\r\n\r\n"],
+  )
+  .await;
+  cue.send(()).await.unwrap();
+  let (tx, mut rx) = mpsc::channel::<Message>(64);
+  let ctx = test_ctx(&url, tx);
+  let answer = handle_incoming_request(&ctx, a_get("req-short"), None).await;
+  drop(ctx);
+  // Either as the return value or as one full-response frame, by what the
+  // peer takes: never as a head and chunks.
+  while let Some(sent) = rx.recv().await {
+    assert!(!matches!(
+      crate::protocol::decode_sent(&sent),
+      Some(TunnelMessage::ResponseStart { .. })
+    ));
+  }
+  drop(answer);
+}
+
+#[test]
+fn only_a_body_of_unknown_length_may_stay_quiet() {
+  let secs = Duration::from_secs;
+  assert_eq!(body_patience(Some(10), secs(30)), secs(30));
+  assert_eq!(body_patience(None, secs(30)), secs(600));
+  assert_eq!(body_patience(None, secs(3_600)), secs(3_600));
 }
