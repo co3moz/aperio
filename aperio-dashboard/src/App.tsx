@@ -64,6 +64,7 @@ import { SessionProvider } from '@/lib/session'
 import { CapabilitiesProvider, useCapabilities } from '@/lib/capabilities'
 import { translateModuleText } from '@/lib/moduleI18n'
 import { moduleIcon } from '@/lib/moduleIcons'
+import { mustLeavePage } from '@/lib/pageAccess'
 import { DynamicModulePageView, ModuleSlotHost } from './components/DynamicModuleView'
 import type { PaneSpec } from './components/PaneDialog'
 import { PasskeysDialog } from './components/PasskeysDialog'
@@ -426,8 +427,10 @@ function AppShell() {
       goto('overview')
       return
     }
-    if (session && !dynamicPageKey && !allowedPages.some((p) => p.id === page)) goto('overview')
-  }, [capabilities, session, allowedPages, visibleDynamicNav, dynamicPageKey, page, goto])
+    if (!session || dynamicPageKey) return
+    const current = pagesForRole(role, serverAdmin).find((p) => p.id === page)
+    if (mustLeavePage(current, capabilities !== null, isActive)) goto('overview')
+  }, [capabilities, session, role, serverAdmin, isActive, visibleDynamicNav, dynamicPageKey, page, goto])
 
   // Close a dynamic module dialog pane immediately if its module is unloaded.
   useEffect(() => {
