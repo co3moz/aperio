@@ -4,6 +4,12 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Security
+
+- **Upgrading from 0.13 no longer turns `access: deny` into `access: aperio`.** The server stored only what differed from its defaults, so 0.13 dropped an `access: deny` even when the operator had written it, and 0.14.0, whose default is `aperio`, came up offering an Aperio login on routes that server had kept unpublished. A database 0.13 configured now keeps `deny`, and the first start says so. `access` is also written down from here on, in the database, in an export and in `aperio-server settings show`, even at its default, so a later release cannot move it either. **If you already upgraded a server from 0.13 to 0.14.0, check its `access` in Settings:** the two cases look the same in the database, so it stays at `aperio`, with a line at the first start.
+
 ## [0.14.0] - 2026-12-22
 
 ### Security

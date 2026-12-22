@@ -66,18 +66,35 @@ fn units_are_read_and_a_bare_number_still_works() {
 
 #[test]
 fn the_minimal_form_keeps_only_what_differs() {
-  assert_eq!(ServerSettings::default().minimal(), serde_json::json!({}));
+  assert_eq!(
+    ServerSettings::default().minimal(),
+    serde_json::json!({"access": "aperio"})
+  );
   let mut s = ServerSettings::default();
   s.cache.enabled = true;
   s.limits.tunnels = 200;
   let m = s.minimal();
   assert_eq!(
     m,
-    serde_json::json!({"cache": {"enabled": true}, "limits": {"tunnels": 200}})
+    serde_json::json!({
+      "access": "aperio",
+      "cache": {"enabled": true},
+      "limits": {"tunnels": 200}
+    })
   );
   // And it reads back as the same settings.
   let back: ServerSettings = serde_json::from_value(m).unwrap();
   assert_eq!(back, s);
+}
+
+/// Left out, `access` would mean whatever the default is in the release that
+/// reads the document next, and that default has moved before.
+#[test]
+fn the_minimal_form_always_says_who_may_reach_a_route() {
+  for word in ["aperio", "deny", "public"] {
+    let s = ServerSettings::from_yaml(&format!("access: {word}\n")).unwrap();
+    assert_eq!(s.minimal(), serde_json::json!({ "access": word }));
+  }
 }
 
 #[test]
