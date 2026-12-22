@@ -97,7 +97,8 @@ To mint short-lived PR preview hostnames via API or the [GitHub Action](../aperi
 | Symptom | Fix |
 | --- | --- |
 | `429` during load test | Inspect `x-aperio-limit` header and raise `limits.ip_rate` or `limits.concurrent_requests` |
-| `502` on large downloads | Increase `limits.response_body` on the client service (default `50MB`) |
+| `502` on large downloads | The client service sets a `limits.response_body` the file is over: raise it, or remove it (no limit by default) |
+| Large downloads cut off at 50 MB | The client is 0.14.3 or older, where `limits.response_body` defaulted to `50MB`: upgrade it, or set a higher limit |
 | `aperio-client bind` lists nothing | Verify token has `allow_bind` and belongs to the declaring client's org |
 
 ---

@@ -351,7 +351,9 @@ pub struct ServiceLimits {
   /// only the server's own `limits.request_body` applies.
   #[schemars(extend("examples" = ["1MB", "10MB"]))]
   pub request_body: Option<ByteSize>,
-  /// Largest response body this client relays to a visitor. Default: `50MB`.
+  /// Largest response body this client relays to a visitor. A response that
+  /// declares more is refused with `502`; one that turns out larger is cut off
+  /// there. Unset, or `0`: no limit.
   #[schemars(extend("examples" = ["10MB"]))]
   pub response_body: Option<ByteSize>,
   /// Most requests this service handles at once before the server queues the

@@ -312,6 +312,14 @@ pub(crate) async fn handle_incoming_request(
       ctx.resilience.record_success();
       let backend_first_byte_us = received_at.elapsed().as_micros() as u64;
       let status = res.status().as_u16();
+      if declared_oversize(
+        &method_str,
+        status,
+        res.content_length(),
+        ctx.max_response_body_size,
+      ) {
+        return Some(oversize_response(id, ctx.max_response_body_size));
+      }
 
       // Sized from the header count, for the same reason as the body buffer
       // below: a dozen pushes into an empty Vec is a handful of reallocations
@@ -387,11 +395,7 @@ pub(crate) async fn handle_incoming_request(
               }
               // Nothing has left yet, so this can still be a clean failure
               // rather than a truncated success.
-              warn!(
-                "Response for request ID {} exceeded limits.response_body ({} bytes) before any of it was sent; refusing",
-                id, ctx.max_response_body_size
-              );
-              return Some(make_error_response(id, 502));
+              return Some(oversize_response(id, ctx.max_response_body_size));
             }
             match &pause_guard {
               None => {

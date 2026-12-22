@@ -165,10 +165,10 @@ async fn test_stream_truncated_at_limit() {
     if let Ok((mut socket, _)) = listener.accept().await {
       let mut buf = [0; 1024];
       let _ = socket.read(&mut buf).await.unwrap();
-      let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\n\r\n",
-        body_size
-      );
+      // No length: one that is declared is refused before a byte of it goes
+      // out, and this is about a body found out to be too large on the way.
+      let header =
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n\r\n";
       socket.write_all(header.as_bytes()).await.unwrap();
       // Written in paced slices so the client genuinely reads several chunks:
       // sent back to back they arrive coalesced into a couple of large ones,
@@ -223,6 +223,53 @@ async fn test_stream_truncated_at_limit() {
   );
 }
 
+/// An 80 MB file behind a 50 MB limit used to reach the visitor as a `200`
+/// that stopped at 50 MB, although its length was known from the start.
+#[tokio::test]
+async fn a_response_that_declares_too_much_is_refused_before_it_starts() {
+  use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+  for (method, expected) in [("GET", 502), ("HEAD", 200)] {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+      let (mut socket, _) = listener.accept().await.unwrap();
+      let mut buf = [0; 1024];
+      let _ = socket.read(&mut buf).await.unwrap();
+      // The head alone: an answer that needed any of the body would hang.
+      socket
+        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 81588685\r\n\r\n")
+        .await
+        .unwrap();
+      while matches!(socket.read(&mut buf).await, Ok(n) if n > 0) {}
+    });
+    let (tx, mut rx) = mpsc::channel::<Message>(256);
+    let ctx = ForwardContext {
+      max_response_body_size: 50 * 1024 * 1024,
+      ..test_ctx(&target_url, tx)
+    };
+    let result = handle_incoming_request(
+      &ctx,
+      ForwardRequest {
+        id: "req-declared".to_string(),
+        method: method.to_string(),
+        uri: "/ui.pack".to_string(),
+        headers: vec![],
+        body: None,
+        raw_body: None,
+      },
+      None,
+    )
+    .await;
+    let Some(TunnelMessage::Response { status, .. }) = result else {
+      panic!("{method}: expected a buffered answer, got {result:?}");
+    };
+    assert_eq!(status, expected, "{method}");
+    drop(ctx);
+    assert!(rx.recv().await.is_none(), "{method}: nothing was streamed");
+  }
+}
+
 #[tokio::test]
 async fn a_body_over_the_cap_before_streaming_is_refused_whole() {
   use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -242,10 +289,8 @@ async fn a_body_over_the_cap_before_streaming_is_refused_whole() {
     if let Ok((mut socket, _)) = listener.accept().await {
       let mut buf = [0; 1024];
       let _ = socket.read(&mut buf).await.unwrap();
-      let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\n\r\n",
-        body_size
-      );
+      let header =
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n\r\n";
       socket.write_all(header.as_bytes()).await.unwrap();
       let _ = socket.write_all(&vec![0xCDu8; body_size]).await;
       let mut sink = [0u8; 1024];

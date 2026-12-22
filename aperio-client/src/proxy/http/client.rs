@@ -9,13 +9,46 @@ use super::*;
 
 /// Formats a generic masked error response, avoiding leaking raw socket error details.
 pub(crate) fn make_error_response(id: String, status: u16) -> TunnelMessage {
-  let headers = vec![("content-type".to_string(), "text/plain".to_string())];
-
   let user_error = match status {
     502 => "502 Bad Gateway - Target server connection failed.",
     400 => "400 Bad Request - Invalid request payload data.",
     _ => "500 Internal Server Error - Tunnel client failed to process request.",
   };
+  error_response(id, status, user_error)
+}
+
+/// The answer in place of a response over `limits.response_body`, while none
+/// of it has been sent.
+pub(crate) fn oversize_response(id: String, limit: usize) -> TunnelMessage {
+  warn!(
+    "Response for request ID {} is over limits.response_body ({} bytes); refusing it before any of it is sent",
+    id, limit
+  );
+  error_response(
+    id,
+    502,
+    "502 Bad Gateway - The response is larger than this service relays.",
+  )
+}
+
+/// Whether the backend has already said its body will not fit: relaying it
+/// would hand the visitor a `200` and then cut it short.
+///
+/// `declared` is the length of the body to come. A `HEAD`, `204` or `304`
+/// carries a `Content-Length` and no body, so its length says nothing.
+pub(crate) fn declared_oversize(
+  method: &str,
+  status: u16,
+  declared: Option<u64>,
+  limit: usize,
+) -> bool {
+  !method.eq_ignore_ascii_case("HEAD")
+    && !matches!(status, 204 | 304)
+    && declared.is_some_and(|len| len > limit as u64)
+}
+
+fn error_response(id: String, status: u16, user_error: &str) -> TunnelMessage {
+  let headers = vec![("content-type".to_string(), "text/plain".to_string())];
 
   let body = BASE64_STANDARD.encode(user_error.as_bytes());
 

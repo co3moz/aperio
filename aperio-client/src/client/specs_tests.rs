@@ -427,3 +427,27 @@ fn requires_and_service_modules_propagate_to_spec() {
     Some(&serde_json::json!({ "level": "strict" }))
   );
 }
+
+#[test]
+fn a_response_has_a_size_limit_only_where_one_is_written() {
+  let limits = |yaml: &str| -> Vec<usize> {
+    let mut found: Vec<_> = specs(yaml)
+      .into_iter()
+      .map(|s| (s.label().to_string(), s.max_response_body))
+      .collect();
+    found.sort();
+    found.into_iter().map(|(_, limit)| limit).collect()
+  };
+  assert_eq!(limits(&plain_services(1)), [usize::MAX]);
+  // `0` is how one service gets out from under a default.
+  assert_eq!(
+    limits(
+      "defaults:\n\
+       \x20 limits: {response_body: 10MB}\n\
+       services:\n\
+       \x20 a: {target: 'http://localhost:3000', hostname: a.test}\n\
+       \x20 b: {target: 'http://localhost:3000', hostname: b.test, limits: {response_body: 0}}\n"
+    ),
+    [10 * 1024 * 1024, usize::MAX]
+  );
+}

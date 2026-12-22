@@ -358,10 +358,13 @@ pub(crate) fn build_specs(
       trim_bind: path.is_some() && p.trim_bind.unwrap_or(true),
       path,
       pass_hostname: p.pass_hostname.unwrap_or(false),
+      // Bodies stream, so this bounds what a visitor can be sent and not what
+      // this client holds: nothing needs it until somebody asks for it.
       max_response_body: limits
         .response_body
         .map(|b| b.0 as usize)
-        .unwrap_or(50 * 1024 * 1024),
+        .filter(|b| *b > 0)
+        .unwrap_or(usize::MAX),
       reload_drain_secs: settings.reload_drain_secs,
       retry_attempts: retry.attempts.unwrap_or(profile_retry.0).clamp(1, 10),
       retry_backoff_ms: retry

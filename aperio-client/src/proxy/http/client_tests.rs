@@ -53,3 +53,18 @@ fn tls_floor_refuses_a_value_it_does_not_understand() {
   assert!(tls_floor(Some("best")).is_err());
   assert!(tls_floor(Some("1.3.1")).is_err());
 }
+
+#[test]
+fn only_a_body_that_is_coming_can_be_declared_too_large() {
+  let over = |method: &str, status, declared| declared_oversize(method, status, declared, 1_000);
+  assert!(over("GET", 200, Some(1_001)));
+  assert!(!over("GET", 200, Some(1_000)));
+  assert!(
+    !over("GET", 200, None),
+    "a chunked body is measured as it comes"
+  );
+  // A length with no body behind it: the file's, not this response's.
+  assert!(!over("HEAD", 200, Some(1_001)));
+  assert!(!over("GET", 304, Some(1_001)));
+  assert!(!declared_oversize("GET", 200, Some(u64::MAX), usize::MAX));
+}

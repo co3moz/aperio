@@ -9,7 +9,7 @@ One WebSocket carries tagged JSON control envelopes (`TunnelMessage`) alongside 
 | Mechanism | Details |
 | --- | --- |
 | **`Ping` / `Pong`** | Heartbeat carrying the complete `services` list (`ServiceDecl`: binds, limits, gate, `cache_policy`, `modules`, flags, health); applied idempotently on reconnect |
-| **Buffered vs Streamed HTTP** | Small payloads ride in binary envelopes; responses > 32 KB and uploads > 256 KB stream as `[tag][id_len][id][payload]` chunks bounded by `limits.response_body` |
+| **Buffered vs Streamed HTTP** | Small payloads ride in binary envelopes; responses > 32 KB and uploads > 256 KB stream as `[tag][id_len][id][payload]` chunks, so neither side holds a whole body; `limits.response_body` caps what a service relays, and is unset by default |
 | **WebSockets, TCP, UDP** | Relayed end to end as raw binary frames; half-closed public TCP sends `TcpEof`; UDP is best effort |
 | **Flow Control** | `StreamPause` at `advanced.stream.pause_at` (2 MB) and `StreamResume` below `resume_at` (512 KB) backpressure slow streams without blocking sibling streams or heartbeats (auto-resumes after 30 s; cutoff at `backlog_limit`) |
 | **Extensions** | Bounded zlib JSON compression (`CompressionStart`/`Ack`), pub/sub frames, `AuthAsk`/`AuthVerdict` for `forward` (`via: client`), `OtlpExport`, `Notice`, `Draining`, `ServerShutdown` |

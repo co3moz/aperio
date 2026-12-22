@@ -112,7 +112,7 @@ pub(crate) struct ForwardContext {
   /// Path bind of this client, stripped from incoming paths when `trim_bind`.
   pub(crate) path_bind: Option<String>,
   pub(crate) trim_bind: bool,
-  /// Cap on response bodies read from the backend.
+  /// Cap on response bodies read from the backend; `usize::MAX` = none.
   pub(crate) max_response_body_size: usize,
   /// Write half of the tunnel, used for streamed responses.
   pub(crate) tunnel_tx: mpsc::Sender<Message>,

@@ -17,7 +17,7 @@ use crate::protocol::TunnelMessage;
 use crate::protocol::send_tunnel_msg;
 use crate::proxy::http::{
   ChunkCoalescer, ForwardContext, ForwardRequest, STREAM_CHUNK_SIZE, STREAM_THRESHOLD,
-  build_dest_url, make_error_response, send_response_chunk,
+  build_dest_url, declared_oversize, make_error_response, oversize_response, send_response_chunk,
 };
 use futures_util::FutureExt;
 
@@ -338,6 +338,10 @@ pub(crate) async fn handle_incoming_request_h2(
   ctx.resilience.record_success();
 
   let status = res.status().as_u16();
+  let declared = hyper::body::Body::size_hint(res.body()).exact();
+  if declared_oversize(&method_str, status, declared, ctx.max_response_body_size) {
+    return Some(oversize_response(id, ctx.max_response_body_size));
+  }
   let mut res_headers: Vec<(String, String)> = Vec::new();
   for (k, v) in res.headers().iter() {
     if let Ok(v_str) = v.to_str() {
@@ -433,11 +437,7 @@ pub(crate) async fn handle_incoming_request_h2(
           aborted = true;
           break;
         }
-        warn!(
-          "HTTP/2 response for request ID {} exceeded limits.response_body ({} bytes) before any of it was sent; refusing",
-          id, ctx.max_response_body_size
-        );
-        return Some(make_error_response(id, 502));
+        return Some(oversize_response(id, ctx.max_response_body_size));
       }
       if !streaming {
         buf.extend_from_slice(&chunk);

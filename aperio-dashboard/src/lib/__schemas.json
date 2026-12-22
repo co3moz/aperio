@@ -2771,7 +2771,7 @@
             ]
           },
           "response_body": {
-            "description": "Largest response body this client relays to a visitor. Default: `50MB`.",
+            "description": "Largest response body this client relays to a visitor. A response that\ndeclares more is refused with `502`; one that turns out larger is cut off\nthere. Unset, or `0`: no limit.",
             "anyOf": [
               {
                 "description": "A size: 512KB, 10MB or 1GB (binary units). A bare number is bytes.",
