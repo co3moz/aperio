@@ -71,6 +71,9 @@ const children = []
 /** The run's temp directory, removed in the `finally`, including after a
  *  failure, which is when the leftovers used to pile up. */
 let workDir = null
+/** The browser taking the captures. Closed in the `finally` too: one left open
+ *  after a failure keeps this process alive, and the run never reports it. */
+let browser = null
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 function start(name, cmd, args, opts = {}) {
@@ -258,7 +261,7 @@ tunnels:
   // --- capture ---
   // Use an installed Chrome/Edge channel when Playwright's bundled Chromium is
   // unavailable (for example on a Windows release workstation).
-  const browser = await chromium.launch({
+  browser = await chromium.launch({
     channel: process.env.APERIO_CAPTURE_BROWSER || undefined,
   })
   const context = await browser.newContext({
@@ -314,7 +317,6 @@ tunnels:
     console.log(`wrote docs/images/${shot.name}.png`)
   }
 
-  await browser.close()
 }
 
 /** Creates the handful of rows the token, maintenance and share screens show.
@@ -348,7 +350,7 @@ async function seed(session) {
     hostnames: ['api.example.com'],
     paths: [],
   })
-  await post('/aperio/api/maintenance', {
+  await post('/aperio/api/modules/maintenance', {
     hostname: 'legacy.example.com',
     enabled: true,
     reason: 'database migration',
@@ -523,6 +525,7 @@ try {
   console.error(`capture failed: ${e.message}`)
   process.exitCode = 1
 } finally {
+  await browser?.close()
   if (KEEP) {
     console.log(`--keep: the instance is still running on ${BASE} (${workDir})`)
   } else {
