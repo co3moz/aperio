@@ -6,8 +6,10 @@
 # `dist-docker/aperio-server-<arch>` (amd64 | arm64), and the official modules
 # with their checksum sidecars into `dist-docker/modules-<arch>/`.
 FROM debian:bookworm-slim
+# `wget` is what a compose healthcheck probes `/aperio/healthz` with; the slim
+# image has no HTTP client of its own.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates wget \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

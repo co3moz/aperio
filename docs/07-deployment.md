@@ -28,6 +28,17 @@ docker run -d --name aperio-server \
 > [!NOTE]
 > The image carries every official module in `/app/modules`, off until `modules.enabled` or `modules.on_demand` names it. Modules of your own go into the volume, under `/app/data/modules`.
 
+In Compose, probe `/aperio/healthz` with the image's `wget`. Traefik's Docker provider sends no traffic to a container whose healthcheck fails, so a probe that cannot run takes the server offline as surely as a failing one:
+
+```yaml
+healthcheck:
+  test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/aperio/healthz"]
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 10s
+```
+
 ### Linux Packages & `systemd` (`.deb` / `.rpm`)
 
 ```bash
@@ -101,9 +112,9 @@ Never expose the plain HTTP `PORT` directly to the internet. Pick one of two opt
 
 ### Upgrading to 0.14+ (Modular)
 
-- **Default visitor gate is now `access: aperio`** (live undeclared routes ask for Aperio login instead of `504`; set `access: deny` to keep the old default).
+- **Default visitor gate is now `access: aperio`** (live undeclared routes ask for Aperio login instead of `504`). A database 0.13 configured keeps `access: deny` when it is upgraded to 0.14.1 or later. Under 0.14.0 itself it moved to `aperio`, even where `deny` had been written, so set `access: deny` again on a server that went through that release. A document exported by 0.13 leaves `access: deny` out for the same reason: write it in before importing it.
 - **Generous Base limits:** `request_body: 100MB`, `concurrent_requests: 1000`, `tunnels: 256`, `ip_rate: 500/50`.
-- **Linux `glibc` binaries:** Official Linux builds switched from static `musl` to `linux-gnu` (`debian:bookworm-slim`).
+- **Linux `glibc` binaries:** Official Linux builds switched from static `musl` to `linux-gnu` (`debian:bookworm-slim`). The 0.14.0 server image has no `wget`, so a healthcheck that calls it reports the container unhealthy there; 0.14.1 has it again.
 - **Protocol v11:** Upgrade server and clients together.
 - **Name the modules you use.** Webhooks, alerts, maintenance mode, the webhook inbox, uptime and latency analytics, site `waf` and `rate_limit` rules, device-key pinning, edge integration and the `jwt` / `forward` visitor-auth methods are modules now, and they arrive **off**. Routes covered by site `waf` or `rate_limit` rules, or by `jwt` / `forward`, answer `503` until their module runs; the others stop acting, with a line in the startup log for those that had data or settings. Enable them right after the upgrade, or before the first start of the new version with `aperio-server module enable`:
   ```bash

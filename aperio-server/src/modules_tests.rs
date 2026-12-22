@@ -150,15 +150,40 @@ fn a_module_the_operator_installed_runs_without_a_list() {
 }
 
 #[test]
-fn settings_of_a_module_nobody_enabled_are_noticed() {
-  let unnamed = |settings: &ServerSettings, named: &str| {
-    configured_but_unnamed(&serde_json::to_value(settings).unwrap(), |id| id == named)
+fn a_guard_is_refusing_until_its_module_runs() {
+  let Some(built) = compiled_cdylib("aperio_mod_waf") else {
+    return;
   };
-  let mut settings = ServerSettings::default();
-  assert!(unnamed(&settings, "").is_empty());
-  settings.advanced.compression = !settings.advanced.compression;
-  assert_eq!(unnamed(&settings, ""), vec!["compression"]);
-  assert!(unnamed(&settings, "compression").is_empty());
+  let dir = temp_data_dir("refusing");
+  let mut server = ServerSettings {
+    sites: vec![aperio_config::Site {
+      hostname: "*".to_string(),
+      waf: vec![aperio_config::WafRule {
+        path: Some("^/x".to_string()),
+        ..Default::default()
+      }],
+      ..Default::default()
+    }],
+    ..Default::default()
+  };
+  let waf = vec![(aperio_config::modules::guard::SITES_WAF, "waf")];
+
+  // Off, and then named with no library to run: the routes are refused the
+  // same, so it is reported the same.
+  let host = ModuleHost::new(&server, &dir);
+  assert_eq!(host.refusing(&server), waf);
+  server.modules.enabled = vec!["waf".to_string()];
+  host.apply_settings(&server);
+  assert_eq!(host.refusing(&server), waf);
+
+  let installed = Path::new(&dir).join("modules");
+  std::fs::create_dir_all(&installed).unwrap();
+  std::fs::copy(&built, installed.join(built.file_name().unwrap())).unwrap();
+  server.modules.allow_unsigned = true;
+  host.apply_settings(&server);
+  assert!(host.refusing(&server).is_empty());
+  drop(host);
+  let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

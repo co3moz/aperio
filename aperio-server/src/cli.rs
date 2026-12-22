@@ -97,8 +97,8 @@ pub(crate) enum AdminAction {
 
 #[derive(Subcommand)]
 pub(crate) enum SettingsAction {
-  /// Print the stored settings, only what differs from the defaults unless
-  /// --full.
+  /// Print the stored settings, only what differs from the defaults (and
+  /// `access`) unless --full.
   Show {
     /// Every setting, defaults included.
     #[arg(long)]

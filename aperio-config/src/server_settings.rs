@@ -255,13 +255,20 @@ impl ServerSettings {
   /// The document with every value equal to its default left out, which is
   /// what an export writes and what a person wants to read: only what this
   /// server changes.
+  ///
+  /// `access` is written even at its default. Leaving a value out says "take
+  /// whatever the default is", in this release and in the next one, which is
+  /// right for a ceiling and wrong for who may reach a route: 0.14.0 moved
+  /// that default from `deny` to `aperio`, and a document that had said
+  /// `deny` out loud no longer did.
   pub fn minimal(&self) -> serde_json::Value {
     let mut value = self.to_value();
+    let access = value.get("access").cloned();
     prune_defaults(&mut value, &ServerSettings::default().to_value());
-    match value {
-      serde_json::Value::Null => serde_json::json!({}),
-      v => v,
+    if let (Some(map), Some(access)) = (value.as_object_mut(), access) {
+      map.insert("access".to_string(), access);
     }
+    value
   }
 
   /// The document as a tree with every credential ([`SECRET_PATHS`])
