@@ -467,6 +467,9 @@ jobs:
     needs: detect-deps-change
     if: needs.detect-deps-change.outputs.changed == 'true'
     runs-on: ${{ matrix.os }}
+    # The same container as release.yml's build job: what is cached is linked
+    # against its glibc.
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       # The same matrix as release.yml's build job, entry for entry: a warmed
@@ -476,8 +479,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
+            container: rust:bookworm
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            container: rust:bookworm
           - os: macos-latest
             target: aarch64-apple-darwin
           - os: macos-latest
@@ -503,7 +508,7 @@ jobs:
         id: probe
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.target }}
+          shared-key: ${{ matrix.target }}-${{ matrix.container }}
           lookup-only: true
 
       - name: Install Node.js (dashboard build)
@@ -511,10 +516,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 22
-
-      - name: Install musl tools
-        if: steps.probe.outputs.cache-hit != 'true' && contains(matrix.target, 'musl')
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Exclude build dirs from Defender (Windows)
         if: steps.probe.outputs.cache-hit != 'true' && runner.os == 'Windows'
@@ -530,7 +531,7 @@ jobs:
         if: steps.probe.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.target }}
+          shared-key: ${{ matrix.target }}-${{ matrix.container }}
 
       # The same *two* commands release.yml runs, in the same order, because
       # the split is what decides which artifacts the release can reuse.

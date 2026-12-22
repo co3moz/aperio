@@ -40,7 +40,21 @@ def invocations(workflow: str) -> list[str]:
     return out
 
 
+def systems(workflow: str) -> list[str]:
+    """The `target` / `container` pairs a workflow's release matrix names.
+
+    A cache holds C objects linked against the libc of the system that built
+    them, so a warm job on another image restores into the release what the
+    release's own image was chosen to avoid.
+    """
+    text = (ROOT / ".github" / "workflows" / workflow).read_text()
+    return re.findall(r"target: \S+-linux-\S+\n\s+container: \S+", text)
+
+
 def main() -> int:
+    if [s.split() for s in systems("ci.yml")] != [s.split() for s in systems("release.yml")]:
+        print("The warm cache job and the release build use different Linux containers.")
+        return 1
     warm = invocations("ci.yml")
     release = invocations("release.yml")
     if warm == release:

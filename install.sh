@@ -27,8 +27,8 @@ arch="$(uname -m)"
 case "$os" in
   Linux)
     case "$arch" in
-      x86_64) target="x86_64-unknown-linux-musl" ;;
-      aarch64 | arm64) target="aarch64-unknown-linux-musl" ;;
+      x86_64) target="x86_64-unknown-linux-gnu" old_target="x86_64-unknown-linux-musl" ;;
+      aarch64 | arm64) target="aarch64-unknown-linux-gnu" old_target="aarch64-unknown-linux-musl" ;;
       *)
         echo "error: unsupported architecture: $arch" >&2
         exit 1
@@ -53,9 +53,14 @@ case "$os" in
 esac
 
 if [ "$VERSION" = "latest" ]; then
-  url="https://github.com/$REPO/releases/latest/download/${BIN}-${target}.tar.gz"
+  base="https://github.com/$REPO/releases/latest/download"
 else
-  url="https://github.com/$REPO/releases/download/${VERSION}/${BIN}-${target}.tar.gz"
+  base="https://github.com/$REPO/releases/download/${VERSION}"
+fi
+url="$base/${BIN}-${target}.tar.gz"
+# Linux releases up to 0.13 were static musl builds under another name.
+if [ -n "${old_target:-}" ] && ! curl -sSfIL "$url" -o /dev/null 2>/dev/null; then
+  url="$base/${BIN}-${old_target}.tar.gz"
 fi
 
 tmp="$(mktemp -d)"

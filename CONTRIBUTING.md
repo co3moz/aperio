@@ -72,7 +72,7 @@ cargo +nightly fuzz run --fuzz-dir tools/fuzz tunnel_message
 
 ## Releases
 
-Tagging `vX.Y.Z` runs the release workflow: static binaries for Linux (x86_64 and aarch64, musl), macOS and Windows, `.deb` and `.rpm` packages, a Homebrew formula and a Scoop manifest, the JSON Schemas, and multi-arch images on `ghcr.io`, built from the same binaries. A `SHA256SUMS` manifest is signed with Sigstore, archives and images carry build provenance, and an SPDX SBOM is attached; see [SECURITY.md](SECURITY.md#verifying-a-release).
+Tagging `vX.Y.Z` runs the release workflow: binaries for Linux (x86_64 and aarch64, glibc), macOS and Windows, `.deb` and `.rpm` packages, a Homebrew formula and a Scoop manifest, the JSON Schemas, and multi-arch images on `ghcr.io`, built from the same binaries. A `SHA256SUMS` manifest is signed with Sigstore, archives and images carry build provenance, and an SPDX SBOM is attached; see [SECURITY.md](SECURITY.md#verifying-a-release).
 
 **Rehearse first.** The same workflow runs from its Run button with the tag it is about to be given and does everything except publish, uploading the result as a `release-rehearsal-<tag>` artifact. Tag only after it is green.
 

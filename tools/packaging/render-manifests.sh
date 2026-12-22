@@ -62,8 +62,8 @@ for bin in aperio-client aperio-server; do
 
   mac_arm="${bin}-aarch64-apple-darwin.tar.gz"
   mac_intel="${bin}-x86_64-apple-darwin.tar.gz"
-  linux_arm="${bin}-aarch64-unknown-linux-musl.tar.gz"
-  linux_intel="${bin}-x86_64-unknown-linux-musl.tar.gz"
+  linux_arm="${bin}-aarch64-unknown-linux-gnu.tar.gz"
+  linux_intel="${bin}-x86_64-unknown-linux-gnu.tar.gz"
   windows="${bin}-x86_64-pc-windows-msvc.zip"
 
   cat > "${out}/${bin}.rb" <<EOF

@@ -4,7 +4,7 @@ name: Release
 # builds prebuilt binaries for every supported platform, attaches them to a
 # GitHub Release, and publishes the multi-arch Docker images. Asset names are
 # versionless so install.sh can always use the stable
-# `releases/latest/download/...` URLs. The Docker images reuse the Linux musl
+# `releases/latest/download/...` URLs. The Docker images reuse the Linux
 # binaries this same run already built (see the `docker` job) instead of
 # recompiling the Rust code a second time.
 #
@@ -41,14 +41,22 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    # Linux builds happen on the distribution the images run on, not on the
+    # runner's own: a binary asks for at least the glibc it was linked
+    # against, and one built on Ubuntu 24.04 does not start on Debian 12
+    # (`GLIBC_2.38 not found`), as an image or as a .deb. Empty elsewhere,
+    # which means no container.
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
+            container: rust:bookworm
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            container: rust:bookworm
           - os: macos-latest
             target: aarch64-apple-darwin
           - os: macos-latest
@@ -68,10 +76,6 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 22
-
-      - name: Install musl tools
-        if: contains(matrix.target, 'musl')
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       # Windows Defender real-time scanning of every .obj the vendored OpenSSL C
       # build emits is a large, silent tax on this job. Exclude the build dirs
@@ -95,11 +99,11 @@ jobs:
       - name: Restore dependency cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.target }}
+          shared-key: ${{ matrix.target }}-${{ matrix.container }}
           save-if: false
 
       # vendored-openssl: webauthn-rs pulls in openssl, and the release
-      # matrix cross-compiles (x86_64 on arm64 macs, musl static) where no
+      # matrix cross-compiles (x86_64 on arm64 macs) where no
       # system OpenSSL exists for the target, build it from source instead.
       # Two invocations on purpose. Building both crates at once lets Cargo
       # unify features across them, so every feature the server turns on in a
@@ -116,8 +120,10 @@ jobs:
       - name: Build official dynamic modules
         run: cargo build --release --locked -p aperio-mod-inbox -p aperio-mod-alerts -p aperio-mod-waf -p aperio-mod-compression -p aperio-mod-guard-pinning -p aperio-mod-guard-canary -p aperio-mod-guard-stealth -p aperio-mod-rate-limit -p aperio-mod-quotas -p aperio-mod-maintenance -p aperio-mod-analytics -p aperio-mod-webhooks -p aperio-mod-edge -p aperio-mod-auth-jwt -p aperio-mod-auth-forward --target ${{ matrix.target }}
 
+      # `shell: bash` here and below: a job in a container defaults to `sh`.
       - name: Package (tar.gz)
         if: runner.os != 'Windows'
+        shell: bash
         run: |
           mkdir -p dist-pkg
           for bin in aperio-client aperio-server; do
@@ -142,6 +148,7 @@ jobs:
       # the runner, which has neither dpkg nor rpmbuild.
       - name: Package (deb, rpm)
         if: contains(matrix.target, 'linux-gnu')
+        shell: bash
         env:
           NFPM_VER: "2.47.0"
         run: |
@@ -233,11 +240,11 @@ jobs:
           path: dist-pkg/*
           retention-days: 1
 
-  # Publish the multi-arch (amd64+arm64) images straight from the musl-static
+  # Publish the multi-arch (amd64+arm64) images straight from the Linux
   # binaries the `build` matrix already produced, the Dockerfiles just copy the
   # right binary in, so nothing is compiled twice. One buildx build per image
   # emits the multi-arch manifest directly (the COPY-only images make the small
-  # cross-arch emulation for `apk add ca-certificates` negligible).
+  # cross-arch emulation for installing `ca-certificates` negligible).
   docker:
     name: Build & Push Docker (${{ matrix.image }})
     runs-on: ubuntu-24.04

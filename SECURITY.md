@@ -106,7 +106,7 @@ attestations**, which say which workflow, which commit and which runner
 produced them:
 
 ```bash
-gh attestation verify aperio-server-x86_64-unknown-linux-musl.tar.gz --repo co3moz/aperio
+gh attestation verify aperio-server-x86_64-unknown-linux-gnu.tar.gz --repo co3moz/aperio
 gh attestation verify oci://ghcr.io/co3moz/aperio-server:latest --repo co3moz/aperio
 ```
 
