@@ -427,3 +427,43 @@ fn requires_and_service_modules_propagate_to_spec() {
     Some(&serde_json::json!({ "level": "strict" }))
   );
 }
+
+#[test]
+fn a_response_has_a_size_limit_only_where_one_is_written() {
+  let limits = |yaml: &str| -> Vec<usize> {
+    let mut found: Vec<_> = specs(yaml)
+      .into_iter()
+      .map(|s| (s.label().to_string(), s.max_response_body))
+      .collect();
+    found.sort();
+    found.into_iter().map(|(_, limit)| limit).collect()
+  };
+  assert_eq!(limits(&plain_services(1)), [usize::MAX]);
+  // `0` is how one service gets out from under a default.
+  assert_eq!(
+    limits(
+      "defaults:\n\
+       \x20 limits: {response_body: 10MB}\n\
+       services:\n\
+       \x20 a: {target: 'http://localhost:3000', hostname: a.test}\n\
+       \x20 b: {target: 'http://localhost:3000', hostname: b.test, limits: {response_body: 0}}\n"
+    ),
+    [10 * 1024 * 1024, usize::MAX]
+  );
+}
+
+/// `timeout: 5m` used to change nothing past thirty seconds, which is where
+/// the server gave up on its own.
+#[test]
+fn a_timeout_that_is_written_is_what_the_server_waits_for_too() {
+  let wait = |extra: &str| {
+    specs(&format!(
+      "services:\n\x20 a: {{target: 'http://localhost:3000', hostname: a.test{extra}}}\n"
+    ))[0]
+      .response_timeout
+  };
+  assert_eq!(wait(""), None, "the server's own applies");
+  // A little longer, so the side that knows what happened answers first.
+  assert_eq!(wait(", timeout: 5m"), Some(305));
+  assert_eq!(wait(", timeout: 5m, response_timeout: 1m"), Some(60));
+}

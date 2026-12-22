@@ -54,8 +54,8 @@ use tracing::{error, info, warn};
 
 use crate::protocol::{
   FRAME_REQUEST_CHUNK, FRAME_REQUEST_FULL, FRAME_REQUEST_FULL_ZLIB, FRAME_RESPONSE_FULL,
-  FRAME_RESPONSE_FULL_ZLIB, PROTOCOL_VERSION, RequestBodyFeeder, TunnelDecl, TunnelMessage,
-  compress_frame, decode_binary_frame, decompress_frame, encode_binary_frame, split_full_response,
+  FRAME_RESPONSE_FULL_ZLIB, PROTOCOL_VERSION, TunnelDecl, TunnelMessage, compress_frame,
+  decode_binary_frame, decompress_frame, encode_binary_frame, split_full_response,
 };
 use crate::proxy::http::{
   ForwardContext, ForwardRequest, HeaderTransform, handle_incoming_request,
@@ -63,6 +63,7 @@ use crate::proxy::http::{
 use crate::proxy::ws::{WsStreamHandle, handle_upgrade_request};
 use crate::tcp::{TcpStreamHandle, handle_tcp_open};
 use crate::udp::{UdpStreamHandle, handle_udp_open};
+use crate::upload::{Fed, UploadFeeder};
 
 /// Runs one tunnel connection, carrying every service in `services`, until the
 /// process shuts down or `cancel` fires.
@@ -739,7 +740,7 @@ pub(crate) async fn run_service(
               .collect();
 
             // Streamed request bodies in flight: request id → chunk feeder.
-            let active_request_streams: Arc<Mutex<HashMap<String, RequestBodyFeeder>>> =
+            let active_request_streams: Arc<Mutex<HashMap<String, UploadFeeder>>> =
               Arc::new(Mutex::new(HashMap::new()));
 
             // Read messages from Server. The loop's own state is `Dispatch`;

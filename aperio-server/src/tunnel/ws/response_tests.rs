@@ -670,3 +670,41 @@ async fn compression_ack_compresses_outgoing() {
   ws.close(None).await.unwrap();
   wait_no_clients(&state).await;
 }
+
+/// A client takes a pause for thirty seconds and then carries on by itself.
+/// Paused once and never again, a stream to a visitor on a slow link filled
+/// its backlog at that point and was cut off, most of the file unsent.
+#[tokio::test(start_paused = true)]
+async fn a_producer_that_carries_on_while_the_visitor_is_behind_is_paused_again() {
+  use crate::state::{StreamFlow, spawn_consumer_pump};
+
+  let (client_tx, mut client_rx) = mpsc::channel::<Message>(64);
+  // The visitor takes nothing at all, within the time that is allowed.
+  let (out_tx, _out_rx) = mpsc::channel::<Result<BodyFrame, std::io::Error>>(1);
+  let pumped = spawn_consumer_pump(
+    out_tx,
+    Duration::from_secs(3_600),
+    StreamFlow::new(
+      "r1".into(),
+      client_tx,
+      crate::state::StreamLimits::default(),
+    ),
+  );
+  let chunk = || Ok(BodyFrame::Data(vec![0u8; 128 * 1024].into()));
+  let mut pauses = || std::iter::from_fn(|| client_rx.try_recv().ok()).count();
+
+  // Up to the mark, and what was already on its way when the pause went out.
+  for _ in 0..24 {
+    pumped.push(chunk()).unwrap();
+    tokio::time::advance(Duration::from_millis(10)).await;
+  }
+  assert_eq!(pauses(), 1, "one pause, not one per chunk in flight");
+
+  // Ten rounds of a client carrying on: each is stopped again at once.
+  for round in 0..10 {
+    tokio::time::advance(Duration::from_secs(30)).await;
+    pumped.push(chunk()).unwrap();
+    pumped.push(chunk()).unwrap();
+    assert_eq!(pauses(), 1, "round {round}");
+  }
+}

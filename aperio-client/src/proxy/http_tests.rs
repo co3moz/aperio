@@ -293,7 +293,7 @@ fn the_http1_path_strips_the_shared_set() {
 }
 
 #[tokio::test]
-async fn read_timeout_allows_active_stream_longer_than_timeout() {
+async fn a_moving_body_may_take_longer_than_the_timeout() {
   use tokio::io::{AsyncReadExt, AsyncWriteExt};
   use tokio::net::TcpListener;
   let _ = rustls::crypto::ring::default_provider().install_default();
@@ -302,7 +302,7 @@ async fn read_timeout_allows_active_stream_longer_than_timeout() {
   let port = listener.local_addr().unwrap().port();
   let target_url = format!("http://127.0.0.1:{port}");
 
-  // Trickle 4 chunks spaced 400ms apart (total 1.6s > 1s read_timeout),
+  // Trickle 4 chunks spaced 400ms apart (1.6s in all, over the 1s timeout),
   // simulating a large active download that must NOT be aborted by a
   // whole-request timeout.
   tokio::spawn(async move {
@@ -327,7 +327,6 @@ async fn read_timeout_allows_active_stream_longer_than_timeout() {
   ctx.timeout_secs = 1;
   ctx.client = crate::proxy::http::backend_client_builder()
     .connect_timeout(std::time::Duration::from_secs(1))
-    .read_timeout(std::time::Duration::from_secs(1))
     .build()
     .unwrap();
 
@@ -362,6 +361,6 @@ async fn read_timeout_allows_active_stream_longer_than_timeout() {
       .await
       .unwrap()
       .unwrap(),
-    "active stream longer than 1s read_timeout should complete with ResponseEnd"
+    "a body that keeps moving ends with ResponseEnd"
   );
 }

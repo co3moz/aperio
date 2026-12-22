@@ -33,6 +33,7 @@ use crate::telemetry;
 // path itself and is one function, moved whole rather than cut: it holds a
 // dispatch slot, a pending registration, a body pump and failure counters that
 // every one of its many exits has to release.
+pub(crate) mod answer_wait;
 pub(crate) mod cache;
 pub(crate) mod cache_slice;
 pub(crate) mod cache_tee;
@@ -41,6 +42,7 @@ pub(crate) mod gate;
 pub(crate) mod ws;
 pub(crate) mod ws_server_side;
 
+pub(crate) use answer_wait::*;
 pub(crate) use cache::*;
 pub(crate) use cache_tee::*;
 pub(crate) use forward::*;

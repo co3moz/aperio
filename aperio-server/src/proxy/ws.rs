@@ -18,7 +18,7 @@ use tracing::{debug, info};
 use crate::access_log::{log_request_failure, sanitize_uri};
 use crate::limits::{Limit, refuse};
 use crate::protocol::TunnelMessage;
-use crate::proxy::gateway_timeout_response;
+use crate::proxy::{answer_within, gateway_timeout_response};
 use crate::routing::{extract_request_host, pick_proxy_client};
 use crate::settings::LbStrategy;
 use crate::share::cookie_value;
@@ -173,7 +173,7 @@ pub(crate) async fn handle_ws_proxy(
   } else {
     None
   };
-  let (chosen_client_id, client_tx, client_req_counter, ws_org, chosen_service) =
+  let (chosen_client_id, client_tx, client_req_counter, ws_org, chosen_service, declared_wait) =
     match pick_proxy_client(
       &state,
       uri_path,
@@ -214,9 +214,14 @@ pub(crate) async fn handle_ws_proxy(
         )
         .await;
       }
-      crate::routing::PickOutcome::Selected(c) => {
-        (c.id, c.tx, c.request_count, c.org_id, c.service_name)
-      }
+      crate::routing::PickOutcome::Selected(c) => (
+        c.id,
+        c.tx,
+        c.request_count,
+        c.org_id,
+        c.service_name,
+        c.response_timeout,
+      ),
       crate::routing::PickOutcome::Denied(Some(redirect)) => {
         log_request_failure(
           &state,
@@ -395,7 +400,9 @@ pub(crate) async fn handle_ws_proxy(
   }
 
   // Await UpgradeResponse from client
-  let timeout_fut = tokio::time::sleep(state.config().gateway_response_timeout);
+  // The same wait an ordinary request to this route gets.
+  let wait = answer_within(&state, request_host.as_deref(), uri_path, declared_wait);
+  let timeout_fut = tokio::time::sleep(wait);
   tokio::pin!(timeout_fut);
 
   let client_response = tokio::select! {

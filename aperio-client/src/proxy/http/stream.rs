@@ -2,6 +2,8 @@
 //! buffered from streamed, the coalescer that stops a chatty backend turning
 //! every few bytes into a frame, and the two senders that put one on the wire.
 
+use std::time::Duration;
+
 use super::*;
 
 /// Response bodies larger than this are streamed through the tunnel in
@@ -33,6 +35,48 @@ pub(crate) const BINARY_STREAM_THRESHOLD: usize = 32 * 1024;
 
 /// Size of individual streamed body chunks.
 pub(crate) const STREAM_CHUNK_SIZE: usize = 128 * 1024;
+
+/// How long the start of a body without a declared length is held back in
+/// case the rest of a short answer is right behind it. Past this it is an
+/// event stream or a slow page, and the visitor gets it as it comes: held
+/// until [`BINARY_STREAM_THRESHOLD`], server-sent events reached nobody until
+/// 32 KB of them had piled up.
+pub(crate) const HOLD_BACK: Duration = Duration::from_millis(100);
+
+/// How long a body without a declared length may say nothing. Nothing tells
+/// this client that the visitor has left, so a stream the backend never ends
+/// is not waited for without end.
+const QUIET_BODY: Duration = Duration::from_secs(600);
+
+/// How long the backend may be silent in the middle of a body. One that
+/// declared its length is sending a file, and has stalled after `timeout`; one
+/// that did not may have nothing to say yet.
+pub(crate) fn body_patience(declared: Option<u64>, timeout: Duration) -> Duration {
+  match declared {
+    Some(_) => timeout,
+    None => timeout.max(QUIET_BODY),
+  }
+}
+
+/// Turns a response into a stream: `start`, and then what was `held` back.
+/// `None` when the tunnel is gone.
+pub(crate) async fn begin_stream(
+  ctx: &ForwardContext,
+  id: &str,
+  start: TunnelMessage,
+  held: &[u8],
+) -> Option<crate::flow::PauseGuard> {
+  // Registered first, so the server can throttle this stream from its very
+  // first chunk.
+  let guard = ctx.stream_pauses.register(id);
+  send_tunnel_msg(&ctx.tunnel_tx, &start).await.ok()?;
+  for part in held.chunks(STREAM_CHUNK_SIZE) {
+    send_response_chunk(&ctx.tunnel_tx, id, part, guard.signal())
+      .await
+      .ok()?;
+  }
+  Some(guard)
+}
 
 impl ChunkCoalescer {
   pub(crate) fn new() -> Self {

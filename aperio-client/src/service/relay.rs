@@ -106,7 +106,7 @@ pub(crate) async fn deliver_ws_frame(
 /// the backend request ends with an error instead of a body that looks
 /// complete and is not.
 pub(crate) async fn feed_request_chunk(
-  streams: &Arc<Mutex<HashMap<String, RequestBodyFeeder>>>,
+  streams: &Arc<Mutex<HashMap<String, UploadFeeder>>>,
   id: &str,
   bytes: bytes::Bytes,
 ) {
@@ -117,34 +117,17 @@ pub(crate) async fn feed_request_chunk(
       None => return,
     }
   };
-  // Fast path: room in the buffer, nothing to wait for.
-  match feeder.try_send(Ok(bytes)) {
-    Ok(()) => return,
-    Err(mpsc::error::TrySendError::Closed(_)) => {
-      streams.lock().await.remove(id);
-      return;
-    }
-    Err(mpsc::error::TrySendError::Full(chunk)) => {
-      if tokio::time::timeout(STREAM_STALL_BUDGET, feeder.send(chunk))
-        .await
-        .is_ok()
-      {
-        return;
-      }
+  match feeder.feed(bytes, STREAM_STALL_BUDGET).await {
+    Fed::Taken => return,
+    Fed::Gone => {}
+    Fed::Full => {
+      warn!(
+        "Upload {} stalled: the backend is not reading it and there is no room left to hold more, failing that request rather than the tunnel",
+        id
+      );
+      feeder.fail("upload abandoned: the backend stopped reading the request body");
     }
   }
-  warn!(
-    "Upload {} stalled: the backend did not read it for {}s, failing that request rather than the tunnel",
-    id,
-    STREAM_STALL_BUDGET.as_secs()
-  );
-  // Best effort: the channel is full by definition here, so this only lands
-  // once the consumer takes one more chunk. When it never does, dropping the
-  // feeder below ends the body anyway, and the request fails on its own
-  // content-length check.
-  let _ = feeder.try_send(Err(std::io::Error::other(
-    "upload abandoned: the backend stopped reading the request body",
-  )));
   streams.lock().await.remove(id);
 }
 

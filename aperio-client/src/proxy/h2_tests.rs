@@ -3,6 +3,7 @@
 //! and the gRPC health probe.
 
 use super::*;
+use tokio::sync::mpsc;
 
 use crate::proxy::http::HeaderTransform;
 use bytes::Bytes;
@@ -266,9 +267,11 @@ async fn test_h2_echo_streamed_request_body() {
   let port = start_h2c_backend().await;
   let ctx = h2_ctx(port, drained_tx());
   // Feed the request body through the streamed-body channel.
-  let (btx, brx) = mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(4);
-  btx.send(Ok(b"streamed-".to_vec().into())).await.unwrap();
-  btx.send(Ok(b"req".to_vec().into())).await.unwrap();
+  let (btx, brx) = crate::upload::upload();
+  btx
+    .feed(b"streamed-".to_vec().into(), Default::default())
+    .await;
+  btx.feed(b"req".to_vec().into(), Default::default()).await;
   drop(btx);
   let result = handle_incoming_request_h2(&ctx, req("h2-sreq", "POST", "/echo"), Some(brx))
     .await

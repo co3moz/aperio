@@ -351,7 +351,9 @@ pub struct ServiceLimits {
   /// only the server's own `limits.request_body` applies.
   #[schemars(extend("examples" = ["1MB", "10MB"]))]
   pub request_body: Option<ByteSize>,
-  /// Largest response body this client relays to a visitor. Default: `50MB`.
+  /// Largest response body this client relays to a visitor. A response that
+  /// declares more is refused with `502`; one that turns out larger is cut off
+  /// there. Unset, or `0`: no limit.
   #[schemars(extend("examples" = ["10MB"]))]
   pub response_body: Option<ByteSize>,
   /// Most requests this service handles at once before the server queues the
@@ -590,7 +592,11 @@ pub struct ServicePolicy {
   #[schemars(extend("examples" = ["https://example.com/not-for-you"]))]
   pub denied: Option<String>,
   /// How long to wait for the backend to answer before failing the request.
-  /// Default: `30s`.
+  /// The server waits at least as long for a service that writes this, so a
+  /// slow endpoint needs no `response_timeout` as well. A body whose length
+  /// the backend declared may not stall for longer either; one without a
+  /// length (server-sent events, long polling, a gRPC stream) may stay quiet
+  /// for ten minutes, or for this when it is longer. Default: `30s`.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["30s"]))]
   pub timeout: Option<Span>,
@@ -602,7 +608,8 @@ pub struct ServicePolicy {
   pub connect_timeout: Option<Span>,
   /// How long the server waits for this service to answer a dispatched
   /// request before failing it: the service's own `gateway.response_timeout`,
-  /// for slow report and upload endpoints. Unset: the server's applies.
+  /// for slow report endpoints. Counted from the end of an upload, not its
+  /// start. Unset: `timeout` when the service writes one, else the server's.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["2m"]))]
   pub response_timeout: Option<Span>,

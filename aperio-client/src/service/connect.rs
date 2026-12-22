@@ -257,16 +257,14 @@ pub(crate) fn forward_context(
   // redirects (http→https, same root domain) are followed transparently;
   // everything else passes through to the visitor.
   //
-  // `read_timeout` (not whole-request `.timeout`) bounds waiting for response
-  // headers and idle gaps between streamed body chunks without aborting an
-  // active large file download at `timeout_secs`.
-  let timeout = Duration::from_secs(spec.timeout_secs);
+  // No timeout of reqwest's own: the wait for a response head is counted from
+  // the end of an upload, and the wait between body chunks depends on the kind
+  // of body, neither of which it can know. The forwarding path keeps both.
   let mut builder = crate::proxy::http::backend_client_builder()
     .redirect(crate::proxy::http::redirect_policy(spec.max_redirects))
     .connect_timeout(Duration::from_secs(
       spec.connect_timeout.unwrap_or(spec.timeout_secs),
-    ))
-    .read_timeout(timeout);
+    ));
   // Validated by `build_specs` before any service is spawned, on the first
   // load and on every reload, so an unusable value never reaches here. If one
   // somehow does, the floor is dropped rather than the process: killing every

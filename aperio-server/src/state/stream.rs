@@ -4,7 +4,7 @@ use axum::extract::ws::Message;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
@@ -256,6 +256,12 @@ impl PumpCost for WsStreamMessage {
   }
 }
 
+/// How long after a `StreamPause` more data means the producer is not holding
+/// still, rather than that these bytes were on their way already. A client
+/// carries on by itself after thirty seconds, in case the resume was lost, and
+/// a visitor on a slow link needs longer than that to drain the backlog.
+const PAUSE_REPEAT: Duration = Duration::from_secs(5);
+
 /// Producer-side flow control of one pumped stream: tracks the bytes queued
 /// between the tunnel read loop and the consumer, and asks the producing
 /// client to pause/resume around the watermarks. The hard backlog cap still
@@ -271,6 +277,9 @@ pub(crate) struct StreamFlow {
   backlog: std::sync::atomic::AtomicUsize,
   /// True while a `StreamPause` is outstanding.
   paused: AtomicBool,
+  /// When it was sent, in milliseconds since `created`.
+  paused_at: AtomicU64,
+  created: tokio::time::Instant,
 }
 
 impl StreamFlow {
@@ -294,6 +303,8 @@ impl StreamFlow {
       limits,
       backlog: std::sync::atomic::AtomicUsize::new(0),
       paused: AtomicBool::new(false),
+      paused_at: AtomicU64::new(0),
+      created: tokio::time::Instant::now(),
     }
   }
 
@@ -307,18 +318,27 @@ impl StreamFlow {
   }
 
   /// Accounts newly enqueued bytes and pauses the producer past the high
-  /// watermark. Called on the tunnel read loop, so it never blocks.
+  /// watermark, again when it has stopped holding still. Called on the tunnel
+  /// read loop, so it never blocks.
   fn on_enqueued(&self, cost: usize) {
     let backlog = self.backlog.fetch_add(cost, Ordering::SeqCst) + cost;
-    if backlog >= self.limits.pause_bytes && !self.paused.swap(true, Ordering::SeqCst) {
-      // A full writer channel just means the pause is retried on the next
-      // chunk; the flag is put back so that retry happens.
-      let sent = self.try_notify(&TunnelMessage::StreamPause {
-        id: self.stream_id.clone(),
-      });
-      if !sent {
-        self.paused.store(false, Ordering::SeqCst);
-      }
+    if backlog < self.limits.pause_bytes {
+      return;
+    }
+    let now = self.created.elapsed().as_millis() as u64;
+    if self.paused.swap(true, Ordering::SeqCst)
+      && now.saturating_sub(self.paused_at.load(Ordering::SeqCst)) < PAUSE_REPEAT.as_millis() as u64
+    {
+      return;
+    }
+    self.paused_at.store(now, Ordering::SeqCst);
+    // A full writer channel just means the pause is retried on the next
+    // chunk; the flag is put back so that retry happens.
+    let sent = self.try_notify(&TunnelMessage::StreamPause {
+      id: self.stream_id.clone(),
+    });
+    if !sent {
+      self.paused.store(false, Ordering::SeqCst);
     }
   }
 

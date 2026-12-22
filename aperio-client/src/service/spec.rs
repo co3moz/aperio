@@ -139,6 +139,7 @@ pub(crate) struct ServiceSpec {
   pub(crate) path: Option<String>,
   pub(crate) trim_bind: bool,
   pub(crate) pass_hostname: bool,
+  /// `usize::MAX` = no limit.
   pub(crate) max_response_body: usize,
   /// Backend resilience for this service: retry policy and circuit breaker,
   /// resolved from the entry with the top-level values as the fallback.

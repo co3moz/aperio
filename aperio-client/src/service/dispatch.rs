@@ -38,7 +38,7 @@ pub(crate) struct Dispatch<'a> {
   /// The socket's frame cap. Top-level rather than per service, so it is one
   /// number rather than something to look up per declaration.
   pub(crate) max_message_size: usize,
-  pub(crate) active_request_streams: Arc<Mutex<HashMap<String, RequestBodyFeeder>>>,
+  pub(crate) active_request_streams: Arc<Mutex<HashMap<String, UploadFeeder>>>,
   pub(crate) active_ws_streams: Arc<Mutex<HashMap<String, WsStreamHandle>>>,
   pub(crate) active_tcp_streams: Arc<Mutex<HashMap<String, TcpStreamHandle>>>,
   pub(crate) active_udp_streams: Arc<Mutex<HashMap<String, UdpStreamHandle>>>,
@@ -255,8 +255,7 @@ impl Dispatch<'_> {
                                       // Streamed request body (protocol v2): the backend
                                       // request starts immediately and is fed chunk-by-chunk
                                       // as RequestChunk frames arrive.
-                                      let (body_tx, body_rx) =
-                                          mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(32);
+                                      let (body_tx, body_rx) = crate::upload::upload();
                                       active_request_streams.lock().await.insert(id.clone(), body_tx);
                                       let ctx = forward_ctxs[service_index].clone();
                                       let limiter = services[service_index].limiter.clone();

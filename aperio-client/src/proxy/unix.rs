@@ -6,21 +6,21 @@
 //! bridges, systemd socket activation) expect to be driven. Unix targets are
 //! HTTP-only: WebSocket upgrades are answered with 502.
 
+use crate::upload::{UploadBody, answer_in_time};
 use base64::prelude::*;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, StreamBody, combinators::BoxBody};
 use hyper::body::Frame;
-use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
 use crate::protocol::TunnelMessage;
 use crate::protocol::send_tunnel_msg;
 use crate::proxy::http::Failure;
 use crate::proxy::http::{
-  ChunkCoalescer, ForwardContext, ForwardRequest, STREAM_CHUNK_SIZE, STREAM_THRESHOLD,
-  make_error_response, send_response_chunk,
+  ChunkCoalescer, ForwardContext, ForwardRequest, HOLD_BACK, STREAM_THRESHOLD, begin_stream,
+  body_patience, declared_oversize, make_error_response, oversize_response, send_response_chunk,
 };
-use futures_util::FutureExt;
+use futures_util::{FutureExt, StreamExt};
 
 /// Request body type sent to the socket backend.
 type UnixBody = BoxBody<Bytes, std::io::Error>;
@@ -79,7 +79,7 @@ fn build_origin_uri(ctx: &ForwardContext, uri_str: &str) -> String {
 pub(crate) async fn handle_incoming_request_unix(
   ctx: &ForwardContext,
   req: ForwardRequest,
-  streamed_body: Option<mpsc::Receiver<Result<bytes::Bytes, std::io::Error>>>,
+  streamed_body: Option<UploadBody>,
 ) -> Option<TunnelMessage> {
   let ForwardRequest {
     id,
@@ -154,6 +154,7 @@ pub(crate) async fn handle_incoming_request_unix(
 
   // A streamed body is consumed by its first attempt; a buffered one is kept
   // so the request can be built again, the same fence the HTTP/1 path uses.
+  let upload = streamed_body.as_ref().map(UploadBody::progress);
   let mut streamed = streamed_body;
   let replayable_body: Option<Bytes> = if streamed.is_some() {
     None
@@ -200,26 +201,24 @@ pub(crate) async fn handle_incoming_request_unix(
   let mut backoff = ctx.resilience.backoff;
   let res = loop {
     let body: UnixBody = match (&replayable_body, streamed.take()) {
-      (_, Some(rx)) => {
-        let stream = futures_util::stream::unfold(rx, |mut rx| async move {
-          rx.recv().await.map(|item| (item.map(Frame::data), rx))
-        });
-        BoxBody::new(StreamBody::new(stream))
-      }
+      (_, Some(body)) => BoxBody::new(StreamBody::new(
+        body.into_stream().map(|item| item.map(Frame::data)),
+      )),
       (Some(bytes), None) => BoxBody::new(Full::new(bytes.clone()).map_err(|never| match never {})),
       // The stream was spent by the previous attempt, which is why it is not
       // retried; reaching here would send an empty body in its place.
       (None, None) => break Err(None),
     };
     let request = hyper::Request::from_parts(head.clone(), body);
-    let outcome = tokio::time::timeout(timeout, dial_and_send(socket_path, request)).await;
+    let answer = dial_and_send(socket_path, request);
+    let outcome = answer_in_time(timeout, upload.as_ref(), answer).await;
     // A timeout on the head is a failure before any response arrived, which
     // is what `retry.attempts` is documented to cover, so it goes round the
     // loop like a transport error rather than answering at once.
     let failure = match outcome {
-      Ok(Ok(res)) => break Ok(res),
-      Ok(Err(e)) => Failure::Backend(e),
-      Err(_) => Failure::Timeout,
+      Some(Ok(res)) => break Ok(res),
+      Some(Err(e)) => Failure::Backend(e),
+      None => Failure::Timeout,
     };
     // A fresh socket per request here, so there is no pooled connection to
     // find closed: only the configured policy retries.
@@ -259,6 +258,10 @@ pub(crate) async fn handle_incoming_request_unix(
   ctx.resilience.record_success();
 
   let status = res.status().as_u16();
+  let declared = hyper::body::Body::size_hint(res.body()).exact();
+  if declared_oversize(&method_str, status, declared, ctx.max_response_body_size) {
+    return Some(oversize_response(id, ctx.max_response_body_size));
+  }
   let mut res_headers: Vec<(String, String)> = Vec::new();
   for (k, v) in res.headers().iter() {
     if let Ok(v_str) = v.to_str() {
@@ -270,6 +273,13 @@ pub(crate) async fn handle_incoming_request_unix(
   // Mirror the HTTP/1 path: buffer up to the stream threshold, switch to
   // chunked streaming beyond it.
   let threshold = STREAM_THRESHOLD.min(ctx.max_response_body_size);
+  let patience = body_patience(declared, timeout);
+  let start = || TunnelMessage::ResponseStart {
+    id: id.clone(),
+    status,
+    headers: res_headers.clone(),
+    timings: None,
+  };
   let mut body = res.into_body();
   let mut buf: Vec<u8> = Vec::new();
   let mut streaming = false;
@@ -285,10 +295,21 @@ pub(crate) async fn handle_incoming_request_unix(
     //
     // While bytes wait in the coalescer, poll rather than wait: a backend
     // gone quiet gets its bytes flushed now instead of held to the next read.
-    let polled = if coalescer.is_empty() {
-      tokio::time::timeout(timeout, body.frame()).await
+    let polled = if !streaming && declared.is_none() {
+      // Nothing has gone out yet, not even the head.
+      match tokio::time::timeout(HOLD_BACK, body.frame()).await {
+        Ok(frame) => Ok(frame),
+        Err(_) => {
+          pause_guard = Some(begin_stream(ctx, &id, start(), &buf).await?);
+          buf = Vec::new();
+          streaming = true;
+          continue;
+        }
+      }
+    } else if coalescer.is_empty() {
+      tokio::time::timeout(patience, body.frame()).await
     } else {
-      match tokio::time::timeout(timeout, body.frame()).now_or_never() {
+      match tokio::time::timeout(patience, body.frame()).now_or_never() {
         Some(r) => r,
         None => {
           let guard = pause_guard
@@ -301,7 +322,7 @@ pub(crate) async fn handle_incoming_request_unix(
           {
             return None;
           }
-          tokio::time::timeout(timeout, body.frame()).await
+          tokio::time::timeout(patience, body.frame()).await
         }
       }
     };
@@ -352,36 +373,13 @@ pub(crate) async fn handle_incoming_request_unix(
         aborted = true;
         break;
       }
-      warn!(
-        "Unix-socket response for request ID {} exceeded limits.response_body ({} bytes) before any of it was sent; refusing",
-        id, ctx.max_response_body_size
-      );
-      return Some(make_error_response(id, 502));
+      return Some(oversize_response(id, ctx.max_response_body_size));
     }
     if !streaming {
       buf.extend_from_slice(&chunk);
       if buf.len() > threshold {
-        // Register for server flow control before the first chunk goes out.
-        let guard = ctx.stream_pauses.register(&id);
-        let start = TunnelMessage::ResponseStart {
-          id: id.clone(),
-          status,
-          headers: res_headers.clone(),
-          timings: None,
-        };
-        if send_tunnel_msg(tunnel_tx, &start).await.is_err() {
-          return None;
-        }
-        for part in buf.chunks(STREAM_CHUNK_SIZE) {
-          if send_response_chunk(tunnel_tx, &id, part, guard.signal())
-            .await
-            .is_err()
-          {
-            return None;
-          }
-        }
+        pause_guard = Some(begin_stream(ctx, &id, start(), &buf).await?);
         buf = Vec::new();
-        pause_guard = Some(guard);
         streaming = true;
       }
     } else {

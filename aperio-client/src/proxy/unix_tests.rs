@@ -3,6 +3,7 @@
 //! behave as they do over TCP.
 
 use super::*;
+use tokio::sync::mpsc;
 
 use crate::proxy::http::HeaderTransform;
 use tokio_tungstenite::tungstenite::protocol::Message;
@@ -283,9 +284,9 @@ mod over_a_socket {
   async fn test_unix_echo_streamed_request_body() {
     let sock = start_unix_backend().await;
     let ctx = base_ctx(&sock, drained_tx());
-    let (btx, brx) = mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(4);
-    btx.send(Ok(b"aaa".to_vec().into())).await.unwrap();
-    btx.send(Ok(b"bbb".to_vec().into())).await.unwrap();
+    let (btx, brx) = crate::upload::upload();
+    btx.feed(b"aaa".to_vec().into(), Default::default()).await;
+    btx.feed(b"bbb".to_vec().into(), Default::default()).await;
     drop(btx);
     let result = handle_incoming_request_unix(&ctx, req("u-sreq", "POST", "/echo"), Some(brx))
       .await
