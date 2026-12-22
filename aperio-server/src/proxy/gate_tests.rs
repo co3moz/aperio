@@ -1710,3 +1710,61 @@ async fn a_session_signed_in_at_a_sites_gate_opens_that_site_and_no_other() {
   assert!(matches!(on("a.example.com").await, VisitorGate::Allow(_)));
   assert!(matches!(on("b.example.com").await, VisitorGate::Deny(_)));
 }
+
+/// Every name a `forward` endpoint may answer with is one a visitor may not
+/// send: the backend was told to trust what is in it. The names are read out
+/// of the written policy, so an operator's own spelling still matches, and a
+/// gate with no `forward` method claims none.
+#[test]
+fn the_identity_names_a_visitor_may_not_send_come_from_the_policy() {
+  let mut cfg = test_config();
+  cfg.visitor_auth = crate::visitor_auth::Policy::compile(
+    &serde_yaml::from_str(
+      "[{method: forward, url: \"http://127.0.0.1:1/a\", response_headers: [X-User-Id, x-org]}, \
+       {method: forward, url: \"http://127.0.0.1:1/b\", response_headers: [X-Team]}]",
+    )
+    .unwrap(),
+  );
+  let state = test_state_with(cfg);
+  let names = carried_identity_names(&state);
+  assert_eq!(names, ["x-user-id", "x-org", "x-team"]);
+  assert!(header_is_aperios("X-USER-ID", &names, false));
+  assert!(!header_is_aperios("x-request-id", &names, false));
+
+  let open = test_state_with(test_config());
+  assert!(carried_identity_names(&open).is_empty());
+}
+
+/// The default posture asks for an Aperio sign-in on a route a client serves
+/// and nothing gates. A browser is sent to the login page; a script, which
+/// cannot act on one, is told so with a 401 rather than redirected to a form.
+#[tokio::test]
+async fn the_default_posture_answers_a_browser_and_a_script_in_their_own_way() {
+  let mut cfg = test_config();
+  cfg.default_access = crate::settings::DefaultAccess::Aperio;
+  let state = Arc::new(test_state_with(cfg));
+  let client = mock_client(Some("app.example.com"), None);
+  state.clients.write().await.insert("c1".to_string(), client);
+  let uri: axum::http::Uri = "/anything".parse().unwrap();
+
+  let mut browser = HeaderMap::new();
+  browser.insert("accept", HeaderValue::from_static("text/html"));
+  for (what, headers, status) in [
+    ("a browser", browser, StatusCode::FOUND),
+    ("a script", HeaderMap::new(), StatusCode::UNAUTHORIZED),
+  ] {
+    let gate = check_visitor_gate(
+      &state,
+      &axum::http::Method::GET,
+      &headers,
+      &uri,
+      Some("app.example.com"),
+    )
+    .await;
+    match gate {
+      VisitorGate::Deny(resp) => assert_eq!(resp.status(), status, "{what}"),
+      VisitorGate::Allow(_) => panic!("{what} without a session was let in"),
+      VisitorGate::Undeclared(_) => panic!("{what}: a client serves this route"),
+    }
+  }
+}
