@@ -1,6 +1,6 @@
 [package]
 name = "aperio-client"
-version = "0.14.3"
+version = "0.14.4"
 edition = "2024"
 license = "MIT"
 # Binaries, distributed as release artifacts and container images rather than
