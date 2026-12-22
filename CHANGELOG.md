@@ -14,6 +14,8 @@ project follows semantic versioning per release tag.
 
 ### Fixed
 
+- **A visitor on a slow link gets large files whole.** A client that is asked to pause a stream carries on after thirty seconds, in case the word to resume was lost, and the server did not ask again. A visitor slower than about 50 KB/s needs longer than that to catch up, so the rest of the file arrived at once, passed `advanced.stream.backlog_limit`, and the download was cut off. The server now pauses such a stream again each time.
+- **A small `limits.request_body` no longer breaks downloads.** The setting also sized the largest tunnel message the server took from a client, so with `100KB` a 1 MB response was cut off and the client's whole connection was closed. A client may now always send messages of 32 MB, and the setting is about visitors' uploads alone.
 - **`range: slice` caches files from an origin that does not support `Range`.** Such an origin answers the request for a slice with the whole file, which the server stored on disk and then never looked for: every request was a `miss`, fetched the whole file through the tunnel and wrote it to disk again. The stored file now answers the requests after it and is revalidated with the origin's `ETag` like any other entry. A rule that names no `storage` keeps such a file on disk when it is too large for memory, where its slices would have gone.
 
 ## [0.14.3] - 2026-12-22

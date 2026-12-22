@@ -13,6 +13,22 @@ use futures_util::{sink::SinkExt, stream::StreamExt};
 /// the number lives on the server where the resource is.
 pub(crate) const MAX_CONNECTIONS_HEADER: &str = "x-aperio-max-connections";
 
+/// The largest tunnel message a client may always send, the same `32MB` a
+/// client takes by default.
+const MIN_TUNNEL_MESSAGE: usize = 32 * 1024 * 1024;
+
+/// The largest message and frame a client may send, `limits.request_body`
+/// being `body`.
+///
+/// That setting is about what a visitor uploads, and what a client sends is
+/// the other direction: response chunks, WebSocket messages, telemetry. Taken
+/// for the limit alone, a small one refused the client's own frames, which
+/// ends the connection and every request on it.
+fn tunnel_message_limits(body: usize) -> (usize, usize) {
+  let frame = body.max(MIN_TUNNEL_MESSAGE);
+  (frame.saturating_mul(2), frame)
+}
+
 /// Most services one connection may declare in a Ping.
 ///
 /// A sanity bound, not a policy, and deliberately far above anything a real
@@ -343,10 +359,10 @@ pub(crate) async fn ws_handler(
   // its token, not of the build.
   let may_declare_gate = perms.allow_public;
 
-  // Use saturating arithmetic to prevent usize overflow with very large max_body_size.
+  let (max_message, max_frame) = tunnel_message_limits(state.config().max_body_size);
   let mut response = ws
-    .max_message_size(state.config().max_body_size.saturating_mul(2))
-    .max_frame_size(state.config().max_body_size)
+    .max_message_size(max_message)
+    .max_frame_size(max_frame)
     .on_upgrade(move |socket| {
       slot.handed_off();
       handle_socket(

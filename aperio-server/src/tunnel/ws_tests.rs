@@ -887,3 +887,13 @@ pub(super) async fn a_service_added_later_announces_into_the_cell_the_writer_rea
     "the announcement reached the cell the writer actually paces from"
   );
 }
+
+/// `limits.request_body: 100KB` used to cut off a 1 MB download, and the
+/// client's connection with it: a response chunk alone is 128 KB.
+#[test]
+fn a_small_upload_limit_does_not_shrink_what_a_client_may_send() {
+  let mb = 1024 * 1024;
+  assert_eq!(tunnel_message_limits(100 * 1024), (64 * mb, 32 * mb));
+  assert_eq!(tunnel_message_limits(100 * mb), (200 * mb, 100 * mb));
+  assert_eq!(tunnel_message_limits(usize::MAX), (usize::MAX, usize::MAX));
+}
