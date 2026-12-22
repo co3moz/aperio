@@ -193,7 +193,7 @@ defaults:
 
 ## `edge`
 
-**What it does:** Exposes read-only endpoints (`/aperio/api/edge/ask` for Caddy `on_demand_tls` and `/aperio/api/edge/traefik` for Traefik's HTTP provider) so an external proxy learns connected hostnames dynamically. The server keeps those two paths and hands them to this module, which checks `edge.token` and builds the answers from the host's live hostname inventory; without the module they answer 404, like an edge integration with no token.
+**What it does:** Exposes read-only endpoints (`/aperio/api/edge/ask` for Caddy `on_demand_tls` and `/aperio/api/edge/traefik` for Traefik's HTTP provider) so an external proxy learns this server's hostnames dynamically: the ones connected clients serve, and the panels (`dashboard.hostname` and each organization's panel hostname). A site that answers by itself is not among them, nor is a hostname you only open `/aperio` on, so route those in the proxy's own configuration. The server keeps those two paths and hands them to this module, which checks `edge.token` and builds the answers from the host's live hostname inventory; without the module they answer 404, like an edge integration with no token.
 
 **Enable:** `aperio-server module enable edge`
 
@@ -205,6 +205,19 @@ settings:
     enabled: [edge]
   edge:
     token: ${EDGE_TOKEN}    # restart required
+    service_url: http://aperio:8080   # for Traefik: this server, as the proxy reaches it
+    entrypoints: [websecure]
+```
+
+**Traefik (static configuration):**
+
+```yaml
+providers:
+  http:
+    endpoint: http://aperio:8080/aperio/api/edge/traefik
+    pollInterval: 10s
+    headers:
+      Authorization: Bearer <edge.token>
 ```
 
 ---

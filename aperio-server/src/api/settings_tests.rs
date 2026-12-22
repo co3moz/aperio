@@ -443,3 +443,24 @@ async fn changing_lockout_and_audit_rotation_updates_live_structures() {
   assert_eq!(state.config().login_lockout_secs, 120);
   assert_eq!(state.config().audit_max_files, 7);
 }
+
+/// `dashboard.hostname` is not a restart setting, so saving it is what makes
+/// the name a panel, and saving another is what ends it.
+#[tokio::test]
+async fn a_changed_dashboard_hostname_is_the_panel_at_once() {
+  let state = Arc::new(test_state());
+  let mut new = ServerSettings::default();
+  for (hostname, retired) in [
+    ("panel.example.com", "other.example.com"),
+    ("other.example.com", "panel.example.com"),
+  ] {
+    new.dashboard.hostname = Some(hostname.to_string());
+    apply_settings(&state, new.clone()).await.unwrap();
+    assert!(state.is_panel_hostname(hostname), "{hostname}");
+    assert!(!state.is_panel_hostname(retired), "{retired}");
+  }
+  apply_settings(&state, ServerSettings::default())
+    .await
+    .unwrap();
+  assert!(!state.is_panel_hostname("other.example.com"));
+}
