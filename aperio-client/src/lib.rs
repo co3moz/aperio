@@ -32,11 +32,12 @@ mod udp;
 mod upload;
 
 // What `run` does, in the order it does it: resolve the file into specs, stand
-// up the process-wide facilities, then spawn a connection per service and
-// supervise them.
+// up the process-wide facilities, then run the connections and supervise them.
 mod client {
   pub(crate) mod bandwidth;
   pub(crate) mod facilities;
+  pub(crate) mod fleet;
+  pub(crate) mod placement;
   pub(crate) mod pool;
   pub(crate) mod serve_mode;
   pub(crate) mod specs;
@@ -44,7 +45,7 @@ mod client {
 
 pub(crate) use client::bandwidth::*;
 pub(crate) use client::facilities::*;
-pub(crate) use client::pool::*;
+pub(crate) use client::fleet::*;
 pub(crate) use client::serve_mode::*;
 pub(crate) use client::specs::*;
 
@@ -54,43 +55,6 @@ use config::{
   CliMode, build_ws_url, load_home_config, normalize_target, parse_bandwidth, parse_cli,
   resolve_settings,
 };
-
-/// How long a reload waits for the replacement connections to come up before
-/// closing the ones they replace. Bounded, because a replacement that cannot
-/// connect (a full server, a wrong new setting the server refuses) must not
-/// keep a superseded configuration running forever; the log names what did
-/// not make it.
-const RELOAD_HANDOVER_BUDGET: Duration = Duration::from_secs(10);
-
-/// Waits for the replacement generation, including unnamed services. Old
-/// sockets have different pool state and cannot satisfy this wait.
-async fn wait_for_replacements(specs: &[service::ServiceSpec], budget: Duration) -> Vec<String> {
-  let mut readiness: Vec<_> = specs
-    .iter()
-    .map(|spec| spec.pool_load.readiness())
-    .collect();
-  let deadline = tokio::time::Instant::now() + budget;
-  loop {
-    let missing: Vec<_> = specs
-      .iter()
-      .zip(&readiness)
-      .filter(|(_, live)| *live.borrow() == 0)
-      .map(|(spec, _)| spec.label())
-      .collect();
-    if missing.is_empty() {
-      return missing;
-    }
-
-    let changes: Vec<_> = readiness
-      .iter_mut()
-      .map(|live| Box::pin(live.changed()))
-      .collect();
-    tokio::select! {
-      _ = futures_util::future::select_all(changes) => {}
-      _ = tokio::time::sleep_until(deadline) => return missing,
-    }
-  }
-}
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]
@@ -162,10 +126,9 @@ where
 }
 
 /// Entry point for the Aperio client, called by the thin binary in
-/// `main.rs`. Resolves the layered configuration, spawns one service task per
-/// exposed target, and supervises them: a config-file change re-resolves
-/// everything and respawns the services, so every setting takes effect on
-/// hot-reload.
+/// `main.rs`. Resolves the layered configuration, runs the connections that
+/// serve it, and supervises them: a config-file change re-resolves everything
+/// and applies what differs, so every setting takes effect on hot-reload.
 #[tokio::main]
 pub async fn run() {
   // Pin the process-wide rustls provider to ring. The dependency tree pulls
@@ -335,7 +298,7 @@ pub async fn run() {
     bind_tunnels::run_bind_tunnels(&settings, &server, names).await;
   }
 
-  // Stable instance id base, kept across reconnects and config respawns so
+  // Stable instance id base, kept across reconnects and config reloads so
   // the server's failover `wait` mode keeps recognizing this client. Each
   // service derives its own id from it by index. `--client-id` (or yaml
   // client_id / APERIO_CLIENT_ID) makes it persistent across runs; it must
@@ -389,7 +352,7 @@ pub async fn run() {
     std::process::exit(1);
   }
 
-  let mut specs = match build_specs(&settings, &client_id) {
+  let specs = match build_specs(&settings, &client_id) {
     Ok(specs) => specs,
     Err(e) => {
       error!("{}", e);
@@ -535,9 +498,9 @@ pub async fn run() {
   }
 
   // Config hot-reload: when the yaml config file changes on disk, the
-  // supervisor re-resolves the full layered configuration and respawns the
-  // service with it, so every setting (not just a subset) is applied. CLI
-  // arguments and environment variables keep their place in the layering.
+  // supervisor re-resolves the full layered configuration and applies what
+  // differs, so every setting (not just a subset) takes effect. CLI arguments
+  // and environment variables keep their place in the layering.
   let config_path = cli
     .opts
     .config
@@ -580,21 +543,37 @@ pub async fn run() {
             watched = files;
             last_mtime = mtimes(&watched);
           }
-          info!(
-            "Configuration file {} changed; reloading and restarting services",
-            watch_path
-          );
+          info!("Configuration file {} changed; reloading", watch_path);
           reload_tx.send_modify(|generation| *generation += 1);
         }
       }
     });
   }
 
-  // Supervisor: run the services, respawn them with fresh settings on reload.
-  let mut running = spawn_services(&specs, &shared);
+  // Supervisor: run the connections, and bring them in line with the file
+  // whenever it changes.
+  let mut fleet = Fleet::new(shared.clone());
+  fleet.apply(specs, settings.reload_drain);
+  // The static-file listeners the adopted configuration uses, until the ones
+  // it does not are stopped. That waits for the handover: a service still on
+  // the previous configuration serves from the previous directory.
+  let mut listeners_in_use: Option<std::collections::HashSet<ServeKey>> = None;
   loop {
-    if reload_rx.changed().await.is_err() {
-      break;
+    tokio::select! {
+      changed = reload_rx.changed() => {
+        if changed.is_err() {
+          break;
+        }
+      }
+      _ = fleet.handover_due() => {
+        fleet.settle();
+        if fleet.is_settled()
+          && let Some(in_use) = listeners_in_use.take()
+        {
+          retire_unused_serve_listeners(&in_use, &mut serve_started);
+        }
+        continue;
+      }
     }
     // Includes are followed on reload exactly as on the first load: a
     // configuration split across files has to reload as the same
@@ -653,41 +632,20 @@ pub async fn run() {
                 pending.join("`, `")
               );
             }
-            // Make before break (`planned_features.md` #156). The old order,
-            // cancel everything, wait for it to drain, then start the new,
-            // put a window with no connection at all between the two, by
-            // construction, on the feature written so a reload would be
-            // invisible to visitors. The replacements come up first; the old
-            // connections are drained and closed once each replacement
-            // service has a live connection, or the handover budget is spent,
-            // with the ones still missing named in the log.
-            let fresh = spawn_services(&new_specs, &shared);
-            let missing = wait_for_replacements(&new_specs, RELOAD_HANDOVER_BUDGET).await;
-            if !missing.is_empty() {
-              warn!(
-                "Config reload from {}: the replacement connection(s) for {} did not come up within {}s; closing the old ones anyway",
-                config_path,
-                missing.join(", "),
-                RELOAD_HANDOVER_BUDGET.as_secs()
-              );
+            let applied = fleet.apply(new_specs.clone(), s.reload_drain);
+            if fleet.is_settled() {
+              retire_unused_serve_listeners(&serve_needed, &mut serve_started);
+              listeners_in_use = None;
+            } else {
+              listeners_in_use = Some(serve_needed);
             }
-            for (cancel_tx, _) in &running {
-              let _ = cancel_tx.send(true);
-            }
-            for (_, task) in running.drain(..) {
-              let _ = task.await;
-            }
-            running = fresh;
-            specs = new_specs;
-            // The new configuration is adopted, so listeners it dropped are
-            // now genuinely unused.
-            retire_unused_serve_listeners(&serve_needed, &mut serve_started);
             info!(
-              "Configuration reloaded from {} ({} service(s))",
+              "Configuration reloaded from {} ({} service(s)): {}",
               config_path,
-              specs.len()
+              new_specs.len(),
+              applied
             );
-            for spec in &specs {
+            for spec in new_specs.iter().filter(|s| applied.touched(&s.label())) {
               log_spec(spec);
             }
           }
@@ -703,9 +661,7 @@ pub async fn run() {
       ),
     }
   }
-  for (_, task) in running {
-    let _ = task.await;
-  }
+  fleet.wait().await;
   // Removed only on the way out of a clean run: a pid file left behind by a
   // crash is a stale pid, and an init system reading it would signal whatever
   // process now holds that number.

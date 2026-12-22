@@ -2,119 +2,66 @@
 //! connection for a fixed `connections:`, and a supervisor that opens and
 //! retires them for an elastic range.
 
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
-use crate::service::{self, ServiceSpec, Shared, run_service};
+use crate::service::{
+  Connection, ConnectionCeiling, Link, Members, Progress, Shared, Stop, run_service,
+};
 
-/// Spawns one task per service connection, each with its own cancel channel.
-/// A service with `connections: N` runs as N parallel tunnel connections; the
-/// first keeps the service's client id, extras derive `<id>-c2`, `<id>-c3`, …
-/// so every connection has a distinct instance id (no shared-id ambiguity for
-/// failover or `aperio-client bind` lookups).
-///
-/// A multiplexed group is the other direction: its services are one connection
-/// between them, spawned once at the first member and skipped at the rest.
-pub(crate) fn spawn_services(
-  specs: &[ServiceSpec],
-  shared: &Shared,
-) -> Vec<(watch::Sender<bool>, tokio::task::JoinHandle<()>)> {
-  let mut out = Vec::new();
-  let mut started: Vec<usize> = Vec::new();
-  for spec in specs {
-    // One ceiling per connection: the first connection learns what the server
-    // permits and the rest size themselves from it instead of each finding
-    // out by being closed. A multiplexed group opens one connection, so it
-    // has nothing to size, but the parameter is the same shape.
-    let ceiling = service::ConnectionCeiling::new();
-    if let Some(group) = spec.multiplex_group {
-      if started.contains(&group) {
-        continue;
-      }
-      started.push(group);
-      let members: Vec<ServiceSpec> = specs
-        .iter()
-        .filter(|s| s.multiplex_group == Some(group))
-        .cloned()
-        .collect();
-      // Still one health state per service, which is the point: the list is
-      // what the heartbeat reports, and a service ejected for its own backend
-      // must not take the others off the connection with it.
-      let healths: Vec<service::BackendHealth> = members
-        .iter()
-        .map(service::BackendHealth::for_spec)
-        .collect();
-      out.push(spawn_connection(&members, shared, &healths, &ceiling, 1));
-      continue;
-    }
-    // One shared backend-health state per service: the backend is probed
-    // once (by the first connection), not once per parallel connection.
-    let health = service::BackendHealth::for_spec(spec);
-    // An elastic pool runs as a single supervisor task that owns its own
-    // connections. That keeps the caller's contract intact, it still holds
-    // one cancel channel and one handle per entry, and it puts the decision
-    // to open or retire a connection next to the state it is made from.
-    if spec.connections_min < spec.connections {
-      let (cancel_tx, cancel_rx) = watch::channel(false);
-      let handle = tokio::spawn(run_elastic_pool(
-        spec.clone(),
-        shared.clone(),
-        cancel_rx,
-        health,
-        ceiling,
-      ));
-      out.push((cancel_tx, handle));
-      continue;
-    }
-    let group = [spec.clone()];
-    let healths = [health];
-    out.extend(
-      (1..=spec.connections).map(|conn| spawn_connection(&group, shared, &healths, &ceiling, conn)),
-    );
-  }
-  out
+/// One running task and how to ask it to go.
+pub(crate) type Running = (watch::Sender<Stop>, tokio::task::JoinHandle<()>);
+
+/// What the connections of one service, or of one group that shares, are all
+/// started from.
+#[derive(Clone)]
+pub(crate) struct Start {
+  pub(crate) link: Link,
+  pub(crate) members: watch::Receiver<Members>,
+  pub(crate) shared: Shared,
+  /// The first connection learns what the server permits and the rest size
+  /// themselves from it, instead of each finding out by being closed.
+  pub(crate) ceiling: ConnectionCeiling,
+  pub(crate) progress: Arc<Progress>,
 }
 
-/// Starts connection number `conn` of a service, or the single connection of a
-/// multiplexed group.
-///
-/// `group` is one service in the ordinary shape and several under `multiplex:
-/// true`; `healths` is that list's backend-health state, index for index.
-///
-/// The two are paired into [`service::ServiceRuntime`] here, which is the last
-/// point at which they are two lists. Everything downstream takes the paired
-/// form, so a caller cannot hand the connection a health state belonging to a
-/// different service than the spec beside it.
-pub(crate) fn spawn_connection(
-  group: &[ServiceSpec],
-  shared: &Shared,
-  healths: &[service::BackendHealth],
-  ceiling: &service::ConnectionCeiling,
-  conn: u32,
-) -> (watch::Sender<bool>, tokio::task::JoinHandle<()>) {
-  let mut group = group.to_vec();
-  if conn > 1 {
-    // The connection's id is the first service's, so that is the one the
-    // per-connection suffix goes on. A multiplexed group is always connection
-    // 1 and never reaches this.
-    group[0].client_id = format!("{}-c{}", group[0].client_id, conn);
+/// Starts the connections `start` asks for. A service with `connections: N`
+/// runs as N parallel tunnel connections, and an elastic pool as a single
+/// supervisor task that owns its own: that puts the decision to open or retire
+/// a connection next to the state it is made from.
+pub(crate) fn spawn_connections(start: &Start) -> Vec<Running> {
+  if start.link.connections_min < start.link.connections {
+    let (stop_tx, stop_rx) = watch::channel(Stop::No);
+    let handle = tokio::spawn(run_elastic_pool(start.clone(), stop_rx));
+    return vec![(stop_tx, handle)];
   }
-  let services: Vec<service::ServiceRuntime> = group
-    .into_iter()
-    .zip(healths.iter().cloned())
-    .map(|(spec, health)| service::ServiceRuntime::new(spec, health))
-    .collect();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let handle = tokio::spawn(run_service(
-    services,
-    shared.clone(),
-    cancel_rx,
-    conn == 1,
-    conn,
-    ceiling.clone(),
-  ));
-  (cancel_tx, handle)
+  (1..=start.link.connections)
+    .map(|index| spawn_connection(start, index))
+    .collect()
+}
+
+/// Starts connection number `index`. The first keeps the client id and the
+/// others derive `<id>-c2`, `<id>-c3`, ... so every connection has a distinct
+/// instance id (no shared-id ambiguity for failover or `aperio-client bind`
+/// lookups).
+fn spawn_connection(start: &Start, index: u32) -> Running {
+  let mut link = start.link.clone();
+  if index > 1 {
+    link.client_id = format!("{}-c{}", link.client_id, index);
+  }
+  let (stop_tx, stop_rx) = watch::channel(Stop::No);
+  let handle = tokio::spawn(run_service(Connection {
+    link,
+    members: start.members.clone(),
+    shared: start.shared.clone(),
+    stop: stop_rx,
+    index,
+    ceiling: start.ceiling.clone(),
+    progress: start.progress.clone(),
+  }));
+  (stop_tx, handle)
 }
 
 /// The number to give a pool's next connection: the lowest one not in use.
@@ -167,33 +114,35 @@ const POOL_REFUSED_HOLD: Duration = Duration::from_secs(120);
 /// thousand requests a second that all answer in a millisecond need one
 /// connection, and ten slow uploads need room to run in parallel. In flight is
 /// the quantity that tells those apart.
-pub(crate) async fn run_elastic_pool(
-  spec: ServiceSpec,
-  shared: Shared,
-  mut cancel_rx: watch::Receiver<bool>,
-  health: service::BackendHealth,
-  ceiling: service::ConnectionCeiling,
-) {
+async fn run_elastic_pool(start: Start, mut stop_rx: watch::Receiver<Stop>) {
+  let link = &start.link;
+  // The service's counter, which every version of it on these connections
+  // keeps.
+  let Some(load) = start
+    .members
+    .borrow()
+    .first()
+    .map(|m| m.spec.pool_load.clone())
+  else {
+    return;
+  };
   // The connection number is carried alongside the handle rather than implied
   // by the position, because entries do not only leave from the end: a
   // connection past the server's ceiling stands down on its own, and deriving
   // the next number from the length would then hand out a number a live
   // connection is already using.
-  let mut pool: Vec<(u32, watch::Sender<bool>, tokio::task::JoinHandle<()>)> = Vec::new();
-  for conn in 1..=spec.connections_min {
-    let (cancel_tx, handle) = spawn_connection(
-      std::slice::from_ref(&spec),
-      &shared,
-      std::slice::from_ref(&health),
-      &ceiling,
-      conn,
-    );
-    pool.push((conn, cancel_tx, handle));
+  let mut pool: Vec<(u32, watch::Sender<Stop>, tokio::task::JoinHandle<()>)> = Vec::new();
+  // Given back, and staying open for the streams still on them. Not part of
+  // the pool's size, but their numbers are taken.
+  let mut retiring: Vec<(u32, watch::Sender<Stop>, tokio::task::JoinHandle<()>)> = Vec::new();
+  for conn in 1..=link.connections_min {
+    let (stop_tx, handle) = spawn_connection(&start, conn);
+    pool.push((conn, stop_tx, handle));
   }
-  spec.pool_load.set_open(spec.connections_min);
+  load.set_open(link.connections_min);
   info!(
     "[{}] Elastic pool: {} connection(s) open, growing to {} under load",
-    spec.client_id, spec.connections_min, spec.connections
+    link.client_id, link.connections_min, link.connections
   );
   let mut grew_at = tokio::time::Instant::now();
   let mut shrank_at = tokio::time::Instant::now();
@@ -202,8 +151,8 @@ pub(crate) async fn run_elastic_pool(
   ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
   loop {
     tokio::select! {
-      changed = cancel_rx.changed() => {
-        if changed.is_err() || *cancel_rx.borrow() {
+      changed = stop_rx.changed() => {
+        if changed.is_err() || *stop_rx.borrow() != Stop::No {
           break;
         }
       }
@@ -221,54 +170,59 @@ pub(crate) async fn run_elastic_pool(
           warn!(
             "[{}] {} connection(s) of this pool are not running (the server's \
              ceiling, or a connection that gave up); the pool is {} deep",
-            spec.client_id,
+            link.client_id,
             before - pool.len(),
             pool.len()
           );
-          spec.pool_load.set_open(pool.len() as u32);
+          load.set_open(pool.len() as u32);
         }
-        let peak = spec.pool_load.take_peak();
+        retiring.retain(|(_, _, handle)| !handle.is_finished());
+        let peak = load.take_peak();
         let open = pool.len() as u32;
         let now = tokio::time::Instant::now();
         // The server's announced ceiling wins over the file: asking for a
         // connection it will refuse just burns a handshake.
-        let permitted = ceiling.permitted().unwrap_or(spec.connections).min(spec.connections);
+        let permitted = start
+          .ceiling
+          .permitted()
+          .unwrap_or(link.connections)
+          .min(link.connections);
         if open < permitted
           && peak >= open as usize * POOL_GROW_PER_CONNECTION
           && now.duration_since(grew_at) >= POOL_GROW_COOLDOWN
           && now >= grow_after
         {
-          let conn = next_connection_number(pool.iter().map(|(c, _, _)| *c));
+          let conn = next_connection_number(pool.iter().chain(&retiring).map(|(c, _, _)| *c));
           info!(
             "[{}] {} request(s) in flight over {} connection(s); opening connection {}",
-            spec.client_id, peak, open, conn
+            link.client_id, peak, open, conn
           );
-          let (cancel_tx, handle) = spawn_connection(std::slice::from_ref(&spec), &shared, std::slice::from_ref(&health), &ceiling, conn);
-          pool.push((conn, cancel_tx, handle));
-          spec.pool_load.set_open(pool.len() as u32);
+          let (stop_tx, handle) = spawn_connection(&start, conn);
+          pool.push((conn, stop_tx, handle));
+          load.set_open(pool.len() as u32);
           grew_at = now;
           shrank_at = now;
           continue;
         }
-        if open > spec.connections_min
+        if open > link.connections_min
           && peak <= (open as usize - 1) * POOL_SHRINK_PER_CONNECTION
           && now.duration_since(shrank_at) >= POOL_SHRINK_COOLDOWN
         {
-          if let Some((conn, cancel_tx, handle)) = pool.pop() {
+          if let Some((conn, stop_tx, handle)) = pool.pop() {
             info!(
               "[{}] Load dropped to {} request(s) in flight over {} connection(s); \
                retiring connection {} (pool floor is {})",
-              spec.client_id, peak, open, conn, spec.connections_min
+              link.client_id, peak, open, conn, link.connections_min
             );
-            let _ = cancel_tx.send(true);
-            // Awaited rather than detached: the retired connection's client id
-            // is `<id>-c<open>`, and the pool hands that same number out again
-            // the next time it grows. Letting a draining connection overlap
-            // with its replacement would put two clients with one id in front
-            // of the server, which is exactly the ambiguity the per-connection
-            // suffix exists to prevent.
-            let _ = handle.await;
-            spec.pool_load.set_open(pool.len() as u32);
+            // Not waited for: it closes when what is open on it has finished,
+            // which for a WebSocket is when its visitor leaves. Its number
+            // stays taken until then. Letting it overlap with a connection
+            // that got the same one would put two clients with one id in
+            // front of the server, which is exactly the ambiguity the
+            // per-connection suffix exists to prevent.
+            stop_tx.send_replace(Stop::Finish);
+            retiring.push((conn, stop_tx, handle));
+            load.set_open(pool.len() as u32);
           }
           shrank_at = tokio::time::Instant::now();
           grew_at = shrank_at;
@@ -276,10 +230,41 @@ pub(crate) async fn run_elastic_pool(
       }
     }
   }
-  for (_, cancel_tx, _) in &pool {
-    let _ = cancel_tx.send(true);
-  }
-  for (_, _, handle) in pool {
-    let _ = handle.await;
+  pool.append(&mut retiring);
+  // Every connection goes the way the pool was asked to, and is told again
+  // when the supervisor changes its mind about how.
+  loop {
+    pool.retain(|(_, _, handle)| !handle.is_finished());
+    if pool.is_empty() {
+      return;
+    }
+    let stop = match *stop_rx.borrow_and_update() {
+      Stop::No => Stop::Finish,
+      asked => asked,
+    };
+    for (_, stop_tx, _) in &pool {
+      stop_tx.send_if_modified(|current| {
+        // One already finishing is past being asked to wait for a quiet
+        // moment.
+        let changes = *current != stop && *current != Stop::Finish;
+        if changes {
+          *current = stop;
+        }
+        changes
+      });
+    }
+    let all_gone = futures_util::future::join_all(pool.iter_mut().map(|(_, _, handle)| handle));
+    tokio::select! {
+      _ = all_gone => return,
+      changed = stop_rx.changed() => {
+        if changed.is_err() {
+          // Nobody is left to say anything more.
+          for (_, _, handle) in pool.iter_mut().filter(|(_, _, h)| !h.is_finished()) {
+            let _ = handle.await;
+          }
+          return;
+        }
+      }
+    }
   }
 }

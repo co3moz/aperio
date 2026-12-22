@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, mpsc, watch};
 use tracing::{debug, error, info, warn};
 
 use super::*;
@@ -22,17 +22,16 @@ use super::*;
 /// One established connection's live state, as its read loop needs it.
 ///
 /// The borrows are the connection's own and outlive the loop; the `Arc`s are
-/// shared with the writer and the ping task, which is why they are clones
+/// shared with the writer and the heartbeat, which is why they are clones
 /// rather than references.
 pub(crate) struct Dispatch<'a> {
-  pub(crate) services: &'a [ServiceRuntime],
+  /// The services this connection carries, read per frame: the heartbeat
+  /// replaces the set when the configuration changes.
+  pub(crate) set: watch::Receiver<Arc<CarriedSet>>,
   pub(crate) shared: &'a Shared,
-  pub(crate) label: &'a str,
-  pub(crate) forward_ctxs: &'a [Arc<ForwardContext>],
-  pub(crate) announced_services: &'a [usize],
   pub(crate) health_report: &'a Arc<crate::health_report::HealthReport>,
   pub(crate) tx_write: mpsc::Sender<Message>,
-  pub(crate) last_pong_time: Arc<Mutex<std::time::Instant>>,
+  pub(crate) pongs: &'a watch::Sender<Pongs>,
   pub(crate) compress_out: Arc<AtomicBool>,
   pub(crate) stream_pauses: crate::flow::PauseRegistry,
   /// The socket's frame cap. Top-level rather than per service, so it is one
@@ -42,8 +41,8 @@ pub(crate) struct Dispatch<'a> {
   pub(crate) active_ws_streams: Arc<Mutex<HashMap<String, WsStreamHandle>>>,
   pub(crate) active_tcp_streams: Arc<Mutex<HashMap<String, TcpStreamHandle>>>,
   pub(crate) active_udp_streams: Arc<Mutex<HashMap<String, UdpStreamHandle>>>,
-  /// This connection's own in-flight requests, which its drain waits on.
-  pub(crate) connection_inflight: Arc<std::sync::atomic::AtomicUsize>,
+  /// What is open on this connection, which its closing waits on.
+  pub(crate) open: Arc<OpenWork>,
 }
 
 /// Why the read loop ended, in the only two terms the reconnect loop acts on.
@@ -57,6 +56,156 @@ pub(crate) struct Ended {
   pub(crate) server_announced_shutdown: bool,
 }
 
+/// One proxied request being served: its places in the counts, and the version
+/// of the service it was accepted under, which it keeps to the end.
+struct Work {
+  carried: Arc<Carried>,
+  _inflight: InflightGuard,
+  _pool: InPool,
+}
+
+/// A request's place in its service's pool load.
+struct InPool(Arc<PoolLoad>);
+
+impl Drop for InPool {
+  fn drop(&mut self) {
+    self.0.leave();
+  }
+}
+
+impl Work {
+  fn begin(shared: &Shared, open: &Arc<OpenWork>, carried: &Arc<Carried>) -> Work {
+    let pool = carried.runtime.spec.pool_load.clone();
+    pool.enter();
+    Work {
+      carried: carried.clone(),
+      _inflight: InflightGuard::enter(shared.inflight_requests.clone(), open.clone()),
+      _pool: InPool(pool),
+    }
+  }
+
+  /// Forwards the request and sends its answer, unless the service is taken
+  /// out of the configuration and its time to finish runs out first.
+  async fn serve(self, request: ForwardRequest, body: Option<crate::upload::UploadBody>) {
+    let id = request.id.clone();
+    let ended = self.carried.runtime.ends.service.clone();
+    let tx = self.carried.ctx.tunnel_tx.clone();
+    let answer = async {
+      // Local concurrency guard: even a misbehaving server cannot push more
+      // parallel work onto the backend. How long this waits is the evidence
+      // adaptive concurrency reads: a queue here means the backend is behind,
+      // whatever the host's CPU says.
+      let waiting = Instant::now();
+      let _permit = match self.carried.runtime.limiter.clone() {
+        Some(sem) => sem.acquire_owned().await.ok(),
+        None => None,
+      };
+      if let Some(a) = &self.carried.runtime.adaptive {
+        a.record_wait(waiting.elapsed());
+      }
+      let response = handle_incoming_request(&self.carried.ctx, request, body).await;
+      // None = the response was streamed through the tunnel already.
+      if let Some(response) = response {
+        send(&tx, &response).await;
+      }
+    };
+    tokio::select! {
+      _ = answer => {}
+      _ = ended.fired() => {
+        // One of the two applies, and the server ignores the other: the
+        // visitor is still waiting for an answer, or is in the middle of one.
+        refuse_unserved(&tx, id.clone()).await;
+        send(&tx, &TunnelMessage::ResponseAbort { id }).await;
+      }
+    }
+  }
+}
+
+async fn send(tx: &mpsc::Sender<Message>, message: &TunnelMessage) {
+  if let Ok(json) = serde_json::to_string(message) {
+    let _ = tx.send(Message::Text(json.into())).await;
+  }
+}
+
+/// Answers a request this client no longer has a service for.
+async fn refuse_unserved(tx: &mpsc::Sender<Message>, id: String) {
+  let refusal = crate::proxy::http::error_response(
+    id,
+    502,
+    "502 Bad Gateway: the client no longer serves this",
+  );
+  send(tx, &refusal).await;
+}
+
+/// How long a stream that was told to end has to wind up before it is dropped
+/// where it stands.
+const END_GRACE: Duration = Duration::from_secs(5);
+
+/// Runs a stream's relay until it ends by itself, or until what it was opened
+/// for has been taken out of the configuration and its time is over: `end`
+/// then tells both sides, and answers whether the relay has something to wind
+/// up, which it gets a moment for.
+async fn until_ended(
+  relay: impl Future<Output = ()>,
+  ended: EndSignal,
+  end: impl Future<Output = bool>,
+) {
+  tokio::pin!(relay);
+  tokio::select! {
+    _ = &mut relay => {}
+    _ = ended.fired() => {
+      if end.await {
+        let _ = tokio::time::timeout(END_GRACE, relay).await;
+      }
+    }
+  }
+}
+
+/// Ends a WebSocket: a close to the backend through its relay, and one to the
+/// visitor. One the backend has not accepted yet is refused instead.
+async fn end_ws(
+  id: &str,
+  streams: &Mutex<HashMap<String, WsStreamHandle>>,
+  tx: &mpsc::Sender<Message>,
+) -> bool {
+  let Some(handle) = streams.lock().await.remove(id) else {
+    crate::proxy::ws::send_upgrade_error(id, tx, 502).await;
+    return false;
+  };
+  let _ = handle.abort_tx.send(()).await;
+  let close = TunnelMessage::WsClose {
+    stream_id: id.to_string(),
+    code: 1001,
+    reason: "the service was removed".to_string(),
+  };
+  send(tx, &close).await;
+  true
+}
+
+/// Ends a TCP stream on both sides.
+async fn end_tcp(
+  id: &str,
+  streams: &Mutex<HashMap<String, TcpStreamHandle>>,
+  tx: &mpsc::Sender<Message>,
+) -> bool {
+  if let Some(handle) = streams.lock().await.remove(id) {
+    let _ = handle.abort_tx.send(()).await;
+  }
+  let close = TunnelMessage::TcpClose {
+    stream_id: id.to_string(),
+  };
+  send(tx, &close).await;
+  true
+}
+
+/// Ends a UDP relay, which tells the server itself as it winds up.
+async fn end_udp(id: &str, streams: &Mutex<HashMap<String, UdpStreamHandle>>) -> bool {
+  if let Some(handle) = streams.lock().await.remove(id) {
+    let _ = handle.abort_tx.send(()).await;
+  }
+  true
+}
+
 impl Dispatch<'_> {
   /// Reads until the socket ends, the peer goes away, or something asks this
   /// connection to stop.
@@ -68,14 +217,11 @@ impl Dispatch<'_> {
     >,
   ) -> Ended {
     let Dispatch {
-      services,
+      set,
       shared,
-      label,
-      forward_ctxs,
-      announced_services,
       health_report,
       tx_write,
-      last_pong_time,
+      pongs,
       compress_out,
       stream_pauses,
       max_message_size: _,
@@ -83,8 +229,11 @@ impl Dispatch<'_> {
       active_ws_streams,
       active_tcp_streams,
       active_udp_streams,
-      connection_inflight,
+      open,
     } = self;
+    // Read when a line is logged rather than once: the set can change.
+    let label = || set.borrow().label();
+    let named = |name: &Option<String>| set.borrow().named(name).cloned();
     let mut ended = Ended::default();
     loop {
       tokio::select! {
@@ -97,7 +246,7 @@ impl Dispatch<'_> {
                   // this connection back. Nothing failed.
                   _ => {
                       ended.closed_on_request = true;
-                      debug!("[{}] Closing the socket loop on request.", label);
+                      debug!("[{}] Closing the socket loop on request.", label());
                   }
               }
               break;
@@ -182,121 +331,57 @@ impl Dispatch<'_> {
                           match tunnel_msg {
                                   TunnelMessage::Request {
                                       // Which service the server routed this to, by name.
-                                      // Absent on a connection carrying one, where there
-                                      // is nothing to choose.
-                                      service: _service,
+                                      service,
                                       id,
                                       method,
                                       uri,
                                       headers,
                                       body,
                                   } => {
-                                      // The service the server named. With one, this is that one.
-                                      let service_index = service_for(services, announced_services, &_service);
-                                      let spec = &services[service_index].spec;
-                                      let ctx = forward_ctxs[service_index].clone();
-                                      let limiter = services[service_index].limiter.clone();
-                                      let inflight = InflightGuard::enter(
-                                          shared.inflight_requests.clone(),
-                                          connection_inflight.clone(),
-                                      );
                                       let raw_body = frame_body.take();
-                                      let pool = spec.pool_load.clone();
-                                      pool.enter();
+                                      let Some(carried) = named(&service) else {
+                                          refuse_unserved(tx_write, id).await;
+                                          continue;
+                                      };
                                       shared.mark_request_activity();
-
+                                      let work = Work::begin(shared, open, &carried);
                                       // Handle incoming request concurrently
-                                      let adaptive_for_task = services[service_index].adaptive.clone();
-                                      tokio::spawn(async move {
-                                          // Local concurrency guard: even a misbehaving server
-                                          // cannot push more parallel work onto the backend.
-                                          // How long this waits is the evidence adaptive
-                                          // concurrency reads: a queue here means the backend
-                                          // is behind, whatever the host's CPU says.
-                                          let waiting = Instant::now();
-                                          let _permit = match limiter {
-                                              Some(sem) => sem.acquire_owned().await.ok(),
-                                              None => None,
-                                          };
-                                          if let Some(a) = &adaptive_for_task {
-                                              a.record_wait(waiting.elapsed());
-                                          }
-                                          let response = handle_incoming_request(
-                                              &ctx,
-                                              ForwardRequest { id, method, uri, headers, body, raw_body },
-                                              None,
-                                          )
-                                          .await;
-
-                                          // None = the response was streamed through the tunnel already.
-                                          if let Some(response) = response
-                                              && let Ok(resp_str) = serde_json::to_string(&response)
-                                          {
-                                              let _ = ctx.tunnel_tx.send(Message::Text(resp_str.into())).await;
-                                          }
-                                          drop(inflight);
-                                          pool.leave();
-                                      });
+                                      tokio::spawn(work.serve(
+                                          ForwardRequest { id, method, uri, headers, body, raw_body },
+                                          None,
+                                      ));
                                   }
                                   TunnelMessage::RequestStart {
                                       // Which service the server routed this to, by name.
-                                      // Absent on a connection carrying one, where there
-                                      // is nothing to choose.
-                                      service: _service,
+                                      service,
                                       id,
                                       method,
                                       uri,
                                       headers,
                                   } => {
-                                      // The service the server named. With one, this is that one.
-                                      let service_index = service_for(services, announced_services, &_service);
-                                      let spec = &services[service_index].spec;
+                                      let Some(carried) = named(&service) else {
+                                          refuse_unserved(tx_write, id).await;
+                                          continue;
+                                      };
                                       shared.mark_request_activity();
                                       // Streamed request body (protocol v2): the backend
                                       // request starts immediately and is fed chunk-by-chunk
                                       // as RequestChunk frames arrive.
                                       let (body_tx, body_rx) = crate::upload::upload();
                                       active_request_streams.lock().await.insert(id.clone(), body_tx);
-                                      let ctx = forward_ctxs[service_index].clone();
-                                      let limiter = services[service_index].limiter.clone();
-                                      let inflight = InflightGuard::enter(
-                                          shared.inflight_requests.clone(),
-                                          connection_inflight.clone(),
-                                      );
+                                      let work = Work::begin(shared, open, &carried);
                                       let streams = active_request_streams.clone();
-                                      let pool = spec.pool_load.clone();
-                                      pool.enter();
-                                      let adaptive_for_task = services[service_index].adaptive.clone();
                                       tokio::spawn(async move {
-                                          let waiting = Instant::now();
-                                          let _permit = match limiter {
-                                              Some(sem) => sem.acquire_owned().await.ok(),
-                                              None => None,
+                                          let request = ForwardRequest {
+                                              id: id.clone(),
+                                              method,
+                                              uri,
+                                              headers,
+                                              body: None,
+                                              raw_body: None,
                                           };
-                                          if let Some(a) = &adaptive_for_task {
-                                              a.record_wait(waiting.elapsed());
-                                          }
-                                          let response = handle_incoming_request(
-                                              &ctx,
-                                              ForwardRequest {
-                                                  id: id.clone(),
-                                                  method,
-                                                  uri,
-                                                  headers,
-                                                  body: None,
-                                                  raw_body: None,
-                                              },
-                                              Some(body_rx),
-                                          )
-                                          .await;
+                                          work.serve(request, Some(body_rx)).await;
                                           streams.lock().await.remove(&id);
-                                          if let Some(response) = response
-                                              && let Ok(resp_str) = serde_json::to_string(&response)
-                                          {
-                                              let _ = ctx.tunnel_tx.send(Message::Text(resp_str.into())).await;
-                                          }
-                                          drop(inflight);
-                                          pool.leave();
                                       });
                                   }
                                   TunnelMessage::RequestChunk { id, data } => {
@@ -317,43 +402,41 @@ impl Dispatch<'_> {
                                   }
                                   TunnelMessage::UpgradeRequest {
                                       // Which service the server routed this to, by name.
-                                      // Absent on a connection carrying one, where there
-                                      // is nothing to choose.
-                                      service: _service,
+                                      service,
                                       id,
                                       method,
                                       uri,
                                       headers,
                                   } => {
-                                      // The service the server named. With one, this is that one.
-                                      let service_index = service_for(services, announced_services, &_service);
-                                      let spec = &services[service_index].spec;
+                                      let Some(carried) = named(&service) else {
+                                          crate::proxy::ws::send_upgrade_error(&id, tx_write, 502).await;
+                                          continue;
+                                      };
                                       shared.mark_request_activity();
-                                      let tx_resp = tx_write.clone();
-                                      let target_url = spec.target.clone();
-                                      let path_bind_val = spec.path.clone();
-                                      let trim_bind_val = spec.trim_bind;
-                                      let active_streams = active_ws_streams.clone();
-                                      let client_timeout = spec.timeout_secs;
+                                      let tx = tx_write.clone();
+                                      let streams = active_ws_streams.clone();
                                       let activity = shared.activity_clock();
                                       let pauses = stream_pauses.clone();
-
+                                      let guard = open.stream();
                                       tokio::spawn(async move {
-                                          handle_upgrade_request(
-                                              id,
+                                          let spec = &carried.runtime.spec;
+                                          let relay = handle_upgrade_request(
+                                              id.clone(),
                                               method,
                                               uri,
                                               headers,
-                                              &target_url,
-                                              path_bind_val,
-                                              trim_bind_val,
-                                              tx_resp,
-                                              active_streams,
-                                              client_timeout,
+                                              &spec.target,
+                                              spec.path.clone(),
+                                              spec.trim_bind,
+                                              tx.clone(),
+                                              streams.clone(),
+                                              spec.timeout_secs,
                                               activity,
                                               pauses,
-                                          )
-                                          .await;
+                                          );
+                                          let ended = carried.runtime.ends.service.clone();
+                                          until_ended(relay, ended, end_ws(&id, &streams, &tx)).await;
+                                          drop(guard);
                                       });
                                   }
                                   TunnelMessage::WsData {
@@ -395,28 +478,31 @@ impl Dispatch<'_> {
                                           debug!("Closed WebSocket stream {}", stream_id);
                                       }
                                   }
-                                  TunnelMessage::TcpOpen { stream_id, target, visitor, service: _service } => {
-                                      // The service the server named. With one, this is that one.
-                                      let service_index = service_for(services, announced_services, &_service);
-                                      let spec = &services[service_index].spec;
+                                  TunnelMessage::TcpOpen { stream_id, target, visitor, service } => {
+                                      let carried = named(&service);
                                       shared.mark_request_activity();
                                       // SSRF guard: only addresses this client itself
                                       // declared are ever dialed, a named target must be
                                       // in the tunnels: list, no target means the legacy
                                       // tcp_target.
-                                      let resolved = match &target {
-                                          Some(t) => spec
-                                              .tunnels
-                                              .iter()
-                                              .find(|d| {
-                                                  d.target == *t
-                                                      && aperio_config::protocol_serves(&d.protocol, "tcp")
-                                              })
-                                              .map(|d| (d.target.clone(), d.encrypt, d.psk.clone(), d.proxy_protocol)),
-                                          None => spec.tcp_target.clone().map(|t| (t, false, None, false)),
-                                      };
+                                      let resolved = carried.and_then(|carried| {
+                                          let spec = &carried.runtime.spec;
+                                          let ended = carried.runtime.ends.for_target(target.as_deref());
+                                          match &target {
+                                              Some(t) => spec
+                                                  .tunnels
+                                                  .iter()
+                                                  .find(|d| {
+                                                      d.target == *t
+                                                          && aperio_config::protocol_serves(&d.protocol, "tcp")
+                                                  })
+                                                  .map(|d| (d.target.clone(), d.encrypt, d.psk.clone(), d.proxy_protocol)),
+                                              None => spec.tcp_target.clone().map(|t| (t, false, None, false)),
+                                          }
+                                          .map(|found| (found, ended))
+                                      });
                                       match resolved {
-                                          Some((target_addr, encrypt, psk, proxy_protocol)) => {
+                                          Some(((target_addr, encrypt, psk, proxy_protocol), ended)) => {
                                               // Register the stream handle synchronously, BEFORE
                                               // spawning: TcpData for this stream can arrive on the
                                               // very next tunnel frame and would be dropped if the
@@ -432,10 +518,13 @@ impl Dispatch<'_> {
                                               let streams = active_tcp_streams.clone();
                                               let activity = shared.activity_clock();
                                               let pauses = stream_pauses.clone();
+                                              let guard = open.stream();
                                               tokio::spawn(async move {
                                                   let e2e = encrypt.then_some(crate::e2e::E2eParams { psk });
                                                   let announce = proxy_protocol.then_some(visitor).flatten();
-                                                  handle_tcp_open(stream_id, target_addr, tx, streams, bytes_rx, abort_rx, e2e, activity, pauses, announce).await;
+                                                  let relay = handle_tcp_open(stream_id.clone(), target_addr, tx.clone(), streams.clone(), bytes_rx, abort_rx, e2e, activity, pauses, announce);
+                                                  until_ended(relay, ended, end_tcp(&stream_id, &streams, &tx)).await;
+                                                  drop(guard);
                                               });
                                           }
                                           None => {
@@ -450,23 +539,26 @@ impl Dispatch<'_> {
                                           }
                                       }
                                   }
-                                  TunnelMessage::UdpOpen { stream_id, target, service: _service } => {
-                                      // The service the server named. With one, this is that one.
-                                      let service_index = service_for(services, announced_services, &_service);
-                                      let spec = &services[service_index].spec;
+                                  TunnelMessage::UdpOpen { stream_id, target, service } => {
+                                      let carried = named(&service);
                                       shared.mark_request_activity();
                                       // SSRF guard: only declared protocol: udp targets
                                       // are ever dialed, mirroring TcpOpen.
-                                      let resolved = spec
-                                          .tunnels
-                                          .iter()
-                                          .find(|d| {
-                                              d.target == target
-                                                  && aperio_config::protocol_serves(&d.protocol, "udp")
-                                          })
-                                          .map(|d| (d.target.clone(), crate::udp::effective_idle_timeout(d.idle_timeout)));
+                                      let resolved = carried.and_then(|carried| {
+                                          let ended = carried.runtime.ends.for_target(Some(&target));
+                                          carried
+                                              .runtime
+                                              .spec
+                                              .tunnels
+                                              .iter()
+                                              .find(|d| {
+                                                  d.target == target
+                                                      && aperio_config::protocol_serves(&d.protocol, "udp")
+                                              })
+                                              .map(|d| (d.target.clone(), crate::udp::effective_idle_timeout(d.idle_timeout), ended))
+                                      });
                                       match resolved {
-                                          Some((target_addr, idle_timeout)) => {
+                                          Some((target_addr, idle_timeout, ended)) => {
                                               // Register synchronously, like TcpOpen: datagrams
                                               // can arrive on the very next tunnel frame.
                                               let (dg_tx, dg_rx) = mpsc::channel::<bytes::Bytes>(64);
@@ -478,8 +570,11 @@ impl Dispatch<'_> {
                                               let tx = tx_write.clone();
                                               let streams = active_udp_streams.clone();
                                               let activity = shared.activity_clock();
+                                              let guard = open.stream();
                                               tokio::spawn(async move {
-                                                  handle_udp_open(stream_id, target_addr, tx, streams, dg_rx, abort_rx, idle_timeout, activity).await;
+                                                  let relay = handle_udp_open(stream_id.clone(), target_addr, tx, streams.clone(), dg_rx, abort_rx, idle_timeout, activity);
+                                                  until_ended(relay, ended, end_udp(&stream_id, &streams)).await;
+                                                  drop(guard);
                                               });
                                           }
                                           None => {
@@ -533,13 +628,13 @@ impl Dispatch<'_> {
                                   TunnelMessage::SubscribeRefused { topic, reason } => {
                                       warn!(
                                           "[{}] Not subscribed to '{}': {}",
-                                          label, topic, reason
+                                          label(), topic, reason
                                       );
                                   }
                                   TunnelMessage::PublishRefused { topic, reason } => {
                                       warn!(
                                           "[{}] The message published on '{}' went nowhere: {}",
-                                          label, topic, reason
+                                          label(), topic, reason
                                       );
                                   }
                                   TunnelMessage::Publish { topic, payload, id, qos } => {
@@ -594,14 +689,14 @@ impl Dispatch<'_> {
                                       compress_out.store(true, Ordering::SeqCst);
                                   }
                                   TunnelMessage::HostnameAssigned { hostname } => {
-                                      info!("[{}] Server assigned hostname to this client: {}", label, hostname);
+                                      info!("[{}] Server assigned hostname to this client: {}", label(), hostname);
                                   }
                                   TunnelMessage::Notice { service, message } => {
                                       // Said here as well as in the server's log, which is
                                       // not where the person editing this file is looking.
                                       match service {
-                                          Some(name) => warn!("[{}] The server says, about {}: {}", label, name, message),
-                                          None => warn!("[{}] The server says: {}", label, message),
+                                          Some(name) => warn!("[{}] The server says, about {}: {}", label(), name, message),
+                                          None => warn!("[{}] The server says: {}", label(), message),
                                       }
                                   }
                                   TunnelMessage::AuthAsk {
@@ -620,10 +715,12 @@ impl Dispatch<'_> {
                                       // endpoint holds up nothing else on this connection.
                                       // Only an endpoint this client's own config names, unless
                                       // it agreed to call the ones the server writes.
+                                      let carried = set.borrow().clone();
+                                      let specs = || carried.current.iter().map(|c| &c.runtime.spec);
                                       let permitted = crate::forward_ask::may_call(
                                           &url,
-                                          services.iter().map(|s| s.visitor_auth_policy.as_ref()),
-                                          services.iter().any(|s| s.spec.allow_server_forward),
+                                          specs().map(|s| s.visitor_auth_policy.as_ref()),
+                                          specs().any(|s| s.allow_server_forward),
                                       );
                                       let tx = tx_write.clone();
                                       tokio::spawn(async move {
@@ -652,14 +749,16 @@ impl Dispatch<'_> {
                                   TunnelMessage::ServerShutdown {} => {
                                       // The server is restarting: skip the reconnect backoff
                                       // once the socket drops so downtime stays minimal.
-                                      info!("[{}] Server announced a graceful shutdown; will reconnect aggressively.", label);
+                                      info!("[{}] Server announced a graceful shutdown; will reconnect aggressively.", label());
                                       ended.server_announced_shutdown = true;
                                   }
                                   TunnelMessage::Pong { timestamp, .. } => {
                                       debug!("Pong received: {}", timestamp);
                                       health_report.pong_received();
-                                      let mut lock = last_pong_time.lock().await;
-                                      *lock = Instant::now();
+                                      pongs.send_modify(|p| {
+                                          p.count += 1;
+                                          p.last = Instant::now();
+                                      });
                                   }
                                   _ => {}
                               }

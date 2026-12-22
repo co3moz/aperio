@@ -48,7 +48,7 @@ pub(crate) fn declared_oversize(
     && declared.is_some_and(|len| len > limit as u64)
 }
 
-fn error_response(id: String, status: u16, user_error: &str) -> TunnelMessage {
+pub(crate) fn error_response(id: String, status: u16, user_error: &str) -> TunnelMessage {
   let headers = vec![("content-type".to_string(), "text/plain".to_string())];
 
   let body = BASE64_STANDARD.encode(user_error.as_bytes());

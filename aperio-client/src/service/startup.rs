@@ -1,56 +1,29 @@
 //! What has to be true before a connection is allowed to dial for the first
-//! time: it has something to serve, whatever it depends on is up, its startup
-//! delay has passed, and the server's announced ceiling leaves room for it.
+//! time: whatever its services depend on is up, their startup delay has
+//! passed, and the server's announced ceiling leaves room for it.
 //!
-//! All four gates run once per connection and never again, which is why they
-//! are here rather than in the reconnect loop: a reconnect is the same
-//! connection coming back, not a new one asking permission.
+//! All of them run once per connection and never again, which is why they are
+//! here rather than in the reconnect loop: a reconnect is the same connection
+//! coming back, not a new one asking permission. A service that joins a
+//! connection later goes through none of them, so the supervisor does not let
+//! one that asked for a delay or an order of its own join.
 
 use super::*;
 
-/// What the gates leave behind for the connection to run on.
-pub(crate) struct Prepared {
-  /// The connection's own view. A connection carrying several services is
-  /// still one socket, one client id and one heartbeat, so one of its services
-  /// has to stand for it; what a *request* is about is resolved per request.
-  pub(crate) spec: ServiceSpec,
-  pub(crate) label: String,
-  /// The health probes this connection owns, to be aborted when it is done.
-  pub(crate) probe_tasks: Vec<tokio::task::JoinHandle<()>>,
-}
-
-/// Runs the gates in order. `None` means this connection should not open at
+/// Runs the gates in order. `false` means this connection should not open at
 /// all, and the reason has already been logged.
 pub(crate) async fn prepare(
-  services: &[ServiceRuntime],
+  members: &[Arc<Member>],
   shared: &Shared,
-  run_probe: bool,
   connection_index: u32,
   ceiling: &ConnectionCeiling,
-) -> Option<Prepared> {
-  // The connection's own view. Everything about the socket, the dial, the
-  // client id and the heartbeat is the first service's, because a connection
-  // carrying several is still one connection and one of its services has to
-  // stand for it. What a *request* is about is resolved per request, from the
-  // service the server names in the frame.
-  // A connection with nothing to serve is not a connection. The *other* half
-  // of what this used to check, that the specs and their health states were
-  // the same length, is now [`ServiceRuntime`]'s job and cannot be got wrong.
-  if services.is_empty() {
+) -> bool {
+  // A connection with nothing to serve is not a connection.
+  if members.is_empty() {
     error!("Refusing to open a connection: it was given no services to serve");
-    return None;
+    return false;
   }
-  let spec = services[0].spec.clone();
-  // A connection carrying several services is labelled by how many, not by the
-  // first of them: every line about the connection would otherwise read as
-  // being about one service, and the other services' own lines already carry
-  // their own labels.
-  let multiplexed = services.len() > 1;
-  let label = if multiplexed {
-    format!("{} services", services.len())
-  } else {
-    spec.label()
-  };
+  let label = label_of(members.iter().map(|m| &m.spec));
 
   // Lifecycle gates, before anything is dialed. Only the first connection of a
   // pool waits: the others are the same service, and making each of them sit
@@ -64,26 +37,26 @@ pub(crate) async fn prepare(
   // one, and `startup_delay` is taken as the longest rather than the sum.
   if connection_index == 1 {
     let depends_on: Vec<String> = {
-      let mut all: Vec<String> = services
+      let mut all: Vec<String> = members
         .iter()
-        .flat_map(|s| s.spec.depends_on.clone())
+        .flat_map(|m| m.spec.depends_on.clone())
         .collect();
       // A service of this connection cannot wait for a service of this
       // connection: nothing would ever come up. Dropped rather than refused,
       // because the file is not wrong, it is describing an order that
       // multiplexing has made moot by putting both on one socket.
       all.retain(|d| {
-        !services
+        !members
           .iter()
-          .any(|s| s.spec.name.as_deref() == Some(d.as_str()))
+          .any(|m| m.spec.name.as_deref() == Some(d.as_str()))
       });
       all.sort();
       all.dedup();
       all
     };
-    let startup_delay = services
+    let startup_delay = members
       .iter()
-      .map(|s| s.spec.startup_delay)
+      .map(|m| m.spec.startup_delay)
       .max()
       .unwrap_or(0);
     if !depends_on.is_empty() {
@@ -120,29 +93,7 @@ pub(crate) async fn prepare(
      (or the token's max_connections) to use more.",
       label, permitted, connection_index
     );
-    return None;
+    return false;
   }
-  // Backend health is per service and shared across a service's parallel
-  // connections (created once by the supervisor, one per spec). This connection
-  // reports every one of them in its heartbeat and, when it owns the probes,
-  // drives the probe/gate that updates each.
-  let probe_tasks: Vec<tokio::task::JoinHandle<()>> = if run_probe {
-    services
-      .iter()
-      .flat_map(|s| {
-        [
-          spawn_health_probe(&s.spec, &s.health),
-          spawn_backend_wait(&s.spec, &s.health),
-        ]
-      })
-      .flatten()
-      .collect()
-  } else {
-    Vec::new()
-  };
-  Some(Prepared {
-    spec,
-    label,
-    probe_tasks,
-  })
+  true
 }

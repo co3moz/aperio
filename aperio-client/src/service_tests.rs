@@ -70,7 +70,7 @@ pub(crate) fn test_spec(ws_url: &str, target: &str) -> ServiceSpec {
     trim_bind: false,
     pass_hostname: false,
     max_response_body: 50 * 1024 * 1024,
-    reload_drain_secs: 10,
+    reload_drain: None,
     retry_attempts: 1,
     retry_backoff_ms: 100,
     retry_all_methods: false,
@@ -120,6 +120,57 @@ pub(crate) fn test_spec(ws_url: &str, target: &str) -> ServiceSpec {
     requires: Vec::new(),
     modules: std::collections::BTreeMap::new(),
   }
+}
+
+/// The services a connection is given, as the supervisor would hand them over.
+pub(crate) fn members_of(specs: Vec<ServiceSpec>) -> Members {
+  Arc::new(
+    specs
+      .into_iter()
+      .map(|spec| {
+        let probe = Probe::new(&spec);
+        Member::new(spec, probe, Ends::default())
+      })
+      .collect(),
+  )
+}
+
+/// A running connection and the supervisor's ends of it.
+pub(crate) struct TestConnection {
+  pub(crate) stop: watch::Sender<Stop>,
+  pub(crate) members: watch::Sender<Members>,
+  pub(crate) task: tokio::task::JoinHandle<()>,
+}
+
+/// Runs connection `index` of the services in `specs`.
+pub(crate) fn connect_as(
+  specs: Vec<ServiceSpec>,
+  shared: Shared,
+  index: u32,
+  ceiling: ConnectionCeiling,
+) -> TestConnection {
+  let link = Link::of(&specs.iter().collect::<Vec<_>>());
+  let (stop, stop_rx) = watch::channel(Stop::No);
+  let (members, members_rx) = watch::channel(members_of(specs));
+  let task = tokio::spawn(run_service(Connection {
+    link,
+    members: members_rx,
+    shared,
+    stop: stop_rx,
+    index,
+    ceiling,
+    progress: Arc::new(Progress::default()),
+  }));
+  TestConnection {
+    stop,
+    members,
+    task,
+  }
+}
+
+/// Runs the first connection of the services in `specs`.
+pub(crate) fn connect(specs: Vec<ServiceSpec>, shared: Shared) -> TestConnection {
+  connect_as(specs, shared, 1, ConnectionCeiling::new())
 }
 
 pub(crate) fn test_shared() -> Shared {
@@ -343,18 +394,11 @@ async fn test_run_service_message_loop() {
   ];
 
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
 
   // Mock server: accept, then push one of each server→client frame, close.
   let (stream, _) = listener.accept().await.unwrap();
@@ -632,7 +676,7 @@ async fn test_run_service_message_loop() {
 
   // Cancel so the reconnect wait breaks out of the outer loop.
   tokio::time::sleep(Duration::from_millis(150)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
 
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
@@ -651,18 +695,11 @@ async fn test_run_service_cancel_while_connected() {
   let (listener, ws_url) = loopback_ws().await;
   let spec = test_spec(&ws_url, "http://127.0.0.1:9");
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
 
   let (stream, _) = listener.accept().await.unwrap();
   let mut ws = accept_async(stream).await.unwrap();
@@ -672,7 +709,7 @@ async fn test_run_service_cancel_while_connected() {
   // Request a config-reload style cancel; the ping task notices it at the top
   // of its loop and aborts the socket. This waits out one ping cycle (~5s).
   tokio::time::sleep(Duration::from_millis(200)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
 
   tokio::time::timeout(Duration::from_secs(10), svc)
     .await
@@ -700,18 +737,11 @@ async fn a_reload_drain_closes_only_after_the_server_has_read_the_draining() {
   let (listener, ws_url) = loopback_ws().await;
   let spec = test_spec(&ws_url, "http://127.0.0.1:9");
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
 
   let (stream, _) = listener.accept().await.unwrap();
   let mut ws = accept_async(stream).await.unwrap();
@@ -757,7 +787,7 @@ async fn a_reload_drain_closes_only_after_the_server_has_read_the_draining() {
   // A reload-style cancel; the ping task notices it at the top of its loop,
   // which is one heartbeat interval away at most.
   tokio::time::sleep(Duration::from_millis(200)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
 
   let draining_to_close = tokio::time::timeout(Duration::from_secs(15), mock)
     .await
@@ -788,21 +818,14 @@ async fn test_run_service_invalid_token_header() {
   let mut spec = test_spec("ws://127.0.0.1:9/", "http://127.0.0.1:9");
   spec.token = "bad\ntoken".to_string();
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   // Let the header-build error fire once, then cancel out of the reconnect.
   tokio::time::sleep(Duration::from_millis(150)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -817,18 +840,11 @@ async fn test_run_service_server_shutdown_fast_reconnect() {
   let (listener, ws_url) = loopback_ws().await;
   let spec = test_spec(&ws_url, "http://127.0.0.1:9");
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
 
   let (stream, _) = listener.accept().await.unwrap();
   let mut ws = accept_async(stream).await.unwrap();
@@ -840,7 +856,7 @@ async fn test_run_service_server_shutdown_fast_reconnect() {
   // Wait past the fast-reconnect delay (100–500 ms) so the fast branch and a
   // follow-up (failed) reconnect attempt both run, then cancel.
   tokio::time::sleep(Duration::from_millis(800)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -864,21 +880,14 @@ async fn test_run_service_connection_refused_failover() {
     "ws://127.0.0.1:9/".to_string(),
   ];
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   // Let one failed connect + failover rotation happen, then cancel.
   tokio::time::sleep(Duration::from_millis(200)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -904,20 +913,13 @@ async fn test_run_service_http_401_rejection() {
   });
   let spec = test_spec(&format!("ws://127.0.0.1:{port}/"), "http://127.0.0.1:9");
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   tokio::time::sleep(Duration::from_millis(300)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -946,20 +948,13 @@ async fn test_run_service_http_500_rejection() {
   });
   let spec = test_spec(&format!("ws://127.0.0.1:{port}/"), "http://127.0.0.1:9");
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   tokio::time::sleep(Duration::from_millis(300)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -987,26 +982,13 @@ async fn full_server() -> String {
 /// Connection `index` of an elastic pool of one to four, against a full
 /// server. The ceiling is already known, so a connection past the first does
 /// not sit through the wait for the server to announce it.
-fn pool_connection_against_full_server(
-  ws_url: &str,
-  index: u32,
-) -> (watch::Sender<bool>, tokio::task::JoinHandle<()>) {
+fn pool_connection_against_full_server(ws_url: &str, index: u32) -> TestConnection {
   let mut spec = test_spec(ws_url, "http://127.0.0.1:9");
   spec.connections_min = 1;
   spec.connections = 4;
   let ceiling = ConnectionCeiling::new();
   ceiling.tx.send_replace(Some(4));
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let health = BackendHealth::for_spec(&spec);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(spec, health)],
-    test_shared(),
-    cancel_rx,
-    index == 1,
-    index,
-    ceiling,
-  ));
-  (cancel_tx, svc)
+  connect_as(vec![spec], test_shared(), index, ceiling)
 }
 
 #[tokio::test]
@@ -1016,8 +998,8 @@ async fn a_connection_a_pool_grew_stands_down_when_the_server_is_full() {
   // for it, so a server with no room gets the slot back at once instead of a
   // retry every few seconds for as long as the load lasts.
   let ws_url = full_server().await;
-  let (_cancel, svc) = pool_connection_against_full_server(&ws_url, 2);
-  tokio::time::timeout(Duration::from_secs(5), svc)
+  let connection = pool_connection_against_full_server(&ws_url, 2);
+  tokio::time::timeout(Duration::from_secs(5), connection.task)
     .await
     .expect("an extra connection refused as full ends on its own")
     .unwrap();
@@ -1029,10 +1011,14 @@ async fn the_floor_of_a_pool_keeps_retrying_when_the_server_is_full() {
   // The floor is what the service runs on, so it waits for room like any
   // connection the file asked for.
   let ws_url = full_server().await;
-  let (cancel_tx, svc) = pool_connection_against_full_server(&ws_url, 1);
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = pool_connection_against_full_server(&ws_url, 1);
   tokio::time::sleep(Duration::from_millis(1500)).await;
   assert!(!svc.is_finished(), "the floor connection gave up");
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -1073,21 +1059,14 @@ async fn test_run_service_health_probe_flap() {
   spec.health_interval = 1;
   spec.health_threshold = 1;
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   // Span three probes (t≈0,1,2s): fail → restored → unhealthy.
   tokio::time::sleep(Duration::from_millis(2400)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -1104,20 +1083,13 @@ async fn test_run_service_health_probe_healthy() {
   // Relative health path → built from the target base.
   spec.target_health = Some("healthz".to_string());
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   tokio::time::sleep(Duration::from_millis(400)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -1175,20 +1147,13 @@ async fn test_run_service_health_probe_absolute_url_unhealthy() {
   let mut spec = test_spec("ws://127.0.0.1:9/", "h2c://127.0.0.1:9");
   spec.target_health = Some("http://127.0.0.1:9/health".to_string());
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   tokio::time::sleep(Duration::from_millis(300)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -1212,20 +1177,13 @@ async fn test_run_service_wait_for_backend() {
   let mut spec = test_spec("ws://127.0.0.1:9/", &format!("http://127.0.0.1:{port}"));
   spec.wait_for_backend = true;
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   tokio::time::sleep(Duration::from_millis(400)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -1241,20 +1199,13 @@ async fn test_run_service_wait_for_backend_implied_by_health() {
   spec.wait_for_backend = true;
   spec.target_health = Some("http://127.0.0.1:9/health".to_string());
   let shared = test_shared();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    shared,
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], shared);
   tokio::time::sleep(Duration::from_millis(200)).await;
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   tokio::time::timeout(Duration::from_secs(5), svc)
     .await
     .expect("exits")
@@ -1383,22 +1334,11 @@ async fn next_ping(ws: &mut WebSocketStream<TcpStream>) -> Option<TunnelMessage>
 async fn a_multiplexed_connection_declares_every_service_in_one_ping() {
   let (listener, ws_url) = loopback_ws().await;
   let specs = two_multiplexed(&ws_url);
-  let services: Vec<ServiceRuntime> = specs
-    .into_iter()
-    .map(|s| {
-      let health = BackendHealth::for_spec(&s);
-      ServiceRuntime::new(s, health)
-    })
-    .collect();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    services,
-    test_shared(),
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(specs, test_shared());
 
   let (stream, _) = listener.accept().await.unwrap();
   let mut ws = accept_announcing(stream).await;
@@ -1426,7 +1366,7 @@ async fn a_multiplexed_connection_declares_every_service_in_one_ping() {
   assert_eq!(services[0].connections, Some(1));
   assert_eq!(services[1].connections, Some(1));
 
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   let _ = tokio::time::timeout(Duration::from_secs(5), svc).await;
 }
 
@@ -1437,18 +1377,11 @@ async fn a_connection_carrying_one_service_sends_a_list_of_one() {
   // say nothing the singular fields do not.
   let (listener, ws_url) = loopback_ws().await;
   let spec = test_spec(&ws_url, "http://127.0.0.1:9");
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(
-      spec.clone(),
-      BackendHealth::for_spec(&spec),
-    )],
-    test_shared(),
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], test_shared());
 
   let (stream, _) = listener.accept().await.unwrap();
   let mut ws = accept_async(stream).await.unwrap();
@@ -1459,7 +1392,7 @@ async fn a_connection_carrying_one_service_sends_a_list_of_one() {
   // One service is a list of one: there is no second spelling.
   assert_eq!(services.len(), 1);
 
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   let _ = tokio::time::timeout(Duration::from_secs(5), svc).await;
 }
 
@@ -1478,22 +1411,11 @@ async fn a_refused_connection_backs_off_instead_of_redialing_flat_out() {
   // to set up, but the path is shared with the visitor-gate refusals.
   let (listener, ws_url) = loopback_ws().await;
   let specs = two_multiplexed(&ws_url);
-  let services: Vec<ServiceRuntime> = specs
-    .into_iter()
-    .map(|s| {
-      let health = BackendHealth::for_spec(&s);
-      ServiceRuntime::new(s, health)
-    })
-    .collect();
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    services,
-    test_shared(),
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(specs, test_shared());
 
   // Answer with the bare handshake an old server sends, and count how many
   // times we are asked. The first delay is a jittered half-to-full second, so
@@ -1511,7 +1433,7 @@ async fn a_refused_connection_backs_off_instead_of_redialing_flat_out() {
     "a refused connection redialed {dials} times in two seconds; the backoff is being skipped"
   );
 
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   let _ = tokio::time::timeout(Duration::from_secs(5), svc).await;
 }
 
@@ -1523,16 +1445,11 @@ async fn a_server_that_can_serve_from_itself_receives_the_declaration() {
   spec.name = Some("web".to_string());
   spec.hostnames = vec!["web.example.com".to_string()];
   spec.server_side_target = Some("http://127.0.0.1:9".to_string());
-  let health = BackendHealth::for_spec(&spec);
-  let (cancel_tx, cancel_rx) = watch::channel(false);
-  let svc = tokio::spawn(run_service(
-    vec![ServiceRuntime::new(spec, health)],
-    test_shared(),
-    cancel_rx,
-    true,
-    1,
-    ConnectionCeiling::new(),
-  ));
+  let TestConnection {
+    stop,
+    members: _members,
+    task: svc,
+  } = connect(vec![spec], test_shared());
 
   let (stream, _) = listener.accept().await.unwrap();
   let mut ws = accept_announcing(stream).await;
@@ -1546,6 +1463,6 @@ async fn a_server_that_can_serve_from_itself_receives_the_declaration() {
     "the ask should travel to a server that can honour it: {ping:?}"
   );
 
-  cancel_tx.send(true).unwrap();
+  stop.send_replace(Stop::Finish);
   let _ = tokio::time::timeout(Duration::from_secs(5), svc).await;
 }

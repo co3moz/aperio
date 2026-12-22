@@ -32,7 +32,7 @@ services:
 
 - Every service sits under `services:` keyed by its [handle](#names) (use `custom_name:` for display labels).
 - Nested blocks (`health:`, `limits:`) merge field by field with `defaults:`.
-- Saving `aperio.yaml` **hot-reloads** within ~5 seconds with zero downtime (startup-only keys log a notice if changed).
+- Saving `aperio.yaml` **hot-reloads** within ~5 seconds and touches only what the edit changed; see [What a Reload Touches](#what-a-reload-touches).
 - Durations accept `250ms`, `30s`, `5m`, `2h`, `1d`; sizes accept `512KB`, `10MB`, `1GB`.
 
 ### Layers and Includes
@@ -44,6 +44,25 @@ The client merges four layers from lowest to highest priority:
 - Keep shared `server.url` and `server.token` in `~/.aperio.yaml` and per-project `services:` in `./aperio.yaml`.
 - Split large files with `include: [shared/defaults.yaml, services/prod.yaml]` (max depth 5; hot-reload watches included files).
 - Expand secrets from the environment with `${VAR}` or `${VAR:-default}` (bare `$VAR` is untouched). `aperio-client check` warns if secrets are hardcoded.
+
+### What a Reload Touches
+
+The client compares the edited file with what is running, and logs what it found (`added shop; changed admin`).
+
+| The edit | What happens |
+| :--- | :--- |
+| A comment, spacing, the order of services | Nothing. |
+| A service is added | It joins the connection that is up. |
+| A service is changed | New requests and sockets use the new settings. What is already open carries on as it was opened. |
+| A service or tunnel is removed | Its traffic stops at once, and what is open on it has `reload_drain` (default `10s`) to finish. |
+| Something a connection is opened with: `server.url`, `server.token`, `max_message_size`, `connections`, a newly required module | A new connection is opened. The old one serves until the new one is up, then takes nothing new and closes when what is open on it has finished. |
+| The file does not parse, or a setting is not valid | The previous configuration keeps running, and the log says what is wrong. |
+| The server refuses the new connection (a wrong token, a missing module) | The previous configuration keeps serving, and the client goes on trying. |
+
+- Clearing a service's `path` or its last `hostname`, or changing its `limits.concurrent_requests`, moves that one service to a new connection. So does going from one service to several, or back, because a single service has a connection pool of its own.
+- A tighter `access` or `allowed_ips` applies to new visitors. It does not close WebSockets that are already open; to do that, remove the service or restart the client.
+- `reload_drain`, when written, also limits how long a replaced connection may stay open. Without it the connection stays as long as somebody is on it, and counts towards the server's `limits.tunnels`.
+- `client_id`, the device key, `log_level`, `log_format`, `pid_file`, `otel_bridge` and the `server` keys `ip_family`, `proxy`, `min_tls_version` and `tls_cipher_suites` are read once at startup; the log names the ones an edit changed.
 
 ### One Name, Three Spellings
 

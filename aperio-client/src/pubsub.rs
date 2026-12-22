@@ -216,27 +216,35 @@ impl MessageBus {
 
   /// Registers a live connection's writer.
   ///
-  /// Keyed by the connection's own id, not by its service label. A service
-  /// with `connections: N` runs N connections that share a label, so keying
-  /// by label meant the second one to come up evicted the first, only ever
-  /// one writer was registered for the service, and the first connection to
-  /// drop took its sibling's writer with it: a live connection that could no
-  /// longer be published on, and a process that believed no tunnel was up.
-  ///
-  /// Replacing an entry with the same id is still right, and still happens:
-  /// that is one connection reconnecting, and its old writer is dead.
-  pub(crate) async fn attach(&self, connection_id: &str, tx: mpsc::Sender<Message>) {
-    let mut writers = self.writers.lock().await;
-    writers.retain(|(id, _)| id != connection_id);
-    writers.push((connection_id.to_string(), tx));
+  /// Under a key no other connection has, which the answer carries and
+  /// [`detach`](Self::detach) takes back. It was the service's label once, and
+  /// then the connection's own id, and both are shared: the first by the
+  /// connections of a pool, the second by a connection and the one that
+  /// replaces it on a configuration reload. The older one leaving then took
+  /// the newer one's writer with it, and the process went on with a live
+  /// connection it could not publish on.
+  pub(crate) async fn attach(&self, client_id: &str, tx: mpsc::Sender<Message>) -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let key = format!("{client_id}#{nth}");
+    self.writers.lock().await.push((key.clone(), tx));
+    key
   }
 
-  pub(crate) async fn detach(&self, connection_id: &str) {
-    self
-      .writers
-      .lock()
-      .await
-      .retain(|(id, _)| id != connection_id);
+  pub(crate) async fn detach(&self, key: &str) {
+    self.writers.lock().await.retain(|(known, _)| known != key);
+  }
+
+  /// Takes the current filter set back on `tx`, for a connection that is
+  /// staying open for its streams after another has taken over.
+  pub(crate) async fn unsubscribe_on(&self, tx: &mpsc::Sender<Message>) {
+    let topics = self.filters().await;
+    if topics.is_empty() {
+      return;
+    }
+    if let Ok(json) = serde_json::to_string(&TunnelMessage::Unsubscribe { topics }) {
+      let _ = tx.send(Message::Text(json.into())).await;
+    }
   }
 
   /// Sends the current filter set on `tx`. Called once per connection, as it
