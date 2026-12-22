@@ -183,8 +183,9 @@ impl Host {
     ) == 1
   }
 
-  /// The hostnames connected clients serve (sorted, deduplicated); with
-  /// `include_offline`, also those an unexpired token permits.
+  /// The hostnames connected clients serve and the dashboard's own panel
+  /// hostnames (sorted, deduplicated); with `include_offline`, also those an
+  /// unexpired token permits.
   pub fn served_hostnames(&self, include_offline: bool) -> Vec<String> {
     let Some(api) = self.api() else {
       return Vec::new();

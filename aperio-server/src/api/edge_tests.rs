@@ -100,3 +100,30 @@ async fn served_hostnames_are_sorted_deduped_and_include_offline_only_on_request
   let all = crate::modules::host_api::served_hostnames(&state, true).await;
   assert_eq!(all, vec!["a.example.com", "b.example.com", "c.example.com"]);
 }
+
+/// A panel hostname serves the dashboard with no client behind it. Built-in
+/// ACME obtains a certificate for one; the edge was never told it exists, so
+/// Traefik had no router for it and Caddy refused it a certificate.
+#[tokio::test]
+async fn panel_hostnames_are_served_with_no_client_behind_them() {
+  let mut config = test_config();
+  config.dashboard_hostname = Some("panel.example.com".to_string());
+  let mut state = test_state_with(config);
+  {
+    let mut orgs = state.org_store.lock().await;
+    let org = orgs
+      .create("acme", vec!["*.acme.com".to_string()], None)
+      .unwrap();
+    orgs
+      .set_panel_hostname(&org.id, Some("aperio.acme.com".to_string()))
+      .unwrap();
+  }
+  state.refresh_panel_hostnames().await;
+  let served = crate::modules::host_api::served_hostnames(&state, false).await;
+  assert_eq!(served, vec!["aperio.acme.com", "panel.example.com"]);
+
+  // With the dashboard off there is nothing at the root of either.
+  state.dashboard_enabled = false;
+  let served = crate::modules::host_api::served_hostnames(&state, false).await;
+  assert!(served.is_empty(), "{served:?}");
+}

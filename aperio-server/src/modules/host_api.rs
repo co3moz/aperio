@@ -474,11 +474,14 @@ extern "C" fn host_served_hostnames(host: *const c_void, include_offline: i32) -
   }
 }
 
-/// The hostnames connected clients serve, sorted and deduplicated, and with
-/// `include_offline` those an unexpired token permits as well (`*` aside).
-/// Connected rather than routable: a client whose backend fails its probe
-/// still owns its hostname, and an edge withdrawing its route or certificate
-/// would turn a recoverable 504 into a TLS failure.
+/// The hostnames connected clients serve and the panel hostnames, sorted and
+/// deduplicated, and with `include_offline` those an unexpired token permits
+/// as well (`*` aside). Connected rather than routable: a client whose
+/// backend fails its probe still owns its hostname, and an edge withdrawing
+/// its route or certificate would turn a recoverable 504 into a TLS failure.
+///
+/// A panel (`dashboard.hostname`, an organization's) is the server's own, so
+/// no client ever brings it here. It is there for as long as the dashboard is.
 pub(crate) async fn served_hostnames(state: &AppState, include_offline: bool) -> Vec<String> {
   let mut hosts: Vec<String> = {
     let clients = state.clients.read().await;
@@ -487,6 +490,13 @@ pub(crate) async fn served_hostnames(state: &AppState, include_offline: bool) ->
       .flat_map(|c| c.effective_hostnames().into_iter().cloned())
       .collect()
   };
+  if state.dashboard_enabled {
+    let panels = state
+      .panel_hostnames
+      .read()
+      .unwrap_or_else(|e| e.into_inner());
+    hosts.extend(panels.iter().cloned());
+  }
   if include_offline {
     let store = state.token_store.lock().await;
     for token in store.list() {

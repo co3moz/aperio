@@ -334,9 +334,10 @@ pub struct AperioHostApi {
   pub scope_allows:
     extern "C" fn(host: *const c_void, org: AperioSlice, hostname: AperioSlice) -> i32,
 
-  /// The hostnames connected clients serve, sorted and deduplicated, as a
-  /// JSON array; with `include_offline` (`1`) also those an unexpired token
-  /// permits that no client serves right now.
+  /// The hostnames connected clients serve and the dashboard's own panel
+  /// hostnames, sorted and deduplicated, as a JSON array; with
+  /// `include_offline` (`1`) also those an unexpired token permits that no
+  /// client serves right now.
   pub served_hostnames: extern "C" fn(host: *const c_void, include_offline: i32) -> AperioResult,
 
   /// Makes one outbound HTTP request for the module, under the server's

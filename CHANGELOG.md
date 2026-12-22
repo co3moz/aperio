@@ -8,6 +8,7 @@ project follows semantic versioning per release tag.
 
 ### Fixed
 
+- **The edge integration publishes panel hostnames.** `/aperio/api/edge/traefik` and `/aperio/api/edge/ask` listed only what connected clients serve, so `dashboard.hostname` and an organization's panel hostname had no Traefik router and no Caddy certificate, although the server answers on them and its own ACME already obtains certificates for them. They are listed for as long as the dashboard is enabled.
 - **A changed `dashboard.hostname` works when it is saved, and an imported organization's panel when it is imported.** Both were stored and reported as applied, but the server kept answering on the panel hostnames it had started with until the next restart: the new name was not a panel yet, and the old one still was. As with a panel set on an organization, a client serving a hostname that becomes a panel is disconnected.
 
 ## [0.14.1] - 2026-12-22
