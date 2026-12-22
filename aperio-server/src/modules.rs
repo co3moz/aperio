@@ -4,6 +4,7 @@
 
 pub(crate) mod dirs;
 pub(crate) mod host_api;
+pub(crate) mod in_use;
 pub(crate) mod loader;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +31,7 @@ use tracing::{error, info, warn};
 
 use crate::modules::dirs::ModuleDirs;
 use crate::modules::host_api::HostContext;
+use crate::modules::in_use::{configured_but_unnamed, guards_in_use, refusal};
 use crate::modules::loader::{DynamicModule, valid_module_id};
 use crate::state::AppState;
 
@@ -374,7 +376,7 @@ impl ModuleHost {
       .filter(|s| !s.is_empty())
       .collect();
 
-    let unheard = configured_but_unnamed(&settings_doc, |id| {
+    let unheard = configured_but_unnamed(server, |id| {
       enabled_set.contains(id) || on_demand_set.contains(id) || disabled_set.contains(id)
     });
     if !unheard.is_empty() {
@@ -481,6 +483,25 @@ impl ModuleHost {
     // never deadlock on `ModuleHost`.
     self.host_ctx.retire(unloaded);
     self.host_ctx.notify_capabilities_changed();
+
+    // Asked once everything that will load has loaded: a module that is
+    // named and has no library, or a faulty one, leaves its routes refused
+    // just as one nobody named does.
+    for (key, id) in self.refusing(server) {
+      warn!(
+        "The `{id}` module is not running, so {}, until it runs (`aperio-server module enable {id}`, or Settings -> Modules)",
+        refusal(key)
+      );
+    }
+  }
+
+  /// The guarded settings `server` uses whose module is not running, with
+  /// that module: what this server refuses right now for the want of one.
+  fn refusing(&self, server: &ServerSettings) -> Vec<(&'static str, &'static str)> {
+    guards_in_use(server)
+      .into_iter()
+      .filter_map(|key| self.unenforced(key).map(|id| (key, id)))
+      .collect()
   }
 
   /// Loads every planned library and pushes its settings. Runs with no
@@ -1375,31 +1396,6 @@ impl FrameCodec {
     }
     Ok(out)
   }
-}
-
-/// The official modules whose own settings are written in `doc`, that is,
-/// differ from the defaults, while no `modules:` list names them.
-fn configured_but_unnamed(
-  doc: &serde_json::Value,
-  named: impl Fn(&str) -> bool,
-) -> Vec<&'static str> {
-  let defaults = serde_json::to_value(ServerSettings::default()).unwrap_or(serde_json::Value::Null);
-  let own = |doc: &serde_json::Value, path: &str| {
-    doc
-      .pointer(&format!("/{}", path.replace('.', "/")))
-      .cloned()
-      .unwrap_or(serde_json::Value::Null)
-  };
-  OFFICIAL_MODULES
-    .iter()
-    .filter(|m| !named(m.id))
-    .filter(|m| {
-      m.settings_sections
-        .iter()
-        .any(|path| own(doc, path) != own(&defaults, path))
-    })
-    .map(|m| m.id)
-    .collect()
 }
 
 /// What module `id` is handed of the settings document: its own

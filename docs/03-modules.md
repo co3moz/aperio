@@ -44,7 +44,7 @@ The `aperio-server` container image and the `.deb` / `.rpm` packages carry every
 
 A module in both places loads from the installed directory, which an upgrade does not touch. The log says so, and `aperio-server module remove <id>` goes back to the shipped copy.
 
-The server warns at startup when its settings configure a module that no list names (`alerts:` with `alerts` off, for example), since those settings do nothing until it is enabled.
+The server warns at startup when its settings configure a module that no list names (`alerts:` with `alerts` off, for example), since those settings do nothing until it is enabled. When they need a module that is not running to let traffic through (site `waf` or `rate_limit` rules, a `jwt` or `forward` gate, `security.token_pinning`), it warns about that too, and says what it refuses until the module runs.
 
 ## How to Turn Modules On and Off
 

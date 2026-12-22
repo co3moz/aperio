@@ -10,6 +10,10 @@ project follows semantic versioning per release tag.
 
 - **Upgrading from 0.13 no longer turns `access: deny` into `access: aperio`.** The server stored only what differed from its defaults, so 0.13 dropped an `access: deny` even when the operator had written it, and 0.14.0, whose default is `aperio`, came up offering an Aperio login on routes that server had kept unpublished. A database 0.13 configured now keeps `deny`, and the first start says so. `access` is also written down from here on, in the database, in an export and in `aperio-server settings show`, even at its default, so a later release cannot move it either. **If you already upgraded a server from 0.13 to 0.14.0, check its `access` in Settings:** the two cases look the same in the database, so it stays at `aperio`, with a line at the first start.
 
+### Fixed
+
+- **The server says at startup when it refuses traffic because a module is off.** A site's `waf` or `rate_limit` rules, a `jwt` or `forward` gate and `security.token_pinning` are refused while their module is not running, and with a rule on `hostname: "*"` that is a `503` on every route. The startup log named modules whose settings merely do nothing and was silent about these. It now has a line for each, with what is refused and the command that enables the module, also when the module is enabled but its library is missing or failed to load. A site's `maintenance` windows with the `maintenance` module off are reported as doing nothing, which they were not either.
+
 ## [0.14.0] - 2026-12-22
 
 ### Security
