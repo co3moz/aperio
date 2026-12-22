@@ -169,14 +169,8 @@ impl ConnCtx {
               );
               return false;
             }
-            // A declaration this connection does not carry means the client
-            // changed what the connection serves while it was open. Refused
-            // for the same reason a second service is: the server would have
-            // to decide what becomes of the old service's ejection state and
-            // statistics, and every answer to that is a guess. Reconnecting
-            // is unambiguous and is what the client already does on a config
-            // change.
-            // Reconcile: the connection ends up carrying exactly what the
+            // Reconcile, which is how a client's edited configuration takes
+            // effect on a connection that is up: the connection ends up carrying exactly what the
             // Ping declared, in the order it declared it. A service that
             // matched keeps everything the wire does not carry, which is the
             // point of matching by name; one this connection has just gained

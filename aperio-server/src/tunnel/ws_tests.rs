@@ -897,3 +897,28 @@ fn a_small_upload_limit_does_not_shrink_what_a_client_may_send() {
   assert_eq!(tunnel_message_limits(100 * mb), (200 * mb, 100 * mb));
   assert_eq!(tunnel_message_limits(usize::MAX), (usize::MAX, usize::MAX));
 }
+
+#[test]
+fn a_draining_connection_neither_counts_nor_is_refused_as_one_too_many() {
+  let mut clients = std::collections::HashMap::new();
+  for id in ["old", "new"] {
+    let mut handle = mock_client(Some("app.example.com"), None);
+    handle.instance_group = Some("base".to_string());
+    handle.declared_client_id = Some("base-0".to_string());
+    clients.insert(id.to_string(), handle);
+  }
+  let over = |clients: &std::collections::HashMap<String, ClientHandle>, own: &str| {
+    service_connection_over_ceiling(clients, own, Some("base"), "base-0", 1)
+  };
+  assert!(
+    over(&clients, "new"),
+    "two connections where one is permitted"
+  );
+  // The older one is on its way out and only finishes what is open on it, so
+  // the one place is the newer one's.
+  clients.get_mut("old").unwrap().draining = true;
+  assert!(!over(&clients, "new"));
+  // Its heartbeats go on meanwhile, and closing it on one would end the very
+  // sockets it stayed for.
+  assert!(!over(&clients, "old"));
+}

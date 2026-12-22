@@ -4,6 +4,12 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Fixed
+
+- **A server no longer holds a client's new connection to its old one.** A connection that is closing still counted towards `limits.connections_per_service`, and still decided the `access`, `allowed_ips` and `denied` of its routes, so a new connection that said something else about a route was refused.
+
 ## [0.14.4] - 2026-12-22
 
 ### Changed

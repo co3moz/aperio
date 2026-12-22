@@ -101,6 +101,24 @@ fn the_refusal_lifts_when_the_other_side_leaves() {
 }
 
 #[test]
+fn a_draining_connection_no_longer_speaks_for_its_routes() {
+  // A client whose configuration changed keeps its old connection for the
+  // sockets open on it, for as long as they last. The new connection serves
+  // the route under the new policy, and must not be held to the old one.
+  let state = test_state();
+  let mut clients = HashMap::new();
+  clients.insert("old".to_string(), public(on("app.example.com")));
+  clients.insert("new".to_string(), gated(on("app.example.com"), "u:p"));
+  assert_eq!(settle(&state, &mut clients, "new").len(), 1);
+  clients.get_mut("old").unwrap().draining = true;
+  assert!(settle(&state, &mut clients, "new").is_empty());
+  assert!(clients["new"].sole().policy_conflict.is_none());
+  // And its own heartbeats, which go on, are not refused either: there is
+  // nobody left to tell.
+  assert!(settle(&state, &mut clients, "old").is_empty());
+}
+
+#[test]
 fn a_connection_that_has_not_declared_yet_says_nothing() {
   let state = test_state();
   let mut clients = HashMap::new();

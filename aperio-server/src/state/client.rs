@@ -446,8 +446,8 @@ pub(crate) struct ServiceState {
   /// that on its own limiter and the server keeps the same band, so a client
   /// announcing an ever-growing number cannot talk its way into more
   /// concurrency than its config asked for. A config reload that genuinely
-  /// raises the number respawns the connection, which is where a new ceiling
-  /// comes from.
+  /// raises the number has the client open another connection for the service,
+  /// and the first number on that one is its ceiling.
   pub(crate) max_concurrent_ceiling: Option<u32>,
   /// Semaphore enforcing the client's announced concurrency limit. Requests
   /// beyond the limit wait here (bounded by the gateway timeout) instead of
