@@ -107,6 +107,12 @@ fn a_module_that_came_with_the_server_waits_to_be_named() {
   // Named, it runs; no longer named, it is off again rather than left on.
   host.apply_modules(&modules(&["waf"], &[]));
   assert!(host.has_dynamic_module("waf"));
+  // And the header a client reads says so, in the form it is read in.
+  let header = host.handshake_header_value();
+  assert!(
+    aperio_config::active_module_ids(&header).contains("waf"),
+    "{header}"
+  );
   host.apply_modules(&quiet);
   assert_eq!(state_of("waf"), ModuleLifecycle::Disabled);
   assert!(!host.has_dynamic_module("waf"));

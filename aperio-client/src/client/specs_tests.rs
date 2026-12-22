@@ -419,8 +419,9 @@ fn requires_and_service_modules_propagate_to_spec() {
   // Explicit `inbox` stays required (not downgraded to optional by auto-inference).
   assert!(s.requires.contains(&"inbox".to_string()));
   assert!(s.requires.contains(&"waf?optional".to_string()));
-  assert!(s.requires.contains(&"cache?optional".to_string()));
   assert!(s.requires.contains(&"custom-audit?optional".to_string()));
+  // The cache is part of the server, so using it asks for no module.
+  assert_eq!(s.requires.len(), 3, "{:?}", s.requires);
   assert_eq!(
     s.modules.get("custom-audit"),
     Some(&serde_json::json!({ "level": "strict" }))

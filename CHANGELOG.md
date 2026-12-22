@@ -4,6 +4,12 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Fixed
+
+- **`aperio-client` no longer warns about modules that are not missing.** `Optional server module 'cache' is not active on this server` appeared for every service that uses the cache, tunnels, messages, autoscaling, the OTel bridge or a server-side target, all of which are built into the server and need no module. It also appeared for an optional module (`requires: [waf?]`) the server was running, because the client compared its name with the server's `waf@<version>`. And it did not appear at all when the server ran no module, which is when it is true. The warning now names exactly the optional modules the server does not run. Nothing was switched off in the cases it was wrong about.
+
 ## [0.14.2] - 2026-12-22
 
 ### Fixed
