@@ -13,10 +13,36 @@ Fields that are not here stay empty.
 | | Privacy policy | Yes, `https://github.com/co3moz/aperio/blob/master/docs/privacy.md` |
 | | Website | `https://github.com/co3moz/aperio` |
 | | Support contact | `https://github.com/co3moz/aperio/issues` |
-| Age ratings | Questionnaire | Utility. No violence, no gambling, no purchases, no user content that others browse in the app, no location. It does share what the user chooses with other people: answer "yes" where it asks about that |
+| | Display mode, system requirements | Nothing: it needs no special hardware |
+| | Product declarations | Only "alternate drives or removable storage". Not the backup to OneDrive, and not accessibility, which nobody has tested |
+| Age ratings | Questionnaire | See below |
 | Packages | File | `Aperio_<version>_x64.msix`, from the artifact `microsoft-store-package` of the Release run |
 | Submission options | Restricted capability `runFullTrust` | See below |
 | | Notes for certification | See below |
+
+### Pictures
+
+Four screenshots a language, 3840 x 2160. Store logos: a poster of 1440 x 2160
+with the name on it, which Windows shows first, and a square of 2160 x 2160 that
+is filled to its corners. The app tile icons are the app's own, with its round
+corners.
+
+### Age ratings
+
+The type is "All Other App Types".
+
+| Question | Answer |
+| --- | --- |
+| Ratings-relevant content in the package | No |
+| Users interact or exchange content with other users | No: visitors use their browser, and nobody meets, writes to or browses anybody in the app. The web and FTP servers of the Store answer the same. "Yes" is for apps such as Dropbox or Slack |
+| Content that is not part of the download | No: it has no catalogue of anything |
+| Promotes or sells what is age-restricted | No |
+| Shares the user's location | No |
+| Purchases of digital goods | No |
+| Cash rewards, gift cards, cryptocurrency | No |
+| Web browser or search engine | No |
+| News or educational product | No |
+| Ratings from a board, or physical media | No |
 
 ### Why it needs `runFullTrust`
 
@@ -63,6 +89,13 @@ Close the window and it keeps working beside the clock.
 
 **Search terms:** tunnel, reverse proxy, localhost, self-hosted, port forwarding, share folder, webhook
 
+**Under the screenshots:**
+
+1. Everything you share on one screen, with its public address and its last requests
+2. You decide who may visit, and what the server keeps for you
+3. A public port for your game server, for friends without Aperio
+4. Light or dark, as your system is set, and in eight languages
+
 ## Türkçe
 
 **Kısa açıklama:** Bu bilgisayardaki bir siteyi, klasörü, veritabanını veya oyun sunucusunu kendi Aperio sunucun üzerinden paylaş.
@@ -89,3 +122,10 @@ Pencereyi kapatınca da saatin yanında çalışmaya devam eder.
 - Bizde hesap yok, reklam yok, izleme yok
 
 **Arama terimleri:** tünel, reverse proxy, localhost, kendi sunucum, port açma, klasör paylaşma, webhook
+
+**Ekran görüntülerinin altına:**
+
+1. Paylaştığın her şey tek ekranda, herkese açık adresi ve son istekleriyle
+2. Kimlerin gireceğine ve sunucunun neyi saklayacağına sen karar verirsin
+3. Oyun sunucun için herkese açık port, Aperio'su olmayan arkadaşların da katılsın
+4. Sistemine göre açık veya koyu, sekiz dilde

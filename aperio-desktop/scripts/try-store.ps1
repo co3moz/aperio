@@ -20,14 +20,33 @@ $work = Join-Path $env:TEMP "aperio-store-trial-$PID"
 $home_ = Join-Path $env:USERPROFILE '.aperio\desktop'
 New-Item -ItemType Directory -Force $Pictures, "$work\server", "$work\site", $home_ | Out-Null
 
+$failed = @()
+
 function Say($what) { Write-Host "`n== $what" }
 
+# One thing that is tried. The next one is tried as well when it does not work,
+# for a run of this takes long enough to learn as much from it as there is.
+function Try-It($what, [scriptblock] $how) {
+  Say $what
+  try { & $how } catch {
+    Write-Host "FAILED: $($_.Exception.Message)"
+    Write-Host $_.InvocationInfo.PositionMessage
+    $script:failed += $what
+    Save-Screen "failed-$($script:failed.Count)"
+  }
+}
+
 function Save-Screen($name) {
-  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-  $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $image = New-Object Drawing.Bitmap $screen.Width, $screen.Height
-  [Drawing.Graphics]::FromImage($image).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
-  $image.Save((Join-Path (Resolve-Path $Pictures) "$name.png"))
+  try {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+    $drawing = [System.Drawing.Graphics]::FromImage($image)
+    $drawing.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+    $image.Save((Join-Path (Resolve-Path $Pictures).Path "$name.png"))
+  } catch {
+    Write-Host "no picture of ${name}: $($_.Exception.Message)"
+  }
 }
 
 function Wait-For($what, [scriptblock] $check) {
@@ -35,8 +54,7 @@ function Wait-For($what, [scriptblock] $check) {
     if (& $check) { Write-Host "ok: $what"; return }
     Start-Sleep -Milliseconds 500
   }
-  try { Save-Screen 'failed' } catch {}
-  Get-Content "$home_\*.log" -Tail 40 -ErrorAction SilentlyContinue
+  Get-Content "$home_\*.log" -Tail 40 -ErrorAction SilentlyContinue | Write-Host
   throw "it does not happen: $what"
 }
 
@@ -46,8 +64,8 @@ function Test-Shared {
 
 # The page of the app, asked and used through the browser that shows it.
 function Use-Page($what) {
-  node (Join-Path $PSScriptRoot 'try-store.mjs') $debug $what (Resolve-Path $Pictures)
-  if ($LASTEXITCODE) { Save-Screen "failed-$what"; throw "the page: $what" }
+  node (Join-Path $PSScriptRoot 'try-store.mjs') $debug $what (Resolve-Path $Pictures).Path | Write-Host
+  if ($LASTEXITCODE) { throw "the page: $what" }
 }
 
 Say 'Signing it, for this computer alone'
@@ -55,8 +73,8 @@ $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signto
 $publisher = 'CN=E249E698-E912-45E8-A22C-A115376FD3A7'
 $certificate = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature `
   -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
-Export-Certificate $certificate "$work\trial.cer" | Out-Null
-Import-Certificate "$work\trial.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Export-Certificate -Cert $certificate -FilePath "$work\trial.cer" | Out-Null
+Import-Certificate -FilePath "$work\trial.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $signed = Join-Path $work (Split-Path $Package -Leaf)
 Copy-Item $Package $signed
 & $sdk.FullName sign /fd SHA256 /sha1 $certificate.Thumbprint $signed
@@ -87,36 +105,49 @@ Wait-For 'the server answers' { (curl.exe -s -o NUL -w '%{http_code}' "http://12
         })
     }) } | ConvertTo-Json -Depth 9 | Out-File "$home_\settings.json" -Encoding ascii
 
-Say 'Starting it from the Start menu'
-Start-Process $app
-Wait-For 'the folder is shared' { Test-Shared }
-Use-Page 'about'
-Save-Screen '1-window'
+Try-It 'Starting it from the Start menu' {
+  Start-Process $app
+  Wait-For 'the folder is shared' { Test-Shared }
+  Use-Page 'about'
+  Save-Screen '1-window'
+}
 
-Say 'A link of the dashboard'
-Start-Process "aperio://connect?server=http%3A%2F%2F127.0.0.1%3A$port&token=$token"
-Use-Page 'link'
-Save-Screen '2-link'
+Try-It 'A link of the dashboard' {
+  Start-Process "aperio://connect?server=http%3A%2F%2F127.0.0.1%3A$port&token=$token"
+  Start-Sleep 2
+  Save-Screen '2-link'
+  Use-Page 'link'
+}
 
-Say 'Starting with the computer, and a notification'
-Use-Page 'autostart'
-$state = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($installed.PackageFamilyName)\aperio"
-if ((Get-ItemProperty $state).State -ne 2) { throw 'Windows does not start it with the computer' }
-Write-Host 'ok: Windows starts it with the computer'
-# Something else in front, for it says nothing to somebody who is looking.
-Start-Process notepad
-Start-Sleep 3
-Use-Page 'notify'
-Start-Sleep 2
-Save-Screen '3-notification'
-if (Select-String -Path "$home_\*.log" -Pattern 'a notification was not shown') { throw 'the notification was not shown' }
-Write-Host 'ok: Windows took the notification'
+Try-It 'Starting with the computer' {
+  Use-Page 'autostart'
+  $state = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($installed.PackageFamilyName)\aperio"
+  $is = (Get-ItemProperty $state).State
+  if ($is -ne 2) { throw "Windows does not start it with the computer, its state is $is" }
+  Write-Host 'ok: Windows starts it with the computer'
+}
 
-Say 'Removing it'
-Get-Process aperio-desktop | Stop-Process
-Wait-For 'its clients are gone' { -not (Get-Process aperio-client -ErrorAction SilentlyContinue) }
-Remove-AppxPackage $installed.PackageFullName
-if (Get-AppxPackage co3moz.Aperio) { throw 'it is still there' }
+Try-It 'A notification' {
+  # Its window out of sight, for it says nothing to somebody who is looking.
+  Add-Type -Namespace Trial -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);'
+  $minimize = 6
+  [Trial.Window]::ShowWindow((Get-Process aperio-desktop).MainWindowHandle, $minimize) | Out-Null
+  Start-Sleep 1
+  Use-Page 'notify'
+  Start-Sleep 2
+  Save-Screen '3-notification'
+  if (Select-String -Path "$home_\*.log" -Pattern 'a notification was not shown') { throw 'the notification was not shown' }
+  Write-Host 'ok: Windows took the notification'
+}
+
+Try-It 'Removing it' {
+  Get-Process aperio-desktop | Stop-Process
+  Wait-For 'its clients are gone' { -not (Get-Process aperio-client -ErrorAction SilentlyContinue) }
+  Remove-AppxPackage $installed.PackageFullName
+  if (Get-AppxPackage co3moz.Aperio) { throw 'it is still there' }
+  Write-Host 'ok: Windows has removed it'
+}
+
 Stop-Process $running
-
+if ($failed) { throw "this does not work: $($failed -join '; ')" }
 Say 'It works'

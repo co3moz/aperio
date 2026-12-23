@@ -179,14 +179,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Not in bash: the perl that comes with Git cannot configure OpenSSL.
       - name: Build a server to use it with
-        shell: bash
-        run: |
-          (cd aperio-dashboard && npm ci)
-          cargo build --locked -p aperio-server --features aperio-server/vendored-openssl
+        run: cargo build --locked -p aperio-server --features aperio-server/vendored-openssl
 
+      - name: Install what drives the page
+        shell: bash
+        working-directory: aperio-dashboard
+        run: npm ci
+
+      # Windows PowerShell, for the newer one cannot install packages.
       - name: Install the app and use it
-        shell: pwsh
+        shell: powershell
         timeout-minutes: 12
         run: |
           $package = Get-Item aperio-desktop/src-tauri/target/release/bundle/msix/*.msix
