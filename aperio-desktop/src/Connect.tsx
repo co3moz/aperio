@@ -29,7 +29,7 @@ export function Connect({ onConnected }: { onConnected: () => void }) {
         <Logo size={72} />
       </div>
       <h1>{t('Connect to your server')}</h1>
-      <p className="lead">{t('Share what runs on this computer, at an address of its own.')}</p>
+      <p className="lead">{t('Share what runs on this computer, and use what others share.')}</p>
       <form onSubmit={submit}>
         <Field label={t('Server address')}>
           <input

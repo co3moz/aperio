@@ -16,9 +16,9 @@ const REFUSED: &str =
 #[test]
 fn a_service_comes_up_and_goes_down() {
   let up = r#"{"event":"up","service":"shop"}"#;
-  assert_eq!(board(&[up]).services["shop"], Status::Up);
+  assert_eq!(board(&[up]).items["shop"], Status::Up);
   let down = r#"{"event":"down","service":"shop"}"#;
-  assert_eq!(board(&[up, down]).services["shop"], Status::Connecting);
+  assert_eq!(board(&[up, down]).items["shop"], Status::Connecting);
 }
 
 #[test]
@@ -28,9 +28,9 @@ fn a_problem_stays_until_the_service_is_up() {
     reason: "token".into(),
     message: "HTTP 401".into(),
   };
-  assert_eq!(board(&[REFUSED, again]).services["shop"], problem);
+  assert_eq!(board(&[REFUSED, again]).items["shop"], problem);
   let up = r#"{"event":"up","service":"shop"}"#;
-  assert_eq!(board(&[REFUSED, again, up]).services["shop"], Status::Up);
+  assert_eq!(board(&[REFUSED, again, up]).items["shop"], Status::Up);
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn a_service_taken_out_of_the_configuration_is_forgotten() {
   let configured =
     r#"{"event":"configured","version":"0.14.5","services":[{"name":"blog","hostnames":[]}]}"#;
   let board = board(&[REFUSED, configured]);
-  assert_eq!(board.services.keys().collect::<Vec<_>>(), ["blog"]);
+  assert_eq!(board.items.keys().collect::<Vec<_>>(), ["blog"]);
 }
 
 #[test]
@@ -67,6 +67,26 @@ fn a_client_that_ended_is_shown_on_every_card() {
   let mut board = board(&[]);
   board.all_down("client_ended", "no such thing");
   assert!(
-    matches!(&board.services["shop"], Status::Problem { reason, .. } if reason == "client_ended")
+    matches!(&board.items["shop"], Status::Problem { reason, .. } if reason == "client_ended")
   );
+}
+
+#[test]
+fn a_connection_says_its_port_and_why_it_is_not_there() {
+  let mut board = Board::connecting(["master@pg".to_string()].into_iter());
+  let bound = r#"{"event":"bound","tunnel":"master@pg","address":"127.0.0.1","port":5432}"#;
+  assert_eq!(
+    board.take(bound),
+    Some(Learned::Port {
+      tunnel: "master@pg".into(),
+      port: 5432
+    })
+  );
+  assert_eq!(board.items["master@pg"], Status::Up);
+  board.take(r#"{"event":"unbound","tunnel":"master@pg","reason":"offline","message":"gone"}"#);
+  assert!(
+    matches!(&board.items["master@pg"], Status::Problem { reason, .. } if reason == "offline")
+  );
+  board.take(r#"{"event":"binding","version":"0.14.5","tunnels":["master@ssh"]}"#);
+  assert_eq!(board.items.keys().collect::<Vec<_>>(), ["master@ssh"]);
 }

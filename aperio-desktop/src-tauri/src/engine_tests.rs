@@ -3,7 +3,6 @@
 //! tried with it.
 
 use super::*;
-use crate::settings::{Service, Source, Visitors};
 use crate::status::Status;
 
 #[test]
@@ -22,30 +21,29 @@ fn the_reason_a_client_ended_is_its_last_error() {
 #[test]
 fn a_missing_client_is_said_on_the_card() {
   let dir = std::env::temp_dir().join(format!("aperio-engine-{}", std::process::id()));
-  let engine = Engine::new(dir.join("no-such-client"), dir.clone(), Box::new(|_| {}));
-  let settings = Settings {
-    server: Some(Server {
-      url: "https://aperio.example.com".into(),
-      token: "secret".into(),
-    }),
-    services: vec![Service {
-      id: "shop".into(),
-      title: "Shop".into(),
-      source: Source::Port { port: 3000 },
-      hostname: None,
-      visitors: Visitors::Members,
-      on: true,
-    }],
+  let server = Server {
+    url: "https://aperio.example.com".into(),
+    token: "secret".into(),
   };
-  engine.apply(&settings).unwrap();
-  let board = engine.board();
-  assert!(
-    matches!(&board.services["shop"], Status::Problem { reason, .. } if reason == "client_broken"),
-    "{board:?}"
-  );
-  let (reason, _) = engine
-    .try_server(settings.server.as_ref().unwrap())
-    .unwrap_err();
-  assert_eq!(reason, "client_broken");
+  for job in [Job::Share, Job::Use] {
+    let client = dir.join("no-such-client");
+    let engine = Engine::new(job, client, dir.clone(), Box::new(|_| {}));
+    engine
+      .apply(Some(Plan {
+        server: server.clone(),
+        yaml: String::new(),
+        names: vec!["shop".into()],
+      }))
+      .unwrap();
+    let board = engine.board();
+    assert!(
+      matches!(&board.items["shop"], Status::Problem { reason, .. } if reason == "client_broken"),
+      "{board:?}"
+    );
+    assert!(dir.join(job.config()).exists());
+    assert_eq!(engine.try_server(&server).unwrap_err().0, "client_broken");
+    let listed = engine.shared_by_others(&server);
+    assert_eq!(listed.unwrap_err().0, "client_broken");
+  }
   std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -1,12 +1,14 @@
 # aperio-desktop
 
-Aperio for people who do not use a terminal: a window to connect to a server
-and share a program or a folder of this computer. **A first try, not released
-yet.** Windows is the first target.
+Aperio for people who do not use a terminal: a window to connect to a server,
+share a program or a folder of this computer, and use a
+[tunnel](../docs/05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels) of
+another one, such as its database. **A first try, not released yet.** Windows
+is the first target.
 
 It does not tunnel anything itself. `aperio-client` comes with it and runs
-beside it, and the window writes its `aperio.yaml`, tells it to read it again
-and shows what it reports
+beside it, once for what is shared and once for what is used. The window writes
+its configuration, tells it to read it again and shows what it reports
 ([`--events`](../docs/02-configuration.md#running-the-client-from-another-program)).
 
 | Where | What |
@@ -14,12 +16,13 @@ and shows what it reports
 | `src/` | The page in the window: React, English and Turkish |
 | `src-tauri/src/lib.rs` | What the page may ask for, the window, the icon beside the clock |
 | `src-tauri/src/engine.rs` | Starts, reloads and stops the client |
-| `src-tauri/src/settings.rs` | What was set up, and the `aperio.yaml` it means |
+| `src-tauri/src/settings.rs` | What was set up, and the configurations it means |
 | `src-tauri/src/status.rs` | The client's events, as the state of each card |
 | `src-tauri/src/ports.rs` | The programs of this computer that answer like a website |
 
-Everything is kept in `~/.aperio/desktop`. The `aperio.yaml` there also runs
-from a terminal.
+Everything is kept in `~/.aperio/desktop`. The two configurations there also
+run from a terminal: `aperio-client --config aperio.yaml` shares, and
+`aperio-client --config binds.yaml bind` uses.
 
 ## Development
 
@@ -42,6 +45,10 @@ something apart from your own settings.
 
 ## Not there yet
 
+- It shares websites and folders only. A connection for others to use, such as
+  a database, still has to be declared in an `aperio.yaml`.
+- A program that is shared and not running is shown as shared.
+- There is no log to look at or send along when something does not work.
 - Nothing is signed. Windows warns before the installer runs, and security
   software may hold a program it has never seen for a while at its first start.
 - It is not built or tested in CI, and has not been run on a Mac.

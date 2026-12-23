@@ -1,9 +1,10 @@
-//! What the person set up in the window, and the `aperio.yaml` it means.
+//! What the person set up in the window, and the configurations it means.
 //!
 //! The window keeps its own file because it knows things a configuration has
 //! no place for: a service that is switched off, the name it was given. The
 //! client is handed an ordinary `aperio.yaml` written from it, so everything
-//! made here also runs from a terminal.
+//! made here also runs from a terminal. There are two, because sharing and
+//! using what others share are two commands of the client.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,8 +14,12 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
   #[serde(default)]
   pub server: Option<Server>,
+  /// What this computer shares.
   #[serde(default)]
   pub services: Vec<Service>,
+  /// What it uses of the things other computers share.
+  #[serde(default)]
+  pub connections: Vec<Connection>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -37,6 +42,32 @@ pub struct Service {
   pub hostname: Option<String>,
   pub visitors: Visitors,
   pub on: bool,
+}
+
+/// A tunnel another client declares, reached at a port of this computer.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Connection {
+  /// `<org>@<name>`, the key in `binds:`. A tunnel is used once.
+  pub tunnel: String,
+  pub title: String,
+  /// `None` until the client has found one that is free.
+  #[serde(default)]
+  pub port: Option<u16>,
+  /// Whether the two clients encrypt it between them, which is when there may
+  /// be a secret to it.
+  #[serde(default)]
+  pub encrypted: bool,
+  #[serde(default)]
+  pub secret: Option<String>,
+  pub on: bool,
+}
+
+/// One client's worth of work: its configuration, and what is in it by name.
+#[derive(Clone, PartialEq)]
+pub struct Plan {
+  pub server: Server,
+  pub yaml: String,
+  pub names: Vec<String>,
 }
 
 /// What visitors get to see.
@@ -118,28 +149,75 @@ impl Settings {
       .unwrap_or(base)
   }
 
-  /// The services that are switched on.
-  pub fn running(&self) -> impl Iterator<Item = &Service> {
-    self.services.iter().filter(|s| s.on)
+  /// Adds `connection`, or replaces the one to the same tunnel.
+  pub fn save_connection(&mut self, mut connection: Connection) -> Result<(), String> {
+    connection.title = connection.title.trim().to_string();
+    connection.port = connection.port.filter(|p| *p > 0);
+    connection.secret = connection.secret.filter(|s| !s.is_empty());
+    if connection.title.is_empty() {
+      return Err("title_missing".into());
+    }
+    if connection.tunnel.is_empty() {
+      return Err("tunnel_missing".into());
+    }
+    if connection.secret.as_ref().is_some_and(|s| s.contains("${")) {
+      return Err("secret_unusable".into());
+    }
+    let known = self
+      .connections
+      .iter_mut()
+      .find(|c| c.tunnel == connection.tunnel);
+    match known {
+      Some(known) => *known = connection,
+      None => self.connections.push(connection),
+    }
+    Ok(())
   }
 
-  /// The `aperio.yaml` for the services that are switched on, or `None` when
-  /// there is nothing to run.
-  pub fn client_yaml(&self) -> Option<String> {
-    let server = self.server.as_ref()?;
-    let services: serde_json::Map<String, Value> =
-      self.running().map(|s| (s.id.clone(), entry(s))).collect();
-    if services.is_empty() {
+  /// For the client that shares, or `None` when nothing is switched on.
+  pub fn sharing(&self) -> Option<Plan> {
+    let on = self.services.iter().filter(|s| s.on);
+    self.plan("services", on.map(|s| (s.id.clone(), entry(s))))
+  }
+
+  /// For the client that uses what others share.
+  pub fn using(&self) -> Option<Plan> {
+    let on = self.connections.iter().filter(|c| c.on);
+    self.plan(
+      "binds",
+      on.map(|c| {
+        let mut entry = json!({});
+        if let Some(port) = c.port {
+          entry["port"] = json!(port);
+        }
+        if let Some(secret) = &c.secret {
+          entry["psk"] = json!(secret);
+        }
+        (c.tunnel.clone(), entry)
+      }),
+    )
+  }
+
+  fn plan(&self, section: &str, entries: impl Iterator<Item = (String, Value)>) -> Option<Plan> {
+    let server = self.server.clone()?;
+    let entries: serde_json::Map<String, Value> = entries.collect();
+    if entries.is_empty() {
       return None;
     }
+    let names = entries.keys().cloned().collect();
     let config = json!({
       "server": { "url": server.url, "token": server.token },
-      "services": services,
+      section: entries,
     });
     let yaml = serde_yaml::to_string(&config).ok()?;
-    Some(format!(
+    let yaml = format!(
       "# Written by the Aperio desktop app, which writes it again on every change.\n{yaml}"
-    ))
+    );
+    Some(Plan {
+      server,
+      yaml,
+      names,
+    })
   }
 }
 

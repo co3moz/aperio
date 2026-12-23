@@ -31,13 +31,19 @@ export const REASONS: Record<string, string> = {
   folder_missing: 'That folder does not exist any more.',
   password_missing: 'Enter a user name and a password.',
   password_unusable: 'A user name cannot contain ":", and neither one can contain "${".',
+  port_unusable: 'A port is a number up to 65535.',
+  tunnel_missing: 'Choose what to use.',
+  secret_unusable: 'A secret cannot contain "${".',
   address_unusable: 'That is not an address. It looks like photos.example.com.',
 }
+
+/** Reasons whose sentence says it all: what the client adds is how it looked. */
+const COMPLETE = ['missing', 'offline', 'port']
 
 /** What to tell the person, and the detail under it when there is one. */
 export function explain(refusal: Refusal): { sentence: string; detail: string } {
   const sentence = REASONS[refusal.reason]
   return sentence
-    ? { sentence, detail: refusal.message }
+    ? { sentence, detail: COMPLETE.includes(refusal.reason) ? '' : refusal.message }
     : { sentence: refusal.reason, detail: refusal.message }
 }

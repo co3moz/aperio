@@ -1,25 +1,31 @@
 export const tr: Record<string, string> = {
   // Connecting
   'Connect to your server': 'Sunucuna bağlan',
-  'Share what runs on this computer, at an address of its own.':
-    'Bu bilgisayarda çalışanı kendi adresiyle paylaş.',
+  'Share what runs on this computer, and use what others share.':
+    'Bu bilgisayarda çalışanı paylaş, başkalarının paylaştığını kullan.',
   'Server address': 'Sunucu adresi',
   Token: 'Token',
   'Whoever runs the server gives you both.': 'İkisini de sunucuyu yöneten kişi verir.',
   Connect: 'Bağlan',
   'Connecting…': 'Bağlanıyor…',
   // Home
-  'What do you want to share?': 'Ne paylaşmak istiyorsun?',
+  'Share something from this computer': 'Bu bilgisayardan bir şey paylaş',
+  'Shared from here': 'Buradan paylaşılanlar',
   'A program': 'Bir program',
   'Something running on this computer, such as a website you are building':
     'Bu bilgisayarda çalışan bir şey, örneğin geliştirdiğin site',
   'A folder': 'Bir klasör',
   'Its files, as a website': 'İçindeki dosyalar, site olarak',
-  'Share something else': 'Başka bir şey paylaş',
-  'Closing this window does not stop sharing.': 'Pencereyi kapatmak paylaşımı durdurmaz.',
+  'Use something from another computer': 'Başka bir bilgisayardakini kullan',
+  'Used from elsewhere': 'Başka yerden kullanılanlar',
+  'A shared connection': 'Paylaşılan bir bağlantı',
+  'Such as a database, a remote desktop or a game server':
+    'Veritabanı, uzak masaüstü veya oyun sunucusu gibi',
+  'This keeps working when you close the window.':
+    'Pencereyi kapatınca da çalışmaya devam eder.',
   'Leave this server': 'Sunucudan ayrıl',
-  'Leave {server}? Everything stops being shared, and you need the token to come back.':
-    '{server} sunucusundan ayrılıyor musun? Tüm paylaşımlar durur, geri dönmek için token gerekir.',
+  'Leave {server}? Everything here is switched off, and you need the token to come back.':
+    '{server} sunucusundan ayrılıyor musun? Buradaki her şey kapanır, geri dönmek için token gerekir.',
   Leave: 'Ayrıl',
   Cancel: 'Vazgeç',
   // A service
@@ -36,6 +42,22 @@ export const tr: Record<string, string> = {
   Delete: 'Sil',
   'Delete {title}? Its address may go to someone else.':
     '{title} silinsin mi? Adresi başkasına verilebilir.',
+  // A connection
+  'Use {title}': '{title} kullanılsın',
+  'Not in use': 'Kullanılmıyor',
+  Ready: 'Hazır',
+  'Delete {title}?': '{title} silinsin mi?',
+  'Which connection?': 'Hangi bağlantı?',
+  'in use': 'kullanılıyor',
+  offline: 'çevrimdışı',
+  'There is nothing to use. Either no computer is sharing a connection right now, or your token may not use them. Whoever runs the server can allow it.':
+    'Kullanılacak bir şey yok. Ya şu an hiçbir bilgisayar bağlantı paylaşmıyor ya da token’ının buna izni yok. İzni sunucuyu yöneten kişi verebilir.',
+  'Port on this computer': 'Bu bilgisayardaki port',
+  'Your programs connect to it here. Leave it empty and a free one is chosen':
+    'Programların buradan bağlanır. Boş bırakırsan uygun olan seçilir',
+  Secret: 'Gizli anahtar',
+  'Only if whoever shares it gave you one': 'Yalnızca paylaşan kişi sana verdiyse',
+  Use: 'Kullan',
   // Adding
   Back: 'Geri',
   'Which program?': 'Hangi program?',
@@ -99,6 +121,9 @@ export const tr: Record<string, string> = {
   'Enter a user name and a password.': 'Kullanıcı adı ve parola yaz.',
   'A user name cannot contain ":", and neither one can contain "${".':
     'Kullanıcı adında ":" olamaz, ikisinde de "${" olamaz.',
+  'A port is a number up to 65535.': 'Port en fazla 65535 olan bir sayıdır.',
+  'Choose what to use.': 'Neyi kullanacağını seç.',
+  'A secret cannot contain "${".': 'Gizli anahtarda "${" olamaz.',
   'That is not an address. It looks like photos.example.com.':
     'Bu bir adres değil. fotograflar.example.com gibi olmalı.',
 }

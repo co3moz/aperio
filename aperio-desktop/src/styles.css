@@ -26,7 +26,8 @@
 }
 
 /* A track as wide as the window, not as wide as the longest path in it. */
-.services,
+.cards,
+.part,
 .card,
 .programs,
 .editor,
@@ -205,7 +206,7 @@ legend {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 24px;
 }
 
 header {
@@ -214,7 +215,7 @@ header {
   gap: 10px;
 }
 
-header svg:first-child {
+header > svg {
   color: var(--green);
   flex: none;
 }
@@ -227,12 +228,12 @@ header svg:first-child {
   white-space: nowrap;
 }
 
-.services {
+.cards {
   display: grid;
   gap: 12px;
 }
 
-.services:empty {
+.cards:empty {
   display: none;
 }
 
@@ -370,7 +371,7 @@ header svg:first-child {
   gap: 8px;
 }
 
-.add {
+.part {
   display: grid;
   gap: 10px;
 }

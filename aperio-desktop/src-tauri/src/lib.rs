@@ -9,9 +9,9 @@ mod ports;
 mod settings;
 mod status;
 
-use engine::{Engine, bundled_client};
+use engine::{Engine, Job, bundled_client};
 use serde::Serialize;
-use settings::{Server, Service, Settings, server_url};
+use settings::{Connection, Server, Service, Settings, server_url};
 use status::{Learned, Status};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -27,7 +27,8 @@ const CHANGED: &str = "changed";
 struct App {
   file: PathBuf,
   settings: Mutex<Settings>,
-  engine: Engine,
+  sharing: Engine,
+  using: Engine,
 }
 
 impl App {
@@ -46,41 +47,76 @@ impl App {
       *settings = next.clone();
       (made, next)
     };
-    self.engine.apply(&now)?;
+    self.apply(&now)?;
     Ok(made)
   }
 
-  /// Keeps the address the server gave a service, so that it is the same one
-  /// tomorrow: the server gives another at every connection.
+  fn apply(&self, settings: &Settings) -> Result<(), String> {
+    self.sharing.apply(settings.sharing())?;
+    self.using.apply(settings.using())
+  }
+
+  fn stop(&self) {
+    self.sharing.stop();
+    self.using.stop();
+  }
+
+  /// Keeps the address the server gave a service, or the port a connection
+  /// was opened at, so that it is the same one tomorrow.
   fn learned(&self, learned: Learned) {
-    let Learned::Address { service, hostname } = learned;
-    let wants_one = |s: &Service| s.id == service && s.hostname.is_none();
-    if !self.settings().services.iter().any(wants_one) {
-      return;
-    }
-    let _ = self.change(|settings| {
-      if let Some(s) = settings.services.iter_mut().find(|s| wants_one(s)) {
-        s.hostname = Some(hostname);
+    let keep = |settings: &mut Settings| match &learned {
+      Learned::Address { service, hostname } => {
+        let found = settings.services.iter_mut().find(|s| s.id == *service);
+        fill(found.map(|s| &mut s.hostname), hostname)
       }
-      Ok(())
-    });
+      Learned::Port { tunnel, port } => {
+        let found = settings
+          .connections
+          .iter_mut()
+          .find(|c| c.tunnel == *tunnel);
+        fill(found.map(|c| &mut c.port), port)
+      }
+    };
+    if keep(&mut self.settings().clone()) {
+      let _ = self.change(|settings| Ok(keep(settings)));
+    }
   }
 
   fn view(&self) -> View {
     let settings = self.settings();
-    let board = self.engine.board();
+    let board = self.sharing.board();
+    let connections = self.using.board();
     View {
       server: settings.server.as_ref().map(|s| s.url.clone()),
       services: settings
         .services
         .iter()
         .map(|s| ServiceView {
-          status: board.services.get(&s.id).cloned().filter(|_| s.on),
+          status: board.items.get(&s.id).cloned().filter(|_| s.on),
           notice: board.notices.get(&s.id).cloned().filter(|_| s.on),
           service: s.clone(),
         })
         .collect(),
+      connections: settings
+        .connections
+        .iter()
+        .map(|c| ConnectionView {
+          status: connections.items.get(&c.tunnel).cloned().filter(|_| c.on),
+          connection: c.clone(),
+        })
+        .collect(),
     }
+  }
+}
+
+/// Puts `value` where there is none yet, and says whether it did.
+fn fill<T: Clone>(place: Option<&mut Option<T>>, value: &T) -> bool {
+  match place {
+    Some(empty @ None) => {
+      *empty = Some(value.clone());
+      true
+    }
+    _ => false,
   }
 }
 
@@ -89,6 +125,7 @@ impl App {
 struct View {
   server: Option<String>,
   services: Vec<ServiceView>,
+  connections: Vec<ConnectionView>,
 }
 
 #[derive(Serialize)]
@@ -98,6 +135,14 @@ struct ServiceView {
   /// `None` while it is switched off.
   status: Option<Status>,
   notice: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ConnectionView {
+  #[serde(flatten)]
+  connection: Connection,
+  /// `None` while it is switched off.
+  status: Option<Status>,
 }
 
 /// Why something was not done: a word the window has a sentence for, or a
@@ -117,6 +162,12 @@ impl From<String> for Refusal {
   }
 }
 
+impl From<(String, String)> for Refusal {
+  fn from((reason, message): (String, String)) -> Self {
+    Refusal { reason, message }
+  }
+}
+
 #[tauri::command]
 fn view(app: State<'_, App>) -> View {
   app.view()
@@ -132,10 +183,7 @@ fn connect(app: State<'_, App>, url: String, token: String) -> Result<(), Refusa
   if server.token.is_empty() {
     return Err("token_missing".to_string().into());
   }
-  app
-    .engine
-    .try_server(&server)
-    .map_err(|(reason, message)| Refusal { reason, message })?;
+  app.sharing.try_server(&server)?;
   app.change(|s| {
     s.server = Some(server);
     Ok(())
@@ -143,13 +191,16 @@ fn connect(app: State<'_, App>, url: String, token: String) -> Result<(), Refusa
   Ok(())
 }
 
-/// Forgets the server and its token. The services stay, switched off.
+/// Forgets the server and its token. Everything else stays, switched off.
 #[tauri::command(async)]
 fn disconnect(app: State<'_, App>) -> Result<(), Refusal> {
   app.change(|s| {
     s.server = None;
     for service in &mut s.services {
       service.on = false;
+    }
+    for connection in &mut s.connections {
+      connection.on = false;
     }
     Ok(())
   })?;
@@ -175,6 +226,39 @@ fn switch_service(app: State<'_, App>, id: String, on: bool) -> Result<(), Refus
   app.change(|s| {
     if let Some(service) = s.services.iter_mut().find(|s| s.id == id) {
       service.on = on;
+    }
+    Ok(())
+  })?;
+  Ok(())
+}
+
+/// What other computers share on this server.
+#[tauri::command(async)]
+fn shared_by_others(app: State<'_, App>) -> Result<serde_json::Value, Refusal> {
+  let server = app.settings().server.clone();
+  let server = server.ok_or_else(|| "server_missing".to_string())?;
+  Ok(app.using.shared_by_others(&server)?)
+}
+
+#[tauri::command(async)]
+fn save_connection(app: State<'_, App>, connection: Connection) -> Result<(), Refusal> {
+  Ok(app.change(|s| s.save_connection(connection))?)
+}
+
+#[tauri::command(async)]
+fn remove_connection(app: State<'_, App>, tunnel: String) -> Result<(), Refusal> {
+  app.change(|s| {
+    s.connections.retain(|c| c.tunnel != tunnel);
+    Ok(())
+  })?;
+  Ok(())
+}
+
+#[tauri::command(async)]
+fn switch_connection(app: State<'_, App>, tunnel: String, on: bool) -> Result<(), Refusal> {
+  app.change(|s| {
+    if let Some(connection) = s.connections.iter_mut().find(|c| c.tunnel == tunnel) {
+      connection.on = on;
     }
     Ok(())
   })?;
@@ -283,25 +367,30 @@ fn set_up(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   let dir = data_dir(handle)?;
   let file = dir.join("settings.json");
   let settings = Settings::read(&file);
-  let notify = handle.clone();
-  let engine = Engine::new(
-    bundled_client(&std::env::current_exe()?),
-    dir,
-    Box::new(move |learned| {
-      if let Some(learned) = learned {
-        notify.state::<App>().learned(learned);
-      }
-      let _ = notify.emit(CHANGED, ());
-    }),
-  );
+  let client = bundled_client(&std::env::current_exe()?);
+  let engine = |job| {
+    let notify = handle.clone();
+    Engine::new(
+      job,
+      client.clone(),
+      dir.clone(),
+      Box::new(move |learned| {
+        if let Some(learned) = learned {
+          notify.state::<App>().learned(learned);
+        }
+        let _ = notify.emit(CHANGED, ());
+      }),
+    )
+  };
   handle.manage(App {
     file,
     settings: Mutex::new(settings.clone()),
-    engine: engine.clone(),
+    sharing: engine(Job::Share),
+    using: engine(Job::Use),
   });
   build_tray(handle)?;
   // What was on when the app was closed is on again.
-  engine.apply(&settings)?;
+  handle.state::<App>().apply(&settings)?;
   Ok(())
 }
 
@@ -321,6 +410,10 @@ pub fn run() {
       save_service,
       remove_service,
       switch_service,
+      shared_by_others,
+      save_connection,
+      remove_connection,
+      switch_connection,
       local_programs,
       pick_folder,
       open_service,
@@ -341,7 +434,7 @@ pub fn run() {
       if let tauri::RunEvent::Exit = event
         && let Some(app) = handle.try_state::<App>()
       {
-        app.engine.stop();
+        app.stop();
       }
     });
 }
