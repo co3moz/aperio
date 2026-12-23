@@ -110,6 +110,8 @@ jobs:
         run: cargo build --locked -p aperio-server --features aperio-server/vendored-openssl
 
       - name: Install the app and use it
+        # A Mac likes to ask, and there is nobody to answer.
+        timeout-minutes: 12
         run: |
           aperio-desktop/scripts/try-mac.sh \
             aperio-desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg \

@@ -92,12 +92,16 @@ spctl --status || true
 spctl --assess --verbose=4 --type execute "$app" || true
 codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|flags|Identifier' || true
 xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
-open "$app" || true
+# Not waited for: it comes back when somebody has answered, which is nobody.
+open "$app" &
+opening=$!
 sleep 8
 picture 0-downloaded
 echo "windows of the app: $("$work/look")"
+kill "$opening" 2>/dev/null || true
+wait "$opening" 2>/dev/null || true
 killall CoreServicesUIAgent 2>/dev/null || true
-pkill -f "$app/Contents/MacOS/aperio-desktop" || true
+pkill -9 -f "$app/Contents/MacOS/aperio-desktop" || true
 xattr -cr "$app"
 wait_for 'nothing of it is left' no_client
 
@@ -173,7 +177,7 @@ if command -v brew >/dev/null; then
   sed -i '' "s|^  url \".*|  url \"$file_url\"|" "$tap/Casks/aperio.rb"
   brew install --cask aperio/trial/aperio || fail 'brew does not install it'
   if xattr -lr "$app" | grep -q com.apple.quarantine; then fail 'it still has the mark of a download'; fi
-  open "$app"
+  open "$app" &
   wait_for 'it opens without a question' windows 1
   sleep 3
   picture 4-brew
