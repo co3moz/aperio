@@ -28,6 +28,11 @@ examine_globs = [
   "aperio-server/src/redact.rs",
 ]
 
+# What a module answers is tested with the module's own library, and the sweep
+# does not build those (APERIO_SKIP_CDYLIB_TESTS in chore.yml). Its survivors
+# here would be tests that were not run, not tests that are missing.
+exclude_re = ["AppState::maintenance_for"]
+
 # Several of these paths wait on a timeout by design (a gateway timeout, a
 # lockout window), and a mutant that removes a bound turns a test into a hang.
 # Generous enough not to call a slow machine a caught mutant.
