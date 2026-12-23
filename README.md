@@ -29,7 +29,7 @@ brew install co3moz/tap/aperio-client
 A window for the client: sign in to a server, pick a running program or a folder, and share it. The installers are in the [latest release](https://github.com/co3moz/aperio/releases/latest):
 
 - **Windows:** `Aperio_<version>_x64-setup.exe`. It is not signed yet, so Windows asks before it runs.
-- **macOS 13.3 or later:** `Aperio_<version>_universal.dmg`, or `brew install --cask co3moz/tap/aperio`. Apple has not notarized it yet, so macOS refuses the app of the `.dmg` until you run `xattr -cr /Applications/Aperio.app` once. The cask does that for you.
+- **macOS 13.3 or later:** `Aperio_<version>_universal.dmg`, or `brew install --cask co3moz/tap/aperio`. Apple has not notarized it yet, so macOS does not open the app of the `.dmg` the first time: press **Done**, then **Open Anyway** at the bottom of System Settings, Privacy & Security. The cask spares you that.
 
 ### Scoop (Windows)
 

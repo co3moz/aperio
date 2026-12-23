@@ -75,9 +75,11 @@ that is run from its folder takes one as its argument:
   Mac there is a trial besides, the `desktop_mac` box of the `Chore` workflow's
   Run button. It installs the `.dmg` and uses it with `scripts/try-mac.sh`, once
   by hand and once with Homebrew, and keeps it with pictures of the screen.
-- Apple has not notarized the app, so macOS refuses one that was downloaded.
-  `xattr -cr /Applications/Aperio.app` takes the mark of the download off, and
-  so does the cask that `tools/packaging/render-manifests.sh` writes.
+- Apple has not notarized the app, so macOS does not open one that was
+  downloaded until somebody presses Open Anyway in System Settings, Privacy &
+  Security. `xattr -cr /Applications/Aperio.app` takes the mark of the download
+  off instead, and so does the cask that `tools/packaging/render-manifests.sh`
+  writes.
 - It asks GitHub for the newest release that fits the server and offers to
   download it, and does not install it by itself.
 - Of an `aperio.yaml` it takes `services:`, `tunnels:`, `binds:`, `defaults:`,

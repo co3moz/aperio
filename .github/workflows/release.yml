@@ -576,9 +576,11 @@ jobs:
       # The tap is a second repository, so this is the one step that cannot be
       # self-contained. It is skipped, with a notice rather than a failure,
       # when no token is configured: a release must not fail because an
-      # optional distribution channel is not set up.
+      # optional distribution channel is not set up. Nor because the token has
+      # expired since the last one.
       - name: Publish the formulae to the tap
         if: env.REHEARSAL != 'true'
+        continue-on-error: true
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO }}
