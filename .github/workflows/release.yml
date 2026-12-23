@@ -266,6 +266,21 @@ jobs:
           npm test
           npx tauri build
 
+      # For the Microsoft Store, which signs it: somebody uploads it in Partner
+      # Center. Not an asset of the release, for nobody can install it before.
+      - name: Pack the app for the Microsoft Store
+        shell: bash
+        working-directory: aperio-desktop
+        run: npm run pack:msix
+
+      - name: Upload the package for the Microsoft Store
+        uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store-package
+          path: aperio-desktop/src-tauri/target/release/bundle/msix/*.msix
+          if-no-files-found: error
+          retention-days: 90
+
       # An installed app downloads its next release by this very name, so a
       # version that was not bumped in aperio-desktop fails here.
       - name: Package (installer)

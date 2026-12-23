@@ -14,6 +14,7 @@ mod ports;
 mod session;
 mod settings;
 mod status;
+mod store;
 
 use app::App;
 use std::path::PathBuf;
@@ -131,7 +132,7 @@ fn set_up(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   build_tray(handle)?;
   App::start(handle, data_dir(handle)?)?;
   follow_links(handle);
-  if !std::env::args().any(|a| a == HIDDEN) {
+  if !std::env::args().any(|a| a == HIDDEN) && !store::started_with_computer() {
     show_window(handle);
   }
   Ok(())

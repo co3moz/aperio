@@ -29,6 +29,16 @@ serde_yaml = "0.9"
 aperio-config = { path = "../../aperio-config" }
 listeners = "0.6"
 
+# What a package of the Microsoft Store asks of Windows itself. The release is
+# the one Tauri brings.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "ApplicationModel",
+  "ApplicationModel_Activation",
+  "Data_Xml_Dom",
+  "UI_Notifications",
+] }
+
 [profile.release]
 strip = true
 opt-level = "s"

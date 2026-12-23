@@ -50,6 +50,7 @@ npm install --legacy-peer-deps
 npm run dev      # the app, with the page reloading as it is edited
 npm run build    # the installer, in the target directory under release/bundle
 npm run build:mac  # on a Mac: a .dmg for Apple's processors and Intel's
+npm run pack:msix  # after a build: the package for the Microsoft Store
 npm test         # the page's sentences and their translations
 ```
 
@@ -66,6 +67,21 @@ installed one.
 The installer tells the system that `aperio://` links are this app's. A build
 that is run from its folder takes one as its argument:
 `aperio-desktop "aperio://connect?server=https://aperio.example.com&token=..."`.
+
+## The Microsoft Store
+
+A release run packs `Aperio_<version>_x64.msix` and keeps it as the artifact
+`microsoft-store-package`. Somebody uploads it in Partner Center, and Microsoft
+signs what it accepts, so it is not an asset of the release. The manifest is
+`src-tauri/store/AppxManifest.xml`, and what to enter beside the package is in
+`src-tauri/store/listing.md`. Its version has one more in front, `1.14.7.0` for
+0.14.7: the Store takes none that starts with a 0.
+
+`src-tauri/src/store.rs` is what that copy does in another way: how it starts
+with the computer, how it shows a notification, and that it does not look for
+updates. The `desktop_store` box of the `Chore` workflow installs a package and
+uses it with `scripts/try-store.ps1`, and runs Microsoft's own checks. Do not
+run that script on a computer you want to keep as it is.
 
 ## Not there yet
 

@@ -9,6 +9,7 @@ project follows semantic versioning per release tag.
 ### Added
 
 - **Aperio Desktop for the Mac.** The same window as on Windows, as `Aperio_<version>_universal.dmg` with every release from this one on, for Apple's processors and Intel's, on macOS 13.3 or later. `brew install --cask co3moz/tap/aperio` installs it too. Apple has not notarized it yet, so macOS does not open the app of the `.dmg` the first time: press **Done**, then **Open Anyway** at the bottom of System Settings, Privacy & Security. The cask spares you that, and says so.
+- **What Aperio Desktop does with your data is written down.** The new [privacy page](docs/privacy.md) says what stays on your computer, what goes to the server you sign in to, and that nobody else receives any of it.
 
 ### Fixed
 

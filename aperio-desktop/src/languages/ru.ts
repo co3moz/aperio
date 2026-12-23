@@ -302,6 +302,8 @@ export const ru: Record<string, string> = {
   'There is no such page in this folder.': 'В этой папке нет такой страницы.',
   'This link does not work. Make a new token on the dashboard and try again.':
     'Эта ссылка не работает. Создайте новый token в панели управления и попробуйте снова.',
+  'This was switched off in the settings of Windows. Switch it on there, under Apps, Startup.':
+    'Это отключено в параметрах Windows. Включите там же: «Приложения», «Автозагрузка».',
   'That folder does not exist any more.': 'Этой папки больше нет.',
   'Enter a user name and a password.': 'Введите имя пользователя и пароль.',
   'A user name cannot contain ":", and neither one can contain "${".':

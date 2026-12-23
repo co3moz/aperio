@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The package of the Microsoft Store. scripts/pack-msix.mjs fills in the
+     version and packs it. The name and the publisher are the ones Partner
+     Center has given the app, under Product identity; the Store refuses any
+     other, and signs what it accepts itself. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop rescap">
+  <Identity
+    Name="co3moz.Aperio"
+    Publisher="CN=E249E698-E912-45E8-A22C-A115376FD3A7"
+    Version="{version}"
+    ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Aperio</DisplayName>
+    <PublisherDisplayName>co3moz</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="de" />
+    <Resource Language="es" />
+    <Resource Language="fr" />
+    <Resource Language="tr" />
+    <Resource Language="ru" />
+    <Resource Language="zh-Hans" />
+    <Resource Language="ja" />
+  </Resources>
+  <Applications>
+    <Application Id="Aperio" Executable="aperio-desktop.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Aperio"
+        Description="Share programs, folders and connections through your Aperio server"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- The links with which the dashboard signs the app in. -->
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="aperio" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>Aperio</uap:DisplayName>
+          </uap3:Protocol>
+        </uap3:Extension>
+        <!-- Off until somebody switches it on. src/store.rs has the name. -->
+        <desktop:Extension
+          Category="windows.startupTask"
+          Executable="aperio-desktop.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="aperio" Enabled="false" DisplayName="Aperio" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <!-- An ordinary Windows program, which starts aperio-client and serves
+         folders wherever they are. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

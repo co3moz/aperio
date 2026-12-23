@@ -23,4 +23,5 @@ Follow the numbered guides in order (`01` -> `09`), or jump straight to a specif
 | --- | --- |
 | [Module Catalog](modules/README.md) | Individual explanation and working example for every module and every built-in feature that was one |
 | [Reference](reference.md) | Every client/server setting (generated from schemas) and every HTTP endpoint |
+| [Privacy](privacy.md) | What Aperio Desktop does with your data, and who receives any of it |
 | [Examples](examples/README.md) | Runnable folders (`aperio.yaml` + `server-init.yaml`), one per scenario |

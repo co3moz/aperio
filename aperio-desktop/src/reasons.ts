@@ -40,6 +40,8 @@ export const REASONS: Record<string, string> = {
   token_missing: 'Enter your token.',
   title_missing: 'Give it a name.',
   port_missing: 'Choose a program, or enter its port.',
+  startup_off:
+    'This was switched off in the settings of Windows. Switch it on there, under Apps, Startup.',
   folder_missing: 'That folder does not exist any more.',
   page_missing: 'There is no such page in this folder.',
   link_unusable: 'This link does not work. Make a new token on the dashboard and try again.',
