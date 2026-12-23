@@ -27,7 +27,7 @@ The type is "All Other App Types".
 | Question | Answer |
 | --- | --- |
 | Ratings-relevant content in the package | No |
-| Users interact or exchange content with other users | Yes: a folder or a site is shared with other people |
+| Users interact or exchange content with other users | No: visitors use their browser, and nobody meets, writes to or browses anybody in the app. The web and FTP servers of the Store answer the same. "Yes" is for apps such as Dropbox or Slack |
 | Content that is not part of the download | No: it has no catalogue of anything |
 | Promotes or sells what is age-restricted | No |
 | Shares the user's location | No |
