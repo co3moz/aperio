@@ -126,6 +126,20 @@ where
   .await
 }
 
+/// Ends a client that cannot start with its configuration.
+fn unusable_config(why: &str) -> ! {
+  const MARK: &str = "CRITICAL ERROR: ";
+  let plain = why.strip_prefix(MARK).unwrap_or(why);
+  match why.starts_with("CRITICAL") {
+    true => error!("{why}"),
+    false => error!("{MARK}{why}"),
+  }
+  events::emit(|| events::Event::ConfigRejected {
+    message: plain.to_string(),
+  });
+  std::process::exit(1);
+}
+
 /// Says which services the configuration in force has.
 fn report_configured(specs: &[service::ServiceSpec]) {
   events::emit(|| events::Event::Configured {
@@ -213,7 +227,7 @@ pub async fn run() {
   let events_mode = cli.events
     && matches!(
       cli.mode,
-      CliMode::Run | CliMode::Check | CliMode::Bind { .. }
+      CliMode::Run | CliMode::Check { .. } | CliMode::Bind { .. }
     );
   if api_mode && !events_mode {
     tracing_subscriber::fmt()
@@ -259,22 +273,11 @@ pub async fn run() {
   // Configuration layering: ~/.aperio.yaml < ./aperio.yaml < environment < CLI.
   // At startup an unusable file or setting is fatal; only a hot-reload keeps
   // the previous configuration and carries on.
-  let home_cfg = load_home_config().unwrap_or_else(|e| {
-    error!("CRITICAL ERROR: {}", e);
-    std::process::exit(1);
-  });
+  let home_cfg = load_home_config().unwrap_or_else(|e| unusable_config(&e));
   let (file_cfg, config_files) = crate::config::load_file_config_tree(cli.opts.config.as_deref())
-    .unwrap_or_else(|e| {
-      error!("CRITICAL ERROR: {}", e);
-      std::process::exit(1);
-    });
-  let mut settings = match resolve_settings(&cli, &home_cfg, &file_cfg) {
-    Ok(s) => s,
-    Err(e) => {
-      error!("CRITICAL ERROR: {}", e);
-      std::process::exit(1);
-    }
-  };
+    .unwrap_or_else(|e| unusable_config(&e));
+  let mut settings =
+    resolve_settings(&cli, &home_cfg, &file_cfg).unwrap_or_else(|e| unusable_config(&e));
 
   // Fix the server dialing family for the process. Effective at startup only;
   // a hot-reload cannot change it (mirrors other connection-level globals).
@@ -309,7 +312,15 @@ pub async fn run() {
   }
 
   // Diagnostics mode reports missing config instead of exiting on it.
-  if let CliMode::Check = cli.mode {
+  if let CliMode::Check { config_only } = cli.mode {
+    if config_only {
+      let specs = check::check_config(&mut settings)
+        .await
+        .unwrap_or_else(|e| unusable_config(&e));
+      report_configured(&specs);
+      info!("A client starts with this configuration.");
+      std::process::exit(0);
+    }
     if events_mode {
       let answer = check::check_connection(&settings).await;
       let accepted = matches!(answer, events::Event::Accepted { .. });
@@ -401,17 +412,10 @@ pub async fn run() {
   let mut serve_started: ServeListeners = std::collections::HashMap::new();
   // Nothing is running yet at startup, so there is nothing to retire.
   if let Err(e) = apply_serve_mode(&mut settings, &mut serve_started).await {
-    error!("{}", e);
-    std::process::exit(1);
+    unusable_config(&e);
   }
 
-  let specs = match build_specs(&settings, &client_id) {
-    Ok(specs) => specs,
-    Err(e) => {
-      error!("{}", e);
-      std::process::exit(1);
-    }
-  };
+  let specs = build_specs(&settings, &client_id).unwrap_or_else(|e| unusable_config(&e));
   for spec in &specs {
     log_spec(spec);
   }

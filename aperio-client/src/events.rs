@@ -24,7 +24,8 @@ pub(crate) enum Event {
     version: &'static str,
     services: Vec<Service>,
   },
-  /// A changed configuration was not taken; the previous one goes on.
+  /// The configuration cannot be used. After a reload the previous one goes
+  /// on; at the start the client ends.
   ConfigRejected { message: String },
   /// A connection is being opened for these services.
   Connecting {
@@ -46,6 +47,9 @@ pub(crate) enum Event {
     services: Vec<String>,
     reason: Reason,
     message: String,
+    /// The release of a server that refused this one, from `check`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_version: Option<String>,
   },
   /// Something the server says about this client's configuration.
   Notice {

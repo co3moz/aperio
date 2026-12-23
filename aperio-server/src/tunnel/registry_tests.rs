@@ -279,6 +279,29 @@ async fn the_listing_folds_a_process_into_one_entry_per_name() {
 }
 
 #[tokio::test]
+async fn a_client_of_nothing_but_tunnels_is_listed_by_its_own_name() {
+  let state = Arc::new(test_state());
+  insert(&state, "bare", |c| {
+    c.sole_mut().tunnels = vec![decl("minecraft", "tcp")];
+    c.declared_name = Some("living_room".to_string());
+  })
+  .await;
+  insert(&state, "serving", |c| {
+    c.sole_mut().tunnels = vec![decl("pg_main", "tcp")];
+    c.sole_mut().service_name = Some("shop".to_string());
+    c.declared_name = Some("office".to_string());
+  })
+  .await;
+  let listed = visible(&state, &ClientPerms::master()).await;
+  let who = |name: &str| {
+    let view = listed.iter().find(|v| v.name == name).unwrap();
+    view.client_name.clone()
+  };
+  assert_eq!(who("minecraft").as_deref(), Some("living_room"));
+  assert_eq!(who("pg_main").as_deref(), Some("shop"));
+}
+
+#[tokio::test]
 async fn the_listing_shows_only_what_the_caller_may_bind() {
   let state = Arc::new(test_state());
   insert(&state, "mine", |c| {

@@ -520,6 +520,7 @@ pub(crate) async fn list(settings: &ClientSettings, server: &str, events: bool) 
       services: Vec::new(),
       reason,
       message,
+      server_version: None,
     }),
     (Some((_, message)), false) => {
       eprintln!("{message}");

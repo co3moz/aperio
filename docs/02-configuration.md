@@ -118,6 +118,7 @@ Explicit `headers:` rules win over `security_headers`.
 
 ```bash
 aperio-client check                    # Validate config layers, server version, modules, token, targets
+aperio-client check --config-only      # Only the configuration: no server, no token, no connection
 aperio-client init 3000 --hostname app.example.com --access public
 aperio-client completions bash          # or zsh, fish, elvish, powershell
 ```
@@ -147,7 +148,7 @@ aperio-client --events --config aperio.yaml
 | `event` | Meaning | Fields |
 | --- | --- | --- |
 | `configured` | The configuration in force, at the start and after a reload | `version`, `services` (`name`, `hostnames`) |
-| `config_rejected` | A changed configuration was not taken; the previous one goes on | `message` |
+| `config_rejected` | The configuration cannot be used. After a reload the previous one goes on; at the start the client ends | `message` |
 | `connecting` | A connection is being opened | `services`, `server` |
 | `up`, `down` | Visitors reach the service, or no longer do | `service` |
 | `hostname_assigned` | The server gave the connection a hostname (`routing.random_subdomain`) | `services`, `hostname` |
@@ -166,7 +167,8 @@ With `aperio-client --events bind` the events are about [tunnels bound on this c
 
 - **Commands** go to stdin, one a line: `reload` reads the configuration file now instead of within five seconds, `stop` finishes what is open and exits (with `bind`, it exits at once).
 - **The end of stdin stops the client too**, so it is gone when the program that started it is.
-- **`aperio-client --events check`** tries the server and the token once. It prints `accepted` (with `server_version`) or `refused`, and exits with `0` or `1`.
+- **`aperio-client --events check`** tries the server and the token once. It prints `accepted` or `refused`, with the server's release as `server_version`, and exits with `0` or `1`.
+- **`aperio-client --events check --config-only`** connects to nothing. It prints `configured` when a client would start with the configuration, else `config_rejected`.
 - **`aperio-client --events bind --list`** prints what the token may bind as one `tunnels` event, or `refused`, and exits the same way.
 
 ## Server Configuration

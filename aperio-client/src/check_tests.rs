@@ -608,3 +608,50 @@ fn the_health_line_says_what_the_server_said_and_no_more() {
   assert!(!bare.contains("unknown"), "{bare}");
   assert!(bare.contains("token"), "{bare}");
 }
+
+/// `check --config-only` over a file with these keys.
+async fn config_only(yaml: &str) -> Result<Vec<String>, String> {
+  let mut settings = crate::tests::settings(yaml);
+  let specs = crate::check::check_config(&mut settings).await?;
+  Ok(specs.iter().map(|s| s.label()).collect())
+}
+
+#[tokio::test]
+async fn a_configuration_is_checked_without_a_server() {
+  let served = "services:\n  shop:\n    target: 3000\n    cache:\n      enabled: true\n      \
+                rules:\n        '/a/**': {query: ignore, storage: persistent}\n";
+  assert_eq!(config_only(served).await, Ok(vec!["shop".to_string()]));
+  // Neither of these has a service, and each is all a client may be for.
+  let shares = "tunnels:\n  pg: {target: '127.0.0.1:5432'}\n";
+  assert!(config_only(shares).await.is_ok());
+  assert_eq!(config_only("binds:\n  pg: 15432\n").await, Ok(Vec::new()));
+}
+
+#[tokio::test]
+async fn what_would_stop_a_client_from_starting_is_said() {
+  for (yaml, why) in [
+    (
+      "services:\n  shop: {hostname: a.example.com}\n",
+      "nothing to expose",
+    ),
+    (
+      "services:\n  shop: {target: 3000, allowed_ips: [nope]}\n",
+      "allowed_ips",
+    ),
+    (
+      "services:\n  shop: {target: 3000, cache: {rules: {'/a': {methods: [POST]}}}}\n",
+      "not cacheable",
+    ),
+    (
+      "tunnels:\n  a: {target: 'localhost:1'}\n  b: {target: 'localhost:1'}\n",
+      "more than once",
+    ),
+    (
+      "services:\n  shop: {serve: /no/such/folder}\n",
+      "/no/such/folder",
+    ),
+  ] {
+    let said = config_only(yaml).await.unwrap_err();
+    assert!(said.contains(why), "{yaml} gave: {said}");
+  }
+}

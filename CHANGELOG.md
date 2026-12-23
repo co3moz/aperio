@@ -9,10 +9,12 @@ project follows semantic versioning per release tag.
 ### Added
 
 - **Another program can run the client with `--events`.** `aperio-client --events` writes one line of JSON to stdout for everything that changes: a service that is up or down, the hostname the server assigned, why a connection was refused. The log goes to stderr. It takes `reload` and `stop` on stdin, and stops by itself when that stdin closes, so it does not outlive a program that crashed. `aperio-client --events check` answers in one line whether a server takes a token. `aperio-client --events bind` reports the same way on the tunnels it binds, and keeps looking for the ones whose client is not connected yet.
+- **`aperio-client check --config-only` checks a configuration without connecting to anything.** It says whether a client would start with the file, by the same rules the start applies, and exits with `0` or `1`. It needs no server and no token, so it can check an `aperio.yaml` before it is deployed.
 - **`aperio-client bind --list` prints the tunnels your token may bind.** One a line, with the name to bind it by, where it leads and which client declares it. Until now you had to bind all of them, or name one that does not exist, to read the list.
 
 ### Fixed
 
+- **A client that only declares tunnels is listed by its `name:`.** The Tunnels page and `bind --list` say which client a tunnel comes from, but took that from the client's services, so one without any had no name there.
 - **`aperio-client bind` leaves a port alone that a program on your computer already uses.** On Windows it took `127.0.0.1:5432` even with a local PostgreSQL listening on all addresses, whose programs then reached the tunnel's database instead. A tunnel without a `port:` of its own now moves to another port, the same one every time, and the log says which. With a `port:` it is not bound, and the log says why.
 - **`aperio-client bind` finds its tunnels through `server.proxy`.** It opened the connections through the proxy but asked for the list directly, so on a network with no other way out it found nothing.
 - **`aperio-client check` no longer blames the server's release for a wrong token.** A server tells its release only to a token it knows, so with a mistyped one the check also reported a server from before 0.13.0 and advised upgrading it. It now says that the release was not reported, and leaves the verdict to the token check.

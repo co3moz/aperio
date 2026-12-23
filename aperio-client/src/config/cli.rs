@@ -46,7 +46,12 @@ pub(crate) enum Command {
     local_port: u16,
   },
   /// Diagnose configuration and connectivity
-  Check,
+  Check {
+    /// Only read the configuration and say whether a client would start with
+    /// it. Nothing is connected to
+    #[arg(long)]
+    config_only: bool,
+  },
   /// Write the aperio.yaml that means what this command line (and the
   /// environment) says: `aperio-client init 3000 --hostname app.example.com`
   Init {
@@ -184,7 +189,7 @@ pub(crate) enum CliMode {
   /// `aperio-client tcp <local_port>`: local TCP bridge to /aperio/tcp.
   TcpBridge,
   /// `aperio-client check`: configuration & connectivity diagnostics.
-  Check,
+  Check { config_only: bool },
   /// `aperio-client init`: write the file the command line describes.
   Init {
     service: Option<String>,
@@ -240,7 +245,7 @@ pub(crate) fn cli_to_args(cli: Cli) -> CliArgs {
   let (mode, local_port) = match cli.command {
     None => (CliMode::Run, None),
     Some(Command::Tcp { local_port }) => (CliMode::TcpBridge, Some(local_port)),
-    Some(Command::Check) => (CliMode::Check, None),
+    Some(Command::Check { config_only }) => (CliMode::Check { config_only }, None),
     Some(Command::Init {
       target: init_target,
       service,

@@ -45,6 +45,7 @@ fn a_message_of_several_lines_stays_one_line() {
     services: vec!["shop".into()],
     reason: Reason::Release,
     message: "upgrade\nthe client".into(),
+    server_version: None,
   });
   assert_eq!(written.matches('\n').count(), 1);
   assert!(written.contains("\"reason\":\"release\""), "{written}");

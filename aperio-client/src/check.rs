@@ -484,6 +484,7 @@ pub(crate) async fn check_connection(settings: &ClientSettings) -> Event {
     services: Vec::new(),
     reason,
     message,
+    server_version: None,
   };
   let server = settings.server.as_deref().unwrap_or_default();
   let token = settings.token.as_deref().unwrap_or_default().trim();
@@ -509,15 +510,15 @@ pub(crate) async fn check_connection(settings: &ClientSettings) -> Event {
     ),
     Ok(Ok((mut ws, response))) => {
       let _ = ws.close(None).await;
+      let server_version = release_of(response.headers());
       match crate::dial::unpaired_server(&response) {
-        Some(why) => refused(Reason::Release, why),
-        None => Event::Accepted {
-          server_version: response
-            .headers()
-            .get(aperio_config::pairing::RELEASE_HEADER)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string),
+        Some(message) => Event::Refused {
+          services: Vec::new(),
+          reason: Reason::Release,
+          message,
+          server_version,
         },
+        None => Event::Accepted { server_version },
       }
     }
     Ok(Err(tokio_tungstenite::tungstenite::Error::Http(resp))) => {
@@ -529,13 +530,41 @@ pub(crate) async fn check_connection(settings: &ClientSettings) -> Event {
         .filter(|s| !s.is_empty())
         .map(str::to_string);
       let code = resp.status().as_u16();
-      refused(
-        Reason::of_status(code),
-        said.unwrap_or_else(|| format!("HTTP {code}")),
-      )
+      Event::Refused {
+        services: Vec::new(),
+        reason: Reason::of_status(code),
+        message: said.unwrap_or_else(|| format!("HTTP {code}")),
+        server_version: release_of(resp.headers()),
+      }
     }
     Ok(Err(e)) => refused(Reason::Unreachable, e.to_string()),
   }
+}
+
+/// The release a server announces on its answer to a handshake.
+fn release_of(headers: &tokio_tungstenite::tungstenite::http::HeaderMap) -> Option<String> {
+  let value = headers.get(aperio_config::pairing::RELEASE_HEADER)?;
+  value.to_str().ok().map(str::to_string)
+}
+
+/// `check --config-only`: whether a client would start with this
+/// configuration, asked of the code that starts one. `Err` is the reason.
+///
+/// The server and the token may be missing. Who checks a file before it is
+/// deployed often has neither.
+pub(crate) async fn check_config(
+  settings: &mut ClientSettings,
+) -> Result<Vec<crate::service::ServiceSpec>, String> {
+  settings
+    .server
+    .get_or_insert_with(|| "http://localhost".to_string());
+  settings.token.get_or_insert_with(|| "none".to_string());
+  crate::apply_serve_mode(settings, &mut Default::default()).await?;
+  let only_binds = settings.services.is_empty() && settings.tunnels.is_empty();
+  if only_binds && !settings.binds.is_empty() {
+    return Ok(Vec::new());
+  }
+  crate::build_specs(settings, "check")
 }
 
 #[cfg(test)]

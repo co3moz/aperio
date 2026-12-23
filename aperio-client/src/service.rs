@@ -131,6 +131,7 @@ pub(crate) async fn run_service(connection: Connection) {
       services: labels(),
       reason,
       message: message.to_string(),
+      server_version: None,
     });
   };
 
