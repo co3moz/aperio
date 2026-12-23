@@ -1053,6 +1053,10 @@ fn a_pending_sign_in_takes_a_slot_only_while_the_cap_leaves_one() {
   }
   assert!(pending_login_slot(&mut pending, now, |exp| *exp));
   assert_eq!(pending.len(), MAX_PENDING_LOGINS / 2);
+  // One that expires this very moment has expired.
+  let mut pending = HashMap::from([("state".to_string(), now)]);
+  assert!(pending_login_slot(&mut pending, now, |exp| *exp));
+  assert!(pending.is_empty());
 }
 
 #[tokio::test]
