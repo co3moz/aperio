@@ -37,7 +37,7 @@ impl Log {
 
   /// Something about this app itself.
   pub fn app_said(&self, what: &str) {
-    self.write(&format!("{} app    {what}", now()));
+    self.write(&format!("{} INFO  app: {what}", now()));
   }
 
   fn write(&self, line: &str) {
@@ -93,17 +93,17 @@ fn old(path: &Path) -> PathBuf {
   path.with_extension("old.txt")
 }
 
-/// `2026-12-23 07:40:01Z share  WARN  Connection to server lost.`
+/// `2026-12-23 07:40:01Z WARN  aperio.example.com share: Connection lost.`
 fn readable(job: &str, line: &str) -> String {
   let entry: serde_json::Value = serde_json::from_str(line).unwrap_or_default();
   let text = |key: &str| entry[key].as_str();
   let (Some(time), Some(level), Some(message)) =
     (text("timestamp"), text("level"), text("message"))
   else {
-    return format!("{} {job:<6} {line}", now());
+    return format!("{} ERROR {job}: {line}", now());
   };
   let time = time.get(..19).unwrap_or(time).replace('T', " ");
-  format!("{time}Z {job:<6} {level:<5} {message}")
+  format!("{time}Z {level:<5} {job}: {message}")
 }
 
 /// The time as the client writes it, which is that of Greenwich.

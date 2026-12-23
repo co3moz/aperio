@@ -3,6 +3,7 @@
 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { createContext, useContext } from 'react'
 
 export type Source =
   | { kind: 'port'; port: number }
@@ -56,13 +57,29 @@ export interface Offer {
   protocol: Protocol
   encrypted: boolean
   secret: string | null
+  /** A port of the server that leads here, for people without Aperio. */
+  public?: Public | null
   settings?: Doc
   on: boolean
 }
 
+export interface Public {
+  /** null until the server has chosen one. */
+  port: number | null
+  /** What people connect to when it is not the server's own name. */
+  host: string | null
+}
+
+export type PublicPort =
+  | { state: 'opening' }
+  | { state: 'open'; host: string; port: number }
+  | { state: 'refused'; reason: string; message: string }
+
 export interface OfferView extends Offer {
   status: Status | null
   asleep: boolean
+  /** For one that is on and is to have one. */
+  port: PublicPort | null
 }
 
 /** Something another computer shares, used on this one. */
@@ -81,11 +98,42 @@ export interface ConnectionView extends Connection {
   status: Status | null
 }
 
-export interface View {
-  server: string | null
+/** A server this computer is signed in to, and what goes over it. */
+export interface Account {
+  id: string
+  url: string
+  proxy: string | null
   services: ServiceView[]
   offers: OfferView[]
   connections: ConnectionView[]
+}
+
+export interface View {
+  accounts: Account[]
+  notifications: boolean
+}
+
+/** A request a visitor made. */
+export interface Request {
+  id: number
+  service: string
+  /** Milliseconds since 1970. */
+  at: number
+  /** `WS` for a WebSocket. */
+  method: string
+  path: string
+  visitor: string | null
+  /** null while there is no answer, and for good when the visitor left. */
+  status: number | null
+  /** Milliseconds until the answer began. */
+  took: number | null
+}
+
+/** A link of the dashboard that asks to sign this computer in. */
+export interface Link {
+  url: string
+  /** Whether it is signed in there already. */
+  known: boolean
 }
 
 /** Something on the server that this token may use. */
@@ -138,32 +186,54 @@ export function refusalOf(error: unknown): Refusal {
 
 export const api = {
   view: () => invoke<View>('view'),
-  connect: (url: string, token: string) => invoke<void>('connect', { url, token }),
-  disconnect: () => invoke<void>('disconnect'),
-  serverRelease: () => invoke<string | null>('server_release'),
-  saveService: (service: Service) => invoke<string>('save_service', { service }),
-  removeService: (id: string) => invoke<void>('remove_service', { id }),
-  switchService: (id: string, on: boolean) => invoke<void>('switch_service', { id, on }),
-  saveOffer: (offer: Offer) => invoke<string>('save_offer', { offer }),
-  removeOffer: (id: string) => invoke<void>('remove_offer', { id }),
-  switchOffer: (id: string, on: boolean) => invoke<void>('switch_offer', { id, on }),
-  sharedByOthers: () => invoke<Tunnel[]>('shared_by_others'),
-  saveConnection: (connection: Connection) => invoke<void>('save_connection', { connection }),
-  removeConnection: (tunnel: string) => invoke<void>('remove_connection', { tunnel }),
-  switchConnection: (tunnel: string, on: boolean) =>
-    invoke<void>('switch_connection', { tunnel, on }),
+  /** An empty token keeps the one there is. Resolves to the account's id. */
+  connect: (url: string, token: string, proxy: string) =>
+    invoke<string>('connect', { url, token, proxy }),
+  leave: (account: string) => invoke<void>('leave', { account }),
+  link: () => invoke<Link | null>('link'),
+  answerLink: (accept: boolean) => invoke<string | null>('answer_link', { accept }),
   localPrograms: () => invoke<LocalProgram[]>('local_programs'),
   localServers: () => invoke<LocalServer[]>('local_servers'),
   pickFolder: () => invoke<string | null>('pick_folder'),
-  pickImport: () => invoke<Import | null>('pick_import'),
+  pickFile: () => invoke<boolean>('pick_file'),
   settingsToYaml: (settings: Doc) => invoke<string>('settings_to_yaml', { settings }),
   settingsFromYaml: (text: string) => invoke<Doc>('settings_from_yaml', { text }),
-  openService: (id: string) => invoke<void>('open_service', { id }),
   openDownload: (version: string) => invoke<void>('open_download', { version }),
+  notify: (title: string, body: string) => invoke<void>('notify', { title, body }),
   log: () => invoke<string>('log'),
   showLog: () => invoke<void>('show_log'),
   about: () => invoke<About>('about'),
   setAutostart: (on: boolean) => invoke<void>('set_autostart', { on }),
+  setNotifications: (on: boolean) => invoke<void>('set_notifications', { on }),
   nameTray: (open: string, quit: string) => invoke<void>('name_tray', { open, quit }),
   onChange: (tell: () => void) => listen('changed', tell),
+  onLink: (tell: () => void) => listen('link', tell),
 }
+
+/** What is asked of one server. */
+export const accountApi = (account: string) => ({
+  serverRelease: () => invoke<string | null>('server_release', { account }),
+  saveService: (service: Service) => invoke<string>('save_service', { account, service }),
+  saveOffer: (offer: Offer) => invoke<string>('save_offer', { account, offer }),
+  saveConnection: (connection: Connection) =>
+    invoke<void>('save_connection', { account, connection }),
+  remove: (kind: Kind, id: string) => invoke<void>('remove', { account, kind, id }),
+  switch: (kind: Kind, id: string, on: boolean) =>
+    invoke<void>('switch', { account, kind, id, on }),
+  sharedByOthers: () => invoke<Tunnel[]>('shared_by_others', { account }),
+  requests: () => invoke<Request[] | null>('requests', { account }),
+  importPicked: () => invoke<Import | null>('import_picked', { account }),
+  openService: (id: string) => invoke<void>('open_service', { account, id }),
+})
+
+/** What a card is of. */
+export type Kind = 'service' | 'offer' | 'connection'
+
+export type AccountApi = ReturnType<typeof accountApi>
+
+/** The server whose things are on screen. */
+export const CurrentAccount = createContext<AccountApi>(accountApi(''))
+export const useAccount = () => useContext(CurrentAccount)
+
+/** A server's address as people say it. */
+export const hostOf = (url: string) => url.replace(/^https?:\/\//, '')

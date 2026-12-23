@@ -1,18 +1,25 @@
-import { ArrowLeftIcon, FolderIcon, RefreshCwIcon } from 'lucide-react'
+// A website of this computer: what it is, who gets in, and how it is served.
+
+import { FolderIcon } from 'lucide-react'
+import { motion } from 'motion/react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Advanced, type Draft } from './Advanced.tsx'
+import { getAt, setAt } from './advanced.ts'
 import {
   api,
   refusalOf,
+  useAccount,
   type LocalProgram,
   type Refusal,
   type Service,
   type Source,
   type Visitors,
 } from './api.ts'
+import { useBusy } from './busy.tsx'
 import { whereIs } from './Cards.tsx'
 import { t } from './i18n.ts'
-import { Field, Problem } from './parts.tsx'
+import { Cascade, Press, Reveal, Screens, Step } from './moves.tsx'
+import { Back, Field, LookFor, Problem, Toggle, Waiting } from './parts.tsx'
 
 /** Something to share, and what it is called when nobody has named it. */
 export interface Picked {
@@ -49,14 +56,14 @@ export function Editor({ picked: first, service, onClose }: EditorProps) {
 
   return (
     <main className="editor">
-      <button type="button" className="back" onClick={onClose}>
-        <ArrowLeftIcon size={18} /> {t('Back')}
-      </button>
-      {picked ? (
-        <Details picked={picked} service={service} onOther={pickAnother} onClose={onClose} />
-      ) : (
-        <PickProgram onPick={setPicked} />
-      )}
+      <Back onClick={onClose} />
+      <Screens name={picked ? 'details' : 'pick'} way={picked ? 1 : -1}>
+        {picked ? (
+          <Details picked={picked} service={service} onOther={pickAnother} onClose={onClose} />
+        ) : (
+          <PickProgram onPick={setPicked} />
+        )}
+      </Screens>
     </main>
   )
 }
@@ -69,46 +76,36 @@ function PickProgram({ onPick }: { onPick: (picked: Picked) => void }) {
     api.localPrograms().then(setPrograms, () => setPrograms([]))
   }, [])
   useEffect(look, [look])
-
   const source = sourceOf(other)
 
   return (
-    <>
-      <div className="title">
-        <h1>{t('Which program?')}</h1>
-        <button
-          type="button"
-          className="quiet"
-          title={t('Look again')}
-          aria-label={t('Look again')}
-          onClick={look}
-        >
-          <RefreshCwIcon size={18} />
-        </button>
-      </div>
+    <div className="stack">
+      <LookFor title={t('Which program?')} looking={!programs} onLook={look} />
+      {!programs && <Waiting />}
       {programs?.length === 0 && (
         <p className="lead">
           {t('Nothing that can be shared is running. Start your program, then look again.')}
         </p>
       )}
-      <ul className="programs">
-        {programs?.map((p) => (
-          <li key={p.port}>
-            <button
-              type="button"
-              onClick={() =>
-                onPick({ source: { kind: 'port', port: p.port }, name: p.title ?? p.name })
-              }
-            >
-              <strong>{p.title ?? p.name}</strong>
-              <span>
-                {p.title && `${p.name} · `}
-                {t('port {port}', { port: p.port })}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {programs && (
+        <Cascade className="programs">
+          {programs.map((p) => (
+            <Step key={p.port}>
+              <Press
+                onClick={() =>
+                  onPick({ source: { kind: 'port', port: p.port }, name: p.title ?? p.name })
+                }
+              >
+                <strong>{p.title ?? p.name}</strong>
+                <span>
+                  {p.title && `${p.name} · `}
+                  {t('port {port}', { port: p.port })}
+                </span>
+              </Press>
+            </Step>
+          ))}
+        </Cascade>
+      )}
       <form
         className="other"
         onSubmit={(e) => {
@@ -125,13 +122,13 @@ function PickProgram({ onPick }: { onPick: (picked: Picked) => void }) {
             value={other}
             onChange={(e) => setOther(e.target.value)}
           />
-          <button type="submit" disabled={!source}>
+          <Press type="submit" disabled={!source}>
             {t('Continue')}
-          </button>
+          </Press>
         </div>
         <small>{t('An address is for another device here, such as http://192.168.1.20')}</small>
       </form>
-    </>
+    </div>
   )
 }
 
@@ -169,6 +166,8 @@ function Details(props: {
 }) {
   const { service } = props
   const { source } = props.picked
+  const account = useAccount()
+  const busy = useBusy()
   const known = service?.visitors
   const [title, setTitle] = useState(service?.title ?? props.picked.name)
   const [who, setWho] = useState<Visitors['who']>(known?.who ?? 'members')
@@ -176,7 +175,6 @@ function Details(props: {
   const [password, setPassword] = useState(known?.who === 'password' ? known.password : '')
   const [hostname, setHostname] = useState(service?.hostname ?? '')
   const [draft, setDraft] = useState<Draft>({ settings: service?.settings ?? {}, text: null })
-  const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
 
   const visitors = (): Visitors => {
@@ -187,11 +185,10 @@ function Details(props: {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    setBusy(true)
     setRefusal(null)
     try {
       const { settings, text } = draft
-      await api.saveService({
+      const service_ = {
         id: service?.id ?? '',
         title,
         source,
@@ -199,20 +196,20 @@ function Details(props: {
         visitors: visitors(),
         settings: text === null ? settings : await api.settingsFromYaml(text),
         on: service?.on ?? true,
-      })
+      }
+      await busy(t('Checking the settings…'), () => account.saveService(service_))
       props.onClose()
     } catch (e) {
       setRefusal(refusalOf(e))
-      setBusy(false)
     }
   }
 
   return (
     <form onSubmit={submit}>
-      <button type="button" className="chosen" title={t('Change what is shared')} onClick={props.onOther}>
+      <Press className="chosen" title={t('Change what is shared')} onClick={props.onOther}>
         {source.kind === 'folder' && <FolderIcon size={18} />}
         <span>{whereIs(source)}</span>
-      </button>
+      </Press>
 
       <Field label={t('Name')}>
         <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={60} />
@@ -220,36 +217,40 @@ function Details(props: {
 
       <fieldset>
         <legend>{t('Who can visit?')}</legend>
-        {WHO.filter((option) => option.who !== 'custom' || known?.who === 'custom').map((option) => (
-          <label key={option.who} className="option">
-            <input
-              type="radio"
-              name="who"
-              checked={who === option.who}
-              onChange={() => setWho(option.who)}
-            />
-            <span>
-              <strong>{t(option.title)}</strong>
-              <small>{t(option.hint)}</small>
-            </span>
-          </label>
-        ))}
+        {WHO.filter((option) => option.who !== 'custom' || known?.who === 'custom').map(
+          (option) => (
+            <motion.label key={option.who} className="option" whileTap={{ scale: 0.98 }}>
+              {who === option.who && <motion.span layoutId="who" className="chosen-one" />}
+              <input
+                type="radio"
+                name="who"
+                checked={who === option.who}
+                onChange={() => setWho(option.who)}
+              />
+              <span>
+                <strong>{t(option.title)}</strong>
+                <small>{t(option.hint)}</small>
+              </span>
+            </motion.label>
+          ),
+        )}
+        <Reveal open={who === 'password'}>
+          <div className="row">
+            <Field label={t('User name')}>
+              <input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" />
+            </Field>
+            <Field label={t('Password')}>
+              <input
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="off"
+              />
+            </Field>
+          </div>
+        </Reveal>
       </fieldset>
 
-      {who === 'password' && (
-        <div className="row">
-          <Field label={t('User name')}>
-            <input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" />
-          </Field>
-          <Field label={t('Password')}>
-            <input value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
-          </Field>
-        </div>
-      )}
-
-      {source.kind === 'folder' && (
-        <p className="caution">{t('Every file in this folder can be opened, hidden ones too.')}</p>
-      )}
+      {source.kind === 'folder' && <FolderOptions draft={draft} onChange={setDraft} />}
 
       <Field label={t('Address')} hint={t('Leave it empty and the server gives you one')}>
         <input
@@ -264,9 +265,40 @@ function Details(props: {
       <Advanced draft={draft} onChange={setDraft} />
 
       <Problem refusal={refusal} />
-      <button type="submit" className="primary" disabled={busy}>
+      <Press type="submit" className="primary">
         {service ? t('Save') : t('Share')}
-      </button>
+      </Press>
     </form>
+  )
+}
+
+/** How a folder answers for what is not in it. */
+function FolderOptions({ draft, onChange }: { draft: Draft; onChange: (draft: Draft) => void }) {
+  const { settings } = draft
+  // As text it is edited there, and here it would be written over.
+  if (draft.text !== null) return null
+  const set = (key: string, value: unknown) =>
+    onChange({ settings: setAt(settings, key, value), text: null })
+  return (
+    <div className="folder">
+      <p className="caution">{t('Every file in this folder can be opened, hidden ones too.')}</p>
+      <Toggle
+        label={t('It is a single-page app')}
+        hint={t('Every address in it opens index.html, as React, Vue and the like expect')}
+        on={getAt(settings, 'serve_spa') === true}
+        onChange={(on) => set('serve_spa', on || undefined)}
+      />
+      <Field
+        label={t('Page for what is not found')}
+        hint={t('A file of this folder. Without one the browser shows its own')}
+      >
+        <input
+          placeholder="404.html"
+          spellCheck={false}
+          value={String(getAt(settings, 'serve_404') ?? '')}
+          onChange={(e) => set('serve_404', e.target.value.trim() || undefined)}
+        />
+      </Field>
+    </div>
   )
 }

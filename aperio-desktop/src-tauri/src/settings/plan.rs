@@ -4,7 +4,7 @@
 //! runs from a terminal. There are three, one for each thing the client is run
 //! for, so that a change to one leaves the others alone.
 
-use super::{Connection, Offer, Protocol, Server, Service, Settings, Source, Visitors};
+use super::{Account, Connection, Offer, Protocol, Server, Service, Source, Visitors};
 use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
 
@@ -16,7 +16,7 @@ pub struct Plan {
   pub names: Vec<String>,
 }
 
-impl Settings {
+impl Account {
   /// For the client that shares websites, or `None` when there is nothing to
   /// share. One the client would not start with is left out, and shown as
   /// such, rather than taking the others with it.
@@ -38,16 +38,19 @@ impl Settings {
   }
 
   fn plan(&self, section: &str, entries: impl Iterator<Item = (String, Value)>) -> Option<Plan> {
-    let server = self.server.clone()?;
     let entries: Map<String, Value> = entries.collect();
     if entries.is_empty() {
       return None;
     }
     let names = entries.keys().cloned().collect();
+    let server = self.server.clone();
     let mut config = json!({
       "server": { "url": server.url, "token": server.token },
       section: entries,
     });
+    if let Some(proxy) = &server.proxy {
+      config["server"]["proxy"] = json!(proxy);
+    }
     if let Some(name) = computer_name() {
       config["name"] = json!(name);
     }
@@ -73,6 +76,11 @@ fn service(service: &Service) -> Value {
     entry["connections"] = json!(1);
   }
   add(&mut entry, &service.settings);
+  // The client looks for it from the folder it was started in, which is not
+  // one anybody would think of.
+  if let Some(page) = service.not_found_page() {
+    entry["serve_404"] = json!(page);
+  }
   match &service.visitors {
     Visitors::Members => entry["access"] = json!({ "method": "aperio" }),
     Visitors::Password { user, password } => {

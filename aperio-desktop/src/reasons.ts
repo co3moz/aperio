@@ -41,6 +41,8 @@ export const REASONS: Record<string, string> = {
   title_missing: 'Give it a name.',
   port_missing: 'Choose a program, or enter its port.',
   folder_missing: 'That folder does not exist any more.',
+  page_missing: 'There is no such page in this folder.',
+  link_unusable: 'This link does not work. Make a new token on the dashboard and try again.',
   target_unusable: 'That is not an address. It looks like http://192.168.1.20:8080.',
   offered_already: 'This is shared already.',
   settings_twice: 'These have fields of their own above. Take them out of the settings.',

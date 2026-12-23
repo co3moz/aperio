@@ -1,11 +1,18 @@
 // Using what another computer shares: which one, and where it is to be reached
 // on this computer.
 
-import { ArrowLeftIcon, RefreshCwIcon } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, refusalOf, type Connection, type Refusal, type Tunnel } from './api.ts'
+import {
+  refusalOf,
+  useAccount,
+  type Connection,
+  type Refusal,
+  type Tunnel,
+} from './api.ts'
+import { useBusy } from './busy.tsx'
 import { t } from './i18n.ts'
-import { Field, Problem } from './parts.tsx'
+import { Cascade, Press, Screens, Step } from './moves.tsx'
+import { Back, Field, LookFor, Problem, Waiting } from './parts.tsx'
 
 interface UseProps {
   /** The connection being changed, or null to pick a new one. */
@@ -25,42 +32,46 @@ export function Use({ connection, used, own, onClose }: UseProps) {
   const [picked, setPicked] = useState(connection)
   return (
     <main className="editor">
-      <button type="button" className="back" onClick={onClose}>
-        <ArrowLeftIcon size={18} /> {t('Back')}
-      </button>
-      {picked ? (
-        <Details picked={picked} isNew={!connection} onClose={onClose} />
-      ) : (
-        <Pick
-          used={used}
-          own={own}
-          onPick={(tunnel) =>
-            setPicked({
-              tunnel: tunnel.name,
-              title: tunnel.custom_name ?? shortName(tunnel.name),
-              port: null,
-              encrypted: tunnel.encrypt,
-              secret: null,
-              on: true,
-            })
-          }
-        />
-      )}
+      <Back onClick={onClose} />
+      <Screens name={picked ? 'details' : 'pick'} way={1}>
+        {picked ? (
+          <Details picked={picked} isNew={!connection} onClose={onClose} />
+        ) : (
+          <Pick
+            used={used}
+            own={own}
+            onPick={(tunnel) =>
+              setPicked({
+                tunnel: tunnel.name,
+                title: tunnel.custom_name ?? shortName(tunnel.name),
+                port: null,
+                encrypted: tunnel.encrypt,
+                secret: null,
+                on: true,
+              })
+            }
+          />
+        )}
+      </Screens>
     </main>
   )
 }
 
 function Pick(props: { used: string[]; own: string[]; onPick: (tunnel: Tunnel) => void }) {
   const { used, onPick } = props
+  const account = useAccount()
   const [tunnels, setTunnels] = useState<Tunnel[] | null>(null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
   const look = useCallback(() => {
     setTunnels(null)
     setRefusal(null)
-    api.sharedByOthers().then(setTunnels, (e) => setRefusal(refusalOf(e)))
-  }, [])
-  const offered = tunnels?.filter((one) => !props.own.includes(one.name.replace(/^.*@/, '')))
+    account.sharedByOthers().then(setTunnels, (e) => {
+      setTunnels([])
+      setRefusal(refusalOf(e))
+    })
+  }, [account])
   useEffect(look, [look])
+  const offered = tunnels?.filter((one) => !props.own.includes(one.name.replace(/^.*@/, '')))
 
   const about = (tunnel: Tunnel) => {
     if (used.includes(tunnel.name)) return t('in use')
@@ -69,51 +80,40 @@ function Pick(props: { used: string[]; own: string[]; onPick: (tunnel: Tunnel) =
   }
 
   return (
-    <>
-      <div className="title">
-        <h1>{t('Which connection?')}</h1>
-        <button
-          type="button"
-          className="quiet"
-          title={t('Look again')}
-          aria-label={t('Look again')}
-          onClick={look}
-        >
-          <RefreshCwIcon size={18} />
-        </button>
-      </div>
+    <div className="stack">
+      <LookFor title={t('Which connection?')} looking={!tunnels} onLook={look} />
       <Problem refusal={refusal} />
-      {offered?.length === 0 && (
+      {!offered && <Waiting />}
+      {offered?.length === 0 && !refusal && (
         <p className="lead">
           {t(
             'There is nothing to use. Either no computer is sharing a connection right now, or your token may not use them. Whoever runs the server can allow it.',
           )}
         </p>
       )}
-      <ul className="programs">
-        {offered?.map((tunnel) => (
-          <li key={tunnel.name}>
-            <button
-              type="button"
-              disabled={used.includes(tunnel.name)}
-              onClick={() => onPick(tunnel)}
-            >
-              <strong>{tunnel.custom_name ?? shortName(tunnel.name)}</strong>
-              <span>{about(tunnel)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </>
+      {offered && (
+        <Cascade className="programs">
+          {offered.map((tunnel) => (
+            <Step key={tunnel.name}>
+              <Press disabled={used.includes(tunnel.name)} onClick={() => onPick(tunnel)}>
+                <strong>{tunnel.custom_name ?? shortName(tunnel.name)}</strong>
+                <span>{about(tunnel)}</span>
+              </Press>
+            </Step>
+          ))}
+        </Cascade>
+      )}
+    </div>
   )
 }
 
 function Details(props: { picked: Connection; isNew: boolean; onClose: () => void }) {
   const { picked } = props
+  const account = useAccount()
+  const busy = useBusy()
   const [title, setTitle] = useState(picked.title)
   const [port, setPort] = useState(picked.port?.toString() ?? '')
   const [secret, setSecret] = useState(picked.secret ?? '')
-  const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
 
   const submit = async (event: FormEvent) => {
@@ -122,14 +122,13 @@ function Details(props: { picked: Connection; isNew: boolean; onClose: () => voi
       setRefusal({ reason: 'port_unusable', message: '' })
       return
     }
-    setBusy(true)
     setRefusal(null)
     try {
-      await api.saveConnection({ ...picked, title, port: Number(port) || null, secret })
+      const connection = { ...picked, title, port: Number(port) || null, secret }
+      await busy(t('Checking the settings…'), () => account.saveConnection(connection))
       props.onClose()
     } catch (e) {
       setRefusal(refusalOf(e))
-      setBusy(false)
     }
   }
 
@@ -155,9 +154,9 @@ function Details(props: { picked: Connection; isNew: boolean; onClose: () => voi
         </Field>
       )}
       <Problem refusal={refusal} />
-      <button type="submit" className="primary" disabled={busy}>
+      <Press type="submit" className="primary">
         {props.isNew ? t('Use') : t('Save')}
-      </button>
+      </Press>
     </form>
   )
 }

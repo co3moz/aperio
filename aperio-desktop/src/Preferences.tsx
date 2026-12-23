@@ -1,61 +1,85 @@
-// What is about the app rather than about something it shares.
+// What is about the app and its servers rather than about something shared.
 
-import { ArrowLeftIcon } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { api, refusalOf, type About, type Refusal } from './api.ts'
-import { Confirm } from './Cards.tsx'
+import { api, hostOf, refusalOf, type About, type Account, type Refusal } from './api.ts'
+import { useBusy } from './busy.tsx'
 import { t } from './i18n.ts'
-import { Problem, Toggle } from './parts.tsx'
+import { Cascade, Press, Reveal, Sheet, Step } from './moves.tsx'
+import { Back, Confirm, Problem, Toggle } from './parts.tsx'
 
-export function Preferences({ server, onClose }: { server: string; onClose: () => void }) {
+interface PreferencesProps {
+  accounts: Account[]
+  notifications: boolean
+  onEditAccount: (account: Account) => void
+  onChanged: () => void
+  onClose: () => void
+}
+
+export function Preferences(props: PreferencesProps) {
   const [about, setAbout] = useState<About | null>(null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
-  const [leaving, setLeaving] = useState(false)
-  const refresh = useCallback(() => {
-    api.about().then(setAbout, console.error)
-  }, [])
-  useEffect(refresh, [refresh])
+  const [leaving, setLeaving] = useState<Account | null>(null)
+  const busy = useBusy()
+  const refresh = useCallback(() => api.about().then(setAbout, console.error), [])
+  useEffect(() => void refresh(), [refresh])
   const run = (what: Promise<unknown>) => {
     setRefusal(null)
-    what.catch((e) => setRefusal(refusalOf(e))).finally(refresh)
+    return what.catch((e) => setRefusal(refusalOf(e)))
+  }
+  const leave = (account: Account) => {
+    setLeaving(null)
+    void run(busy(t('Signing out…'), () => api.leave(account.id)).then(props.onChanged))
   }
 
   return (
     <main className="editor">
-      <button type="button" className="back" onClick={onClose}>
-        <ArrowLeftIcon size={18} /> {t('Back')}
-      </button>
-      <Toggle
-        label={t('Start with the computer')}
-        hint={t('Without the window. What is on is shared from then on')}
-        on={about?.autostart ?? false}
-        onChange={(on) => run(api.setAutostart(on))}
-      />
-      <Problem refusal={refusal} />
+      <Back onClick={props.onClose} />
+      <Cascade className="stack">
+        <Step className="box">
+          <Toggle
+            label={t('Start with the computer')}
+            hint={t('Without the window. What is on is shared from then on')}
+            on={about?.autostart ?? false}
+            onChange={(on) => run(api.setAutostart(on)).then(refresh)}
+          />
+          <Toggle
+            label={t('Tell me when something stops working')}
+            hint={t('As a notification, when this window is not in front')}
+            on={props.notifications}
+            onChange={(on) => run(api.setNotifications(on)).then(props.onChanged)}
+          />
+          <Problem refusal={refusal} />
+        </Step>
 
-      <section className="part">
-        <h2>{t('Server')}</h2>
-        <div className="row spread">
-          <span className="server">{server.replace(/^https?:\/\//, '')}</span>
-          <button type="button" onClick={() => setLeaving(true)}>
-            {t('Leave')}
-          </button>
-        </div>
+        <Step className="part">
+          <h2>{t('Your servers')}</h2>
+          {props.accounts.map((account) => (
+            <div className="row spread" key={account.id}>
+              <span className="host">{hostOf(account.url)}</span>
+              <Press onClick={() => props.onEditAccount(account)}>{t('Edit')}</Press>
+              <Press onClick={() => setLeaving(account)}>{t('Sign out')}</Press>
+            </div>
+          ))}
+        </Step>
+
+        <Step>
+          <Log onProblem={setRefusal} />
+        </Step>
+        {about && <footer>{t('Aperio {version}', { version: about.version })}</footer>}
+      </Cascade>
+      <Sheet open={leaving !== null} onClose={() => setLeaving(null)}>
         {leaving && (
           <Confirm
             question={t(
-              'Leave {server}? Everything here is switched off, and you need the token to come back.',
-              { server: server.replace(/^https?:\/\//, '') },
+              'Sign out of {server}? Everything set up for it is deleted, and you need the token to come back.',
+              { server: hostOf(leaving.url) },
             )}
-            action={t('Leave')}
-            onNo={() => setLeaving(false)}
-            onYes={() => run(api.disconnect().then(onClose))}
+            action={t('Sign out')}
+            onNo={() => setLeaving(null)}
+            onYes={() => leave(leaving)}
           />
         )}
-      </section>
-
-      <Log onProblem={setRefusal} />
-      {about && <footer>{t('Aperio {version}', { version: about.version })}</footer>}
+      </Sheet>
     </main>
   )
 }
@@ -78,26 +102,21 @@ function Log({ onProblem }: { onProblem: (refusal: Refusal) => void }) {
       <small>
         {t('What happened, for whoever helps you when something does not work. It has addresses in it, and no passwords')}
       </small>
-      {text !== null && (
+      <Reveal open={text !== null}>
         <pre key={text} ref={toEnd}>
           {text || t('Nothing yet')}
         </pre>
-      )}
+      </Reveal>
       <div className="row">
-        <button type="button" onClick={read}>
-          {text === null ? t('Show') : t('Look again')}
-        </button>
+        <Press onClick={read}>{text === null ? t('Show') : t('Look again')}</Press>
         {text && (
-          <button
-            type="button"
-            onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true))}
-          >
+          <Press onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>
             {copied ? t('Copied') : t('Copy')}
-          </button>
+          </Press>
         )}
-        <button type="button" onClick={() => api.showLog().catch((e) => onProblem(refusalOf(e)))}>
+        <Press onClick={() => void api.showLog().catch((e) => onProblem(refusalOf(e)))}>
           {t('Show the file')}
-        </button>
+        </Press>
       </div>
     </section>
   )

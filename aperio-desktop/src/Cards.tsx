@@ -1,13 +1,22 @@
 // The cards on the first screen: one for every website, one for everything
 // other computers may connect to, and one for everything that is used.
 
-import { CheckIcon, CopyIcon, ExternalLinkIcon, PencilIcon, Trash2Icon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import {
+  ActivityIcon,
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  PencilIcon,
+  Trash2Icon,
+} from 'lucide-react'
+import { motion } from 'motion/react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { groupsOf } from './advanced.ts'
 import {
-  api,
   refusalOf,
+  useAccount,
   type ConnectionView,
+  type Kind,
   type OfferView,
   type Refusal,
   type ServiceView,
@@ -15,7 +24,9 @@ import {
   type Status,
 } from './api.ts'
 import { t } from './i18n.ts'
-import { Problem } from './parts.tsx'
+import { BOUNCE, Press, Reveal, Sheet, Sparks, Swap, Ticker } from './moves.tsx'
+import { Caution, Confirm, Problem, Switch } from './parts.tsx'
+import { Requests } from './Requests.tsx'
 
 interface Actions {
   onEdit: () => void
@@ -35,11 +46,15 @@ export function whereIs(source: Source): string {
 
 export function ServiceCard({ service, ...actions }: { service: ServiceView } & Actions) {
   const { source, status, hostname, on } = service
+  const account = useAccount()
   const groups = groupsOf(service.settings ?? {}).map((group) => t(group))
   return (
     <Card
+      kind="service"
+      id={service.id}
       title={service.title}
-      about={[whereIs(source), ...groups].join(' · ')}
+      about={whereIs(source)}
+      tags={groups}
       on={on}
       status={status}
       asleep={service.asleep}
@@ -48,52 +63,58 @@ export function ServiceCard({ service, ...actions }: { service: ServiceView } & 
       question={t('Delete {title}? Its address may go to someone else.', {
         title: service.title,
       })}
-      onSwitch={() => api.switchService(service.id, !on)}
-      onDelete={() => api.removeService(service.id)}
+      more={<Requests service={service.id} />}
       {...actions}
     >
-      {on && status?.state !== 'problem' && (
+      <Reveal open={on && status?.state !== 'problem'}>
         <Address
           address={hostname}
           waiting={t('Getting an address…')}
-          onOpen={() => api.openService(service.id)}
+          onOpen={() => account.openService(service.id)}
           openable={status?.state === 'up'}
         />
-      )}
-      {service.asleep && status?.state !== 'problem' && (
-        <p className="caution">
-          {t('Nothing is running there, so visitors get an error. Start your program.')}
-        </p>
-      )}
-      {service.notice && status?.state === 'up' && (
-        <Problem refusal={{ reason: service.notice, message: '' }} />
-      )}
+      </Reveal>
+      <Caution show={service.asleep && status?.state !== 'problem'}>
+        {t('Nothing is running there, so visitors get an error. Start your program.')}
+      </Caution>
+      <Problem
+        refusal={
+          service.notice && status?.state === 'up' ? { reason: service.notice, message: '' } : null
+        }
+      />
     </Card>
   )
 }
 
 export function OfferCard({ offer, ...actions }: { offer: OfferView } & Actions) {
-  const { id, title, target, protocol, status, on } = offer
+  const { id, title, target, protocol, status, on, port } = offer
   const up = status?.state === 'up'
+  const shared = port?.state === 'open' ? t('Open to everyone') : t('For computers on this server')
   return (
     <Card
+      kind="offer"
+      id={id}
       title={title}
-      about={protocol === 'tcp' ? target : `${target} · ${protocol.toUpperCase()}`}
+      about={target}
+      tags={protocol === 'tcp' ? [] : [protocol.toUpperCase()]}
       on={on}
       status={status}
       asleep={offer.asleep}
-      state={on ? (up ? t('For computers on this server') : t('Connecting…')) : t('Not shared')}
+      state={on ? (up ? shared : t('Connecting…')) : t('Not shared')}
       switchLabel={t('Share {title}', { title })}
       question={t('Delete {title}? The others cannot connect to it any more.', { title })}
-      onSwitch={() => api.switchOffer(id, !on)}
-      onDelete={() => api.removeOffer(id)}
       {...actions}
     >
-      {offer.asleep && status?.state !== 'problem' && (
-        <p className="caution">
-          {t('Nothing is running there, so nobody can connect. Start your program.')}
-        </p>
-      )}
+      <Reveal open={up && port !== null && port.state !== 'refused'}>
+        <Address
+          address={port?.state === 'open' ? `${port.host}:${port.port}` : null}
+          waiting={t('Opening a port on the server…')}
+        />
+      </Reveal>
+      <Problem refusal={up && port?.state === 'refused' ? port : null} />
+      <Caution show={offer.asleep && status?.state !== 'problem'}>
+        {t('Nothing is running there, so nobody can connect. Start your program.')}
+      </Caution>
     </Card>
   )
 }
@@ -105,6 +126,8 @@ export function ConnectionCard({
   const { title, tunnel, status, port, on } = connection
   return (
     <Card
+      kind="connection"
+      id={tunnel}
       title={title}
       about={tunnel.replace(/^master@/, '')}
       on={on}
@@ -112,13 +135,11 @@ export function ConnectionCard({
       state={on ? (status?.state === 'up' ? t('Ready') : t('Connecting…')) : t('Not in use')}
       switchLabel={t('Use {title}', { title })}
       question={t('Delete {title}?', { title })}
-      onSwitch={() => api.switchConnection(tunnel, !on)}
-      onDelete={() => api.removeConnection(tunnel)}
       {...actions}
     >
-      {on && status?.state !== 'problem' && (
-        <Address address={port && `127.0.0.1:${port}`} waiting={t('Connecting…')} />
-      )}
+      <Reveal open={on && status?.state !== 'problem'}>
+        <Address address={port ? `127.0.0.1:${port}` : null} waiting={t('Connecting…')} />
+      </Reveal>
     </Card>
   )
 }
@@ -139,8 +160,12 @@ function stateOf({ on, status, visitors }: ServiceView): string {
 }
 
 interface CardProps extends Actions {
+  kind: Kind
+  id: string
   title: string
   about: string
+  /** What there is to it beyond that, in a word each. */
+  tags?: string[]
   on: boolean
   status: Status | null
   /** Whether nothing is running behind it. */
@@ -150,19 +175,22 @@ interface CardProps extends Actions {
   switchLabel: string
   /** Asked before it is deleted. */
   question: string
-  onSwitch: () => Promise<unknown>
-  onDelete: () => Promise<unknown>
+  /** What can be opened under it. */
+  more?: ReactNode
   children?: ReactNode
 }
 
 function Card(props: CardProps) {
-  const { title, about, status, onChanged } = props
+  const { kind, id, title, about, status, onChanged } = props
+  const account = useAccount()
   const [deleting, setDeleting] = useState(false)
+  const [open, setOpen] = useState(false)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
+  const sparks = useCameUp(status)
 
   const run = (what: Promise<unknown>) => {
     setRefusal(null)
-    what.catch((e) => setRefusal(refusalOf(e))).finally(onChanged)
+    return what.catch((e) => setRefusal(refusalOf(e))).finally(onChanged)
   }
 
   return (
@@ -171,64 +199,96 @@ function Card(props: CardProps) {
       data-state={status?.state ?? 'off'}
       data-asleep={(status?.state === 'up' && props.asleep) || undefined}
     >
+      <Sparks show={sparks} />
       <div className="top">
         <div className="name">
           <h3>{title}</h3>
           <p title={about}>{about}</p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          className="switch"
-          aria-checked={props.on}
-          aria-label={props.switchLabel}
-          onClick={() => run(props.onSwitch())}
+        <Switch
+          label={props.switchLabel}
+          on={props.on}
+          onChange={(on) => run(account.switch(kind, id, on))}
         />
       </div>
 
+      {props.tags && props.tags.length > 0 && (
+        <div className="tags">
+          {props.tags.map((tag) => (
+            <span key={tag}>{tag}</span>
+          ))}
+        </div>
+      )}
       {props.children}
-      {status?.state === 'problem' && <Problem refusal={status} />}
+      <Problem refusal={status?.state === 'problem' ? status : null} />
       <Problem refusal={refusal} />
 
       <div className="bottom">
-        <span className="state">{props.state}</span>
-        <button
-          type="button"
-          className="quiet"
-          title={t('Edit')}
-          aria-label={t('Edit')}
-          onClick={props.onEdit}
-        >
+        <span className="state">
+          <i className="dot" />
+          <Ticker text={props.state} />
+        </span>
+        {props.more && (
+          <Press
+            className="quiet"
+            title={t('Last requests')}
+            aria-label={t('Last requests')}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            <ActivityIcon size={16} />
+          </Press>
+        )}
+        <Press className="quiet" title={t('Edit')} aria-label={t('Edit')} onClick={props.onEdit}>
           <PencilIcon size={16} />
-        </button>
-        <button
-          type="button"
+        </Press>
+        <Press
           className="quiet"
           title={t('Delete')}
           aria-label={t('Delete')}
           onClick={() => setDeleting(true)}
         >
           <Trash2Icon size={16} />
-        </button>
+        </Press>
       </div>
 
-      {deleting && (
+      <Reveal open={open}>{props.more}</Reveal>
+
+      <Sheet open={deleting} onClose={() => setDeleting(false)}>
         <Confirm
           question={props.question}
           action={t('Delete')}
           onNo={() => setDeleting(false)}
-          onYes={() => run(props.onDelete())}
+          onYes={() => {
+            setDeleting(false)
+            void run(account.remove(kind, id))
+          }}
         />
-      )}
+      </Sheet>
     </article>
   )
 }
 
+/** True for a moment after something came up while somebody was looking. */
+function useCameUp(status: Status | null): boolean {
+  const [now, setNow] = useState(false)
+  const before = useRef(status?.state)
+  useEffect(() => {
+    const came = before.current !== 'up' && status?.state === 'up' && before.current !== undefined
+    before.current = status?.state
+    if (!came) return
+    setNow(true)
+    const timer = setTimeout(() => setNow(false), 950)
+    return () => clearTimeout(timer)
+  }, [status?.state])
+  return now
+}
+
 function Address(props: {
-  address: string | null | 0
+  address: string | null
   /** Shown until there is one. */
   waiting: string
-  onOpen?: () => void
+  onOpen?: () => Promise<unknown>
   openable?: boolean
 }) {
   const { address } = props
@@ -239,57 +299,42 @@ function Address(props: {
     return () => clearTimeout(timer)
   }, [copied])
 
-  if (!address) return <p className="address waiting">{props.waiting}</p>
+  if (!address) return <p className="address waiting shimmer">{props.waiting}</p>
   const [first = '', ...more] = address.split(', ')
   const copy = () => navigator.clipboard.writeText(first).then(() => setCopied(true))
   return (
-    <div className="address">
+    <motion.div
+      className="address"
+      data-copied={copied || undefined}
+      initial={{ opacity: 0, scale: 0.94 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={BOUNCE}
+    >
       <span title={address}>
         {first}
         {more.length > 0 && ` +${more.length}`}
       </span>
-      <button
-        type="button"
+      <Press
         className="quiet"
         title={copied ? t('Copied') : t('Copy address')}
         aria-label={copied ? t('Copied') : t('Copy address')}
         onClick={copy}
       >
-        {copied ? <CheckIcon size={18} /> : <CopyIcon size={18} />}
-      </button>
+        <Swap name={copied ? 'done' : 'copy'}>
+          {copied ? <CheckIcon size={18} /> : <CopyIcon size={18} />}
+        </Swap>
+      </Press>
       {props.onOpen && (
-        <button
-          type="button"
+        <Press
           className="quiet"
           title={t('Open in browser')}
           aria-label={t('Open in browser')}
           disabled={!props.openable}
-          onClick={props.onOpen}
+          onClick={() => void props.onOpen?.().catch(console.error)}
         >
           <ExternalLinkIcon size={18} />
-        </button>
+        </Press>
       )}
-    </div>
-  )
-}
-
-export function Confirm(props: {
-  question: string
-  action: string
-  onYes: () => void
-  onNo: () => void
-}) {
-  return (
-    <div className="confirm" role="alertdialog" aria-label={props.question}>
-      <p>{props.question}</p>
-      <div>
-        <button type="button" onClick={props.onNo} autoFocus>
-          {t('Cancel')}
-        </button>
-        <button type="button" className="danger" onClick={props.onYes}>
-          {props.action}
-        </button>
-      </div>
-    </div>
+    </motion.div>
   )
 }

@@ -5,9 +5,12 @@
 //! place here at all is named, so that whoever imports a file knows what their
 //! old client did and this one does not.
 
-use super::{Connection, OWN_KEYS, Offer, Protocol, Service, Settings, Source, Visitors};
+use super::{Account, Connection, OWN_KEYS, Offer, Protocol, Service, Source, Visitors};
 use serde_json::{Map, Value, json};
 use std::path::Path;
+
+/// The keys at the top of a file that a folder can say for itself.
+const FOR_FOLDERS: &[&str] = &["serve_spa", "serve_404"];
 
 /// What a file has.
 #[derive(Debug, Default, PartialEq)]
@@ -29,12 +32,17 @@ pub fn read(text: &str, dir: &Path) -> Result<Imported, String> {
     Some(serde_yaml::Value::Mapping(m)) => m.clone(),
     _ => Default::default(),
   };
+  // What a client says once for all of its folders.
+  let for_folders: serde_yaml::Mapping = FOR_FOLDERS
+    .iter()
+    .filter_map(|k| Some(((*k).into(), doc.get(*k)?.clone())))
+    .collect();
   let mut imported = Imported::default();
   for (key, value) in doc {
     let Some(key) = key.as_str() else { continue };
     // The place for yaml anchors, and what they were used for is in the
     // entries by now.
-    if key == "defaults" || key.starts_with("x-") {
+    if key == "defaults" || FOR_FOLDERS.contains(&key) || key.starts_with("x-") {
       continue;
     }
     let entries = match (&value, key) {
@@ -51,6 +59,9 @@ pub fn read(text: &str, dir: &Path) -> Result<Imported, String> {
       let entry = match (key, entry) {
         ("services", serde_yaml::Value::Mapping(own)) => {
           let mut laid = defaults.clone();
+          if own.contains_key("serve") {
+            laid.extend(for_folders.clone());
+          }
           aperio_config::layers::merge(&mut laid, own);
           serde_yaml::Value::Mapping(laid)
         }
@@ -86,6 +97,10 @@ fn service(name: &str, entry: Value, dir: &Path) -> Option<Service> {
     // A raw TCP backend is no website.
     _ => return None,
   };
+  if let Some(Value::String(page)) = entry.get_mut("serve_404") {
+    // Written from where the file is, and read from where the folder is.
+    *page = dir.join(&*page).to_string_lossy().into_owned();
+  }
   let hostname = match own.get("hostname") {
     Some(Value::String(one)) => Some(one.clone()),
     Some(Value::Array(many)) => {
@@ -177,6 +192,7 @@ fn offer(name: &str, entry: Value) -> Option<Offer> {
     },
     encrypted: entry.shift_remove("encrypt") == Some(Value::Bool(true)),
     secret: text(entry.shift_remove("psk")),
+    public: None,
     settings: entry,
     on: false,
   })
@@ -205,7 +221,7 @@ fn connection(name: &str, entry: Value) -> Option<Connection> {
   })
 }
 
-impl Settings {
+impl Account {
   /// Adds what was imported, switched off: the client it was written for may
   /// still be running, and two of them would share the visitors between them.
   /// Returns what is not taken because it is here already.

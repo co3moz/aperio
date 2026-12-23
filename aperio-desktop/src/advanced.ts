@@ -109,6 +109,8 @@ export function withHeaders(settings: Doc, edits: HeaderEdit[]): Doc {
 export const PLACED = [
   'target',
   'serve',
+  'serve_spa',
+  'serve_404',
   'tcp_target',
   'hostname',
   'custom_name',
@@ -135,6 +137,8 @@ export function groupsOf(settings: Doc): string[] {
     limits: 'Limits',
     timeout: 'Limits',
     headers: 'Headers',
+    serve_spa: 'SPA',
+    serve_404: '404',
   }
   return [...new Set(Object.keys(settings).map((key) => named[key] ?? key))]
 }

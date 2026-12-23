@@ -122,11 +122,16 @@ fn what_is_off_or_would_not_start_is_not_in_the_configuration() {
 }
 
 #[test]
-fn there_is_nothing_to_run_without_a_server() {
+fn a_proxy_is_the_way_to_the_server() {
   let mut settings = connected();
   settings.save_service(service("Shop")).unwrap();
-  settings.server = None;
-  assert_eq!(settings.sharing(), None);
+  settings.server.proxy = Some("http://u:p@proxy.example.com:3128".into());
+  let config = as_the_client_reads_it(settings.sharing());
+  let proxy = config.server.unwrap();
+  assert_eq!(
+    serde_json::to_value(proxy).unwrap()["proxy"],
+    "http://u:p@proxy.example.com:3128"
+  );
 }
 
 #[test]

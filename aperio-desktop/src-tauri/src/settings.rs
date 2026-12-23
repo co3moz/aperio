@@ -20,10 +20,36 @@ pub fn refused(reason: &str) -> Refused {
   (reason.to_string(), String::new())
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Settings {
+  /// The servers this computer is signed in to, all of them at once.
   #[serde(default)]
-  pub server: Option<Server>,
+  pub accounts: Vec<Account>,
+  /// Whether the system says when something stops working.
+  #[serde(default = "yes")]
+  pub notifications: bool,
+}
+
+fn yes() -> bool {
+  true
+}
+
+impl Default for Settings {
+  fn default() -> Self {
+    Settings {
+      accounts: Vec::new(),
+      notifications: true,
+    }
+  }
+}
+
+/// One server, and what goes over it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Account {
+  /// Made from the server's address once and then kept: the folder its
+  /// configurations are in is called this.
+  pub id: String,
+  pub server: Server,
   /// What this computer shares with visitors.
   #[serde(default)]
   pub services: Vec<Service>,
@@ -33,12 +59,20 @@ pub struct Settings {
   /// What it uses of the things other computers share.
   #[serde(default)]
   pub connections: Vec<Connection>,
+  /// The offers whose public port was opened and not closed again. They stay
+  /// here until the server has said that the port is closed, however long the
+  /// offer has been gone by then.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub open_ports: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Server {
   pub url: String,
   pub token: String,
+  /// The proxy to reach it through, on a network with no other way out.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub proxy: Option<String>,
 }
 
 /// A website: an entry of `services:`.
@@ -113,10 +147,25 @@ pub struct Offer {
   pub encrypted: bool,
   #[serde(default)]
   pub secret: Option<String>,
+  /// A port of the server that leads here, for people without Aperio.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub public: Option<Public>,
   /// The other keys of its entry.
   #[serde(default, skip_serializing_if = "Map::is_empty")]
   pub settings: Map<String, Value>,
   pub on: bool,
+}
+
+/// How an offer is reached from outside.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Public {
+  /// `None` until the server has chosen one.
+  #[serde(default)]
+  pub port: Option<u16>,
+  /// The name or address people connect to, when it is not the server's: a
+  /// server behind a CDN has one that takes no such connections.
+  #[serde(default)]
+  pub host: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -168,15 +217,86 @@ impl Settings {
     let Ok(text) = std::fs::read_to_string(path) else {
       return Settings::default();
     };
-    serde_json::from_str(&text).unwrap_or_else(|_| {
+    let read = serde_json::from_str::<Value>(&text).and_then(|file| {
+      // The first tries of this app had one server and no name for it.
+      match file.get("accounts") {
+        None if file.get("services").is_some() => one_server(file),
+        _ => serde_json::from_value(file),
+      }
+    });
+    read.unwrap_or_else(|_| {
       let _ = std::fs::rename(path, path.with_extension("broken.json"));
       Settings::default()
     })
   }
 
+  pub fn account(&self, id: &str) -> Option<&Account> {
+    self.accounts.iter().find(|a| a.id == id)
+  }
+
+  pub fn account_mut(&mut self, id: &str) -> Result<&mut Account, Refused> {
+    let found = self.accounts.iter_mut().find(|a| a.id == id);
+    // It was left in the meantime, from another place.
+    found.ok_or_else(|| refused("server_missing"))
+  }
+
+  /// Signs in to `server`: anew, or with another token where it is known.
+  /// Returns the account's id.
+  pub fn sign_in(&mut self, server: Server) -> String {
+    if let Some(known) = self
+      .accounts
+      .iter_mut()
+      .find(|a| a.server.url == server.url)
+    {
+      known.server = server;
+      return known.id.clone();
+    }
+    let host = server.url.split_once("://").map_or("", |(_, host)| host);
+    let id = free_id(host, |id| self.accounts.iter().any(|a| a.id == id));
+    self.accounts.push(Account::new(id.clone(), server));
+    id
+  }
+
   pub fn write(&self, path: &Path) -> Result<(), String> {
     let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
     write_private(path, &text)
+  }
+}
+
+/// The file of a version that knew one server.
+fn one_server(file: Value) -> serde_json::Result<Settings> {
+  #[derive(Deserialize)]
+  struct Old {
+    server: Option<Server>,
+    #[serde(default)]
+    services: Vec<Service>,
+    #[serde(default)]
+    offers: Vec<Offer>,
+    #[serde(default)]
+    connections: Vec<Connection>,
+  }
+  let old: Old = serde_json::from_value(file)?;
+  let mut settings = Settings::default();
+  if let Some(server) = old.server {
+    settings.sign_in(server);
+    let account = &mut settings.accounts[0];
+    account.services = old.services;
+    account.offers = old.offers;
+    account.connections = old.connections;
+  }
+  Ok(settings)
+}
+
+impl Account {
+  pub fn new(id: String, server: Server) -> Account {
+    Account {
+      id,
+      server,
+      services: Vec::new(),
+      offers: Vec::new(),
+      connections: Vec::new(),
+      open_ports: Vec::new(),
+    }
   }
 
   /// Adds `service`, or replaces the one with its id. Returns the id.
@@ -198,6 +318,10 @@ impl Settings {
       known.assigned && known.hostname == service.hostname
     });
     service.check()?;
+    // Asked only now: a site is not taken down because this page is gone.
+    if service.not_found_page().is_some_and(|p| !p.is_file()) {
+      return Err(refused("page_missing"));
+    }
     match known {
       Some(at) => self.services[at] = service.clone(),
       None => {
@@ -223,6 +347,16 @@ impl Settings {
     }
     check_target(&offer.target)?;
     check_secret(&offer.secret)?;
+    if let Some(public) = &mut offer.public {
+      if offer.encrypted {
+        return Err(refused("expose_encrypted"));
+      }
+      public.port = public.port.filter(|p| *p > 0);
+      public.host = public
+        .host
+        .take()
+        .and_then(|h| hosts_of(&h).into_iter().next());
+    }
     let twice =
       |o: &&Offer| o.id != offer.id && o.target == offer.target && o.protocol == offer.protocol;
     if let Some(other) = self.offers.iter().find(twice) {
@@ -262,14 +396,10 @@ impl Settings {
     Ok(())
   }
 
-  pub fn switch_everything_off(&mut self) {
-    let services = self.services.iter_mut().map(|s| &mut s.on);
-    let offers = self.offers.iter_mut().map(|o| &mut o.on);
-    let connections = self.connections.iter_mut().map(|c| &mut c.on);
-    services
-      .chain(offers)
-      .chain(connections)
-      .for_each(|on| *on = false);
+  /// The offers that should have a public port now.
+  pub fn public_offers(&self) -> impl Iterator<Item = (&Offer, &Public)> {
+    let on = self.offers.iter().filter(|o| o.on);
+    on.filter_map(|o| Some((o, o.public.as_ref()?)))
   }
 }
 
@@ -321,6 +451,19 @@ impl Service {
       return Err(("settings_twice".into(), twice.join(", ")));
     }
     Ok(())
+  }
+}
+
+impl Service {
+  /// Where the page for what is not found is: beside the files, unless it was
+  /// written with its whole path.
+  pub fn not_found_page(&self) -> Option<PathBuf> {
+    let (Source::Folder { path }, Some(Value::String(page))) =
+      (&self.source, self.settings.get("serve_404"))
+    else {
+      return None;
+    };
+    Some(Path::new(path).join(page))
   }
 }
 

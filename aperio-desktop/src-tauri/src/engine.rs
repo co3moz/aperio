@@ -11,18 +11,27 @@
 
 use crate::log::Log;
 use crate::settings::plan::Plan;
-use crate::settings::{Refused, Server, refused, write_private};
+use crate::settings::{Public, Refused, Server, refused, write_private};
 use crate::status::{Board, Learned};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// Wait before starting a client that ended by itself again.
 const RESTART_AFTER: Duration = Duration::from_secs(5);
+/// How long the client may take to say what the last requests were.
+const ANSWER_WITHIN: Duration = Duration::from_millis(500);
 /// How long a stopped client may finish what is open.
 const STOP_WITHIN: Duration = Duration::from_secs(3);
+
+/// A port of the server that leads to something here.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct OpenPort {
+  pub host: String,
+  pub port: u16,
+}
 
 /// Told after every change, with what the server handed out if it did.
 type OnChange = Box<dyn Fn(Option<Learned>) + Send + Sync>;
@@ -77,11 +86,31 @@ pub struct Engine(Arc<Inner>);
 
 struct Inner {
   job: Job,
-  client: PathBuf,
-  dir: PathBuf,
-  log: Log,
+  place: Place,
   state: Mutex<State>,
+  /// Apart from the rest, so that how things are can be read at any moment:
+  /// security software may hold a program back for half a minute as it is
+  /// started, and the window has to be drawn all the while.
+  ///
+  /// Only written with `state` held, which is taken first.
+  board: Mutex<Board>,
+  /// The last requests, and that there are news of them.
+  requests: (Mutex<Option<serde_json::Value>>, Condvar),
   on_change: OnChange,
+}
+
+/// Where a client is run, and for which server.
+#[derive(Clone)]
+pub struct Place {
+  /// The program.
+  pub client: PathBuf,
+  /// Where its configurations are.
+  pub dir: PathBuf,
+  /// What it takes for the person's own folder.
+  pub home: PathBuf,
+  pub log: Log,
+  /// What the log calls the server.
+  pub name: String,
 }
 
 #[derive(Default)]
@@ -92,7 +121,6 @@ struct State {
   run: u64,
   /// The configuration to start again with after a crash.
   wanted: Option<Plan>,
-  board: Board,
 }
 
 struct Running {
@@ -101,20 +129,19 @@ struct Running {
 }
 
 impl Engine {
-  /// `dir` keeps the configuration and what the client keeps for itself.
-  pub fn new(job: Job, client: PathBuf, dir: PathBuf, log: Log, on_change: OnChange) -> Engine {
+  pub fn new(job: Job, place: Place, on_change: OnChange) -> Engine {
     Engine(Arc::new(Inner {
       job,
-      client,
-      dir,
-      log,
+      place,
       state: Mutex::default(),
+      board: Mutex::default(),
+      requests: Default::default(),
       on_change,
     }))
   }
 
   pub fn board(&self) -> Board {
-    self.0.state().board.clone()
+    self.0.board().clone()
   }
 
   /// Brings the client in line with `plan`: started, told to read its file
@@ -139,7 +166,7 @@ impl Engine {
       && let Some(running) = &mut state.running
       && writeln!(running.stdin, "reload").is_ok()
     {
-      state.board.rename(names);
+      self.0.board().rename(names);
       return Ok(());
     }
     // Another server is a fresh start: nobody who switched servers expects
@@ -160,7 +187,7 @@ impl Engine {
         return;
       }
       state.wanted = None;
-      state.board = Board::default();
+      *self.0.board() = Board::default();
       state.run += 1;
       state.running.take()
     };
@@ -177,6 +204,58 @@ impl Engine {
     }
   }
 
+  /// The last requests visitors made, as the client tells them. It answers at
+  /// once, or is busy with something else and has the ones from before.
+  pub fn requests(&self) -> serde_json::Value {
+    let (last, news) = &self.0.requests;
+    let waiting = last.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(running) = &mut self.0.state().running {
+      let _ = writeln!(running.stdin, "requests");
+    }
+    let (last, _) = news
+      .wait_timeout(waiting, ANSWER_WITHIN)
+      .unwrap_or_else(|e| e.into_inner());
+    last.clone().unwrap_or_default()
+  }
+
+  /// Opens a port of the server for one of the tunnels of this account, or
+  /// changes the one it has. Returns the address people connect to.
+  pub fn open_port(
+    &self,
+    server: &Server,
+    tunnel: &str,
+    public: &Public,
+  ) -> Result<OpenPort, Refused> {
+    let mut what = vec!["expose".to_string(), tunnel.to_string()];
+    for (flag, value) in [
+      ("--port", public.port.map(|p| p.to_string())),
+      ("--host", public.host.clone()),
+    ] {
+      what.extend(value.into_iter().flat_map(|v| [flag.to_string(), v]));
+    }
+    let what: Vec<&str> = what.iter().map(String::as_str).collect();
+    let answer = self.ask(Some(server), &what)?;
+    let expose = &answer["expose"];
+    let port = expose["port"].as_u64().and_then(|p| p.try_into().ok());
+    match (port, expose["error"].as_str()) {
+      (Some(port), None) => Ok(OpenPort {
+        host: expose["host"].as_str().unwrap_or_default().to_string(),
+        port,
+      }),
+      (_, Some(error)) => Err(("expose_failed".into(), error.to_string())),
+      (None, None) => Err(refusal(&answer)),
+    }
+  }
+
+  /// Closes it again, whether or not it was open.
+  pub fn close_port(&self, server: &Server, tunnel: &str) -> Result<(), Refused> {
+    let answer = self.ask(Some(server), &["expose", tunnel, "--close"])?;
+    match answer["event"].as_str() {
+      Some("expose_closed") => Ok(()),
+      _ => Err(refusal(&answer)),
+    }
+  }
+
   /// The release of a server, which one that refuses this one says too.
   pub fn server_release(&self, server: &Server) -> Option<String> {
     let answer = self.ask(Some(server), &["check"]).ok()?;
@@ -187,7 +266,11 @@ impl Engine {
   /// a client that is running, and before anything is kept: the client is the
   /// one that knows every rule there is about its settings.
   pub fn check(&self, plan: &Plan) -> Result<(), Refused> {
-    let file = self.0.dir.join(format!("check-{}.yaml", self.0.job.name()));
+    let file = self
+      .0
+      .place
+      .dir
+      .join(format!("check-{}.yaml", self.0.job.name()));
     write_private(&file, &plan.yaml).map_err(|e| (e, String::new()))?;
     let path = file.to_string_lossy();
     let answer = self.ask(None, &["check", "--config-only", "--config", &path]);
@@ -222,6 +305,9 @@ impl Engine {
       command
         .env("APERIO_SERVER_URL", &server.url)
         .env("APERIO_SERVER_TOKEN", &server.token);
+      if let Some(proxy) = &server.proxy {
+        command.env("APERIO_SERVER_PROXY", proxy);
+      }
     }
     let out = command
       .arg("--events")
@@ -254,17 +340,21 @@ impl Inner {
     self.state.lock().unwrap_or_else(|e| e.into_inner())
   }
 
+  fn board(&self) -> MutexGuard<'_, Board> {
+    self.board.lock().unwrap_or_else(|e| e.into_inner())
+  }
+
   fn config(&self) -> PathBuf {
-    self.dir.join(self.job.config())
+    self.place.dir.join(self.job.config())
   }
 
   /// The client, cut off from whatever else on this computer configures one:
   /// a variable set for a project, or a file the person keeps for the command
   /// line, is not something this window could show.
   fn command(&self) -> std::io::Result<Command> {
-    let home = self.dir.join("client");
-    std::fs::create_dir_all(&home)?;
-    let mut command = Command::new(&self.client);
+    let home = &self.place.home;
+    std::fs::create_dir_all(home)?;
+    let mut command = Command::new(&self.place.client);
     for (name, _) in std::env::vars_os() {
       if name.to_string_lossy().starts_with("APERIO_") {
         command.env_remove(name);
@@ -272,9 +362,9 @@ impl Inner {
     }
     command
       .env_remove("RUST_LOG")
-      .env("HOME", &home)
-      .env("USERPROFILE", &home)
-      .current_dir(&home);
+      .env("HOME", home)
+      .env("USERPROFILE", home)
+      .current_dir(home);
     #[cfg(windows)]
     {
       use std::os::windows::process::CommandExt;
@@ -284,12 +374,30 @@ impl Inner {
     Ok(command)
   }
 
+  /// What the log calls this client.
+  fn who(&self) -> String {
+    format!("{} {}", self.place.name, self.job.name())
+  }
+
+  /// Takes the line when it is the last requests, which are for whoever asked
+  /// and change nothing on a card.
+  fn is_requests(&self, line: &str) -> bool {
+    if !line.starts_with(r#"{"event":"requests""#) {
+      return false;
+    }
+    let mut event: serde_json::Value = serde_json::from_str(line).unwrap_or_default();
+    let (last, news) = &self.requests;
+    *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(event["requests"].take());
+    news.notify_all();
+    true
+  }
+
   /// Starts the client, or says on every card why it could not.
   fn start(self: &Arc<Self>, state: &mut State) {
     let names = state.wanted.iter().flat_map(|w| w.names.clone());
-    state.board = self.job.board(names.collect());
+    *self.board() = self.job.board(names.collect());
     if let Err(why) = self.spawn(state) {
-      state.board.all_down("client_broken", &why);
+      self.board().all_down("client_broken", &why);
       // The next change in the window tries again.
       state.wanted = None;
     }
@@ -308,7 +416,7 @@ impl Inner {
           .stderr(Stdio::piped())
           .spawn()
       })
-      .map_err(|e| format!("{}: {e}", self.client.display()))?;
+      .map_err(|e| format!("{}: {e}", self.place.client.display()))?;
     let (Some(stdin), Some(stdout), Some(stderr)) =
       (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
@@ -320,19 +428,22 @@ impl Inner {
 
     // Read to its end whatever is made of it: a client whose log nobody takes
     // stops at a full pipe.
-    let (log, job) = (self.log.clone(), self.job.name());
+    let (log, who) = (self.place.log.clone(), self.who());
     let log = std::thread::spawn(move || {
       let lines = BufReader::new(stderr).lines().map_while(Result::ok);
-      last_error(lines.inspect(|line| log.client_said(job, line)))
+      last_error(lines.inspect(|line| log.client_said(&who, line)))
     });
     let inner = self.clone();
     std::thread::spawn(move || {
       for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let mut state = inner.state();
+        if inner.is_requests(&line) {
+          continue;
+        }
+        let state = inner.state();
         if state.run != run {
           return;
         }
-        let learned = state.board.take(&line);
+        let learned = inner.board().take(&line);
         drop(state);
         (inner.on_change)(learned);
       }
@@ -353,13 +464,12 @@ impl Inner {
         let _ = old.child.wait();
       }
       // One that could not start has said why, which is more than its log.
-      if !state.board.is_rejected() {
-        state.board.all_down("client_ended", last_words);
+      let mut board = self.board();
+      if !board.is_rejected() {
+        board.all_down("client_ended", last_words);
       }
     }
-    self
-      .log
-      .app_said(&format!("the client to {} ended", self.job.name()));
+    self.place.log.app_said(&format!("{} ended", self.who()));
     (self.on_change)(None);
     std::thread::sleep(RESTART_AFTER);
     let mut state = self.state();

@@ -22,7 +22,8 @@ import {
 } from './advanced.ts'
 import { api, refusalOf, type Doc, type Refusal } from './api.ts'
 import { t } from './i18n.ts'
-import { Field, Problem, Toggle } from './parts.tsx'
+import { Accordion, Entries, Press, Reveal } from './moves.tsx'
+import { Field, Problem, Segments, Toggle } from './parts.tsx'
 
 /** The settings while they are edited: in the forms, or as text, which may not
  *  be any settings for as long as somebody is typing. */
@@ -43,55 +44,53 @@ export function Advanced({
   const change = (next: Doc) => onChange({ settings: next, text: null })
   const set = groupsOf(settings)
 
-  const toText = () =>
-    api
-      .settingsToYaml(settings)
-      .then((written) => onChange({ settings, text: written }))
-      .catch((e) => setRefusal(refusalOf(e)))
-  const toForms = () => {
+  const to = (view: 'forms' | 'yaml') => {
     setRefusal(null)
-    api
-      .settingsFromYaml(text ?? '')
-      .then(change)
-      .catch((e) => setRefusal(refusalOf(e)))
+    const turned =
+      view === 'yaml'
+        ? api.settingsToYaml(settings).then((written) => onChange({ settings, text: written }))
+        : api.settingsFromYaml(text ?? '').then(change)
+    turned.catch((e) => setRefusal(refusalOf(e)))
   }
 
   return (
-    <details className="advanced">
-      <summary>
-        {t('More settings')}
-        {set.length > 0 && <small>{set.map((group) => t(group)).join(', ')}</small>}
-      </summary>
-      {text === null ? (
-        <>
+    <Accordion
+      className="advanced"
+      title={t('More settings')}
+      hint={set.length > 0 && <small>{set.map((group) => t(group)).join(', ')}</small>}
+    >
+      <Segments
+        name="settings"
+        value={text === null ? 'forms' : 'yaml'}
+        options={[
+          { value: 'forms', label: t('Forms') },
+          { value: 'yaml', label: 'YAML' },
+        ]}
+        onChange={(view) => (view === 'yaml') === (text === null) && to(view)}
+      />
+      <Reveal open={text === null}>
+        <div className="stack">
           <Cache settings={settings} onChange={change} />
           <Limits settings={settings} onChange={change} />
           <Headers settings={settings} onChange={change} />
           <Others settings={settings} onChange={change} />
-          <button type="button" onClick={toText}>
-            {t('Edit as YAML')}
-          </button>
-        </>
-      ) : (
-        <>
-          <Field
-            label={t('As in aperio.yaml')}
-            hint={t('What is under the name of the service there, without target, hostname and access')}
-          >
-            <textarea
-              rows={14}
-              spellCheck={false}
-              value={text}
-              onChange={(e) => onChange({ settings, text: e.target.value })}
-            />
-          </Field>
-          <button type="button" onClick={toForms}>
-            {t('Back to the forms')}
-          </button>
-        </>
-      )}
+        </div>
+      </Reveal>
+      <Reveal open={text !== null}>
+        <Field
+          label={t('As in aperio.yaml')}
+          hint={t('What is under the name of the service there, without target, hostname and access')}
+        >
+          <textarea
+            rows={14}
+            spellCheck={false}
+            value={text ?? ''}
+            onChange={(e) => onChange({ settings, text: e.target.value })}
+          />
+        </Field>
+      </Reveal>
       <Problem refusal={refusal} />
-    </details>
+    </Accordion>
   )
 }
 
@@ -181,8 +180,8 @@ function Cache({ settings, onChange }: PartProps) {
         on={cache.enabled === true}
         onChange={(on) => set('enabled', on || undefined)}
       />
-      {active && (
-        <>
+      <Reveal open={active}>
+        <div className="stack">
           <Toggle
             label={t('Give them out while this computer is off')}
             on={cache.offline === true}
@@ -199,20 +198,25 @@ function Cache({ settings, onChange }: PartProps) {
             options={STORAGE}
             onChange={(value) => set('storage', value === 'memory' ? undefined : value)}
           />
-          {rules.map((one, at) => (
-            <RuleForm
-              // Its place is all a rule has: the path is what is being typed.
-              key={at}
-              one={one}
-              onChange={(next) => change(rules.map((r, i) => (i === at ? next : r)))}
-              onDelete={() => change(rules.filter((_, i) => i !== at))}
-            />
-          ))}
-          <button type="button" onClick={() => setRules([...rules, { path: '', rule: {} }])}>
+          <Entries
+            of={rules.map((one, at) => ({ one, at }))}
+            // Its place is all a rule has: the path is what is being typed.
+            id={({ at }) => String(at)}
+            className="cards"
+          >
+            {({ one, at }) => (
+              <RuleForm
+                one={one}
+                onChange={(next) => change(rules.map((r, i) => (i === at ? next : r)))}
+                onDelete={() => change(rules.filter((_, i) => i !== at))}
+              />
+            )}
+          </Entries>
+          <Press onClick={() => setRules([...rules, { path: '', rule: {} }])}>
             <PlusIcon size={16} /> {t('A rule for some paths')}
-          </button>
-        </>
-      )}
+          </Press>
+        </div>
+      </Reveal>
     </Group>
   )
 }
@@ -232,23 +236,22 @@ function RuleForm(props: { one: Rule; onChange: (rule: Rule) => void; onDelete: 
           value={path}
           onChange={(e) => props.onChange({ path: e.target.value, rule })}
         />
-        <button
-          type="button"
+        <Press
           className="quiet"
           title={t('Delete')}
           aria-label={t('Delete')}
           onClick={props.onDelete}
         >
           <Trash2Icon size={16} />
-        </button>
+        </Press>
       </div>
       <Toggle
         label={t('Keep answers')}
         on={rule.enabled !== false}
         onChange={(on) => set('enabled', on)}
       />
-      {rule.enabled !== false && (
-        <>
+      <Reveal open={rule.enabled !== false}>
+        <div className="stack">
           <div className="row">
             <Choose
               label={t('Where they are kept')}
@@ -287,8 +290,8 @@ function RuleForm(props: { one: Rule; onChange: (rule: Rule) => void; onDelete: 
             on={rule.ignore_cookies === true}
             onChange={(on) => set('ignore_cookies', on || undefined)}
           />
-        </>
-      )}
+        </div>
+      </Reveal>
       {rest.length > 0 && <small>{t('And in YAML: {keys}', { keys: rest.join(', ') })}</small>}
     </div>
   )
@@ -343,71 +346,70 @@ function Headers({ settings, onChange }: PartProps) {
     change(edits.map((e, i) => (i === at ? { ...e, ...part } : e)))
   return (
     <Group title={t('Headers')}>
-      {edits.map((edit, at) => (
-        <div className="rule" key={at}>
-          <div className="row">
-            <select
-              aria-label={t('What to do with it')}
-              value={`${edit.side} ${edit.what}`}
-              onChange={(e) => {
-                const [side, what] = e.target.value.split(' ')
-                put(at, { side, what } as Kind)
-              }}
-            >
-              {HEADER_EDITS.map(({ side, what, title }) => (
-                <option key={`${side} ${what}`} value={`${side} ${what}`}>
-                  {t(title)}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="quiet"
-              title={t('Delete')}
-              aria-label={t('Delete')}
-              onClick={() => change(edits.filter((_, i) => i !== at))}
-            >
-              <Trash2Icon size={16} />
-            </button>
-          </div>
-          <div className="row">
-            <input
-              aria-label={t('Name')}
-              placeholder="Origin"
-              spellCheck={false}
-              value={edit.name}
-              onChange={(e) => put(at, { name: e.target.value })}
-            />
-            {edit.what === 'add' && (
+      <Entries of={edits.map((edit, at) => ({ edit, at }))} id={({ at }) => String(at)} className="cards">
+        {({ edit, at }) => (
+          <div className="rule">
+            <div className="row">
+              <select
+                aria-label={t('What to do with it')}
+                value={`${edit.side} ${edit.what}`}
+                onChange={(e) => {
+                  const [side, what] = e.target.value.split(' ')
+                  put(at, { side, what } as Kind)
+                }}
+              >
+                {HEADER_EDITS.map(({ side, what, title }) => (
+                  <option key={`${side} ${what}`} value={`${side} ${what}`}>
+                    {t(title)}
+                  </option>
+                ))}
+              </select>
+              <Press
+                className="quiet"
+                title={t('Delete')}
+                aria-label={t('Delete')}
+                onClick={() => change(edits.filter((_, i) => i !== at))}
+              >
+                <Trash2Icon size={16} />
+              </Press>
+            </div>
+            <div className="row">
               <input
-                aria-label={t('Value')}
-                placeholder={t('Value')}
+                aria-label={t('Name')}
+                placeholder="Origin"
                 spellCheck={false}
-                value={edit.value}
-                onChange={(e) => put(at, { value: e.target.value })}
+                value={edit.name}
+                onChange={(e) => put(at, { name: e.target.value })}
               />
-            )}
+              {edit.what === 'add' && (
+                <input
+                  aria-label={t('Value')}
+                  placeholder={t('Value')}
+                  spellCheck={false}
+                  value={edit.value}
+                  onChange={(e) => put(at, { value: e.target.value })}
+                />
+              )}
+            </div>
           </div>
-        </div>
-      ))}
-      <button
-        type="button"
+        )}
+      </Entries>
+      <Press
         onClick={() => setEdits([...edits, { side: 'request', what: 'add', name: '', value: '' }])}
       >
         <PlusIcon size={16} /> {t('A header')}
-      </button>
+      </Press>
     </Group>
   )
 }
 
 function Others({ settings, onChange }: PartProps) {
   return (
-    <details className="group">
-      <summary>{t('Everything else')}</summary>
+    <Accordion className="group" title={t('Everything else')}>
       {OTHERS.map((field) => (
         <Other key={field.path} field={field} settings={settings} onChange={onChange} />
       ))}
-    </details>
+    </Accordion>
   )
 }
 

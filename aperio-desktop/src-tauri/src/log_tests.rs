@@ -14,10 +14,10 @@ fn a_line_of_the_client_is_readable() {
     r#"{"timestamp":"2026-12-23T07:40:01.123Z","level":"WARN","message":"lost","target":"x"}"#;
   assert_eq!(
     readable("share", line),
-    "2026-12-23 07:40:01Z share  WARN  lost"
+    "2026-12-23 07:40:01Z WARN  share: lost"
   );
   // A panic is no JSON, and the last thing to lose.
-  assert!(readable("use", "thread main panicked").ends_with(" use    thread main panicked"));
+  assert!(readable("use", "thread main panicked").ends_with(" use: thread main panicked"));
 }
 
 #[test]

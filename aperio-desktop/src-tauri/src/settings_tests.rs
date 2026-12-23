@@ -24,6 +24,7 @@ pub fn offer(title: &str, target: &str) -> Offer {
     protocol: Protocol::Tcp,
     encrypted: false,
     secret: None,
+    public: None,
     settings: Map::new(),
     on: true,
   }
@@ -41,14 +42,16 @@ pub fn connection(tunnel: &str) -> Connection {
   }
 }
 
-pub fn connected() -> Settings {
-  Settings {
-    server: Some(Server {
-      url: "https://aperio.example.com".into(),
-      token: "secret".into(),
-    }),
-    ..Settings::default()
+pub fn server(url: &str) -> Server {
+  Server {
+    url: url.into(),
+    token: "secret".into(),
+    proxy: None,
   }
+}
+
+pub fn connected() -> Account {
+  Account::new("home".into(), server("https://aperio.example.com"))
 }
 
 pub fn map(value: serde_json::Value) -> Map<String, Value> {
@@ -306,36 +309,141 @@ fn a_server_is_found_in_whatever_was_pasted() {
   }
 }
 
+fn temp(name: &str) -> PathBuf {
+  std::env::temp_dir().join(format!("aperio-desktop-{name}-{}", std::process::id()))
+}
+
 #[test]
 fn a_file_that_makes_no_sense_is_moved_aside_not_lost() {
-  let dir = std::env::temp_dir().join(format!("aperio-desktop-{}", std::process::id()));
+  let dir = temp("broken");
   let file = dir.join("settings.json");
   assert_eq!(Settings::read(&file), Settings::default());
-  let mut settings = connected();
-  settings.save_service(service("Shop")).unwrap();
+  let mut settings = Settings::default();
+  let id = settings.sign_in(server("https://aperio.example.com"));
+  let account = settings.account_mut(&id).unwrap();
+  account.save_service(service("Shop")).unwrap();
+  settings.notifications = false;
   settings.write(&file).unwrap();
   assert_eq!(Settings::read(&file), settings);
 
-  std::fs::write(&file, "{ \"server\": ").unwrap();
+  std::fs::write(&file, "{ \"accounts\": ").unwrap();
   assert_eq!(Settings::read(&file), Settings::default());
   assert_eq!(
     std::fs::read_to_string(dir.join("settings.broken.json")).unwrap(),
-    "{ \"server\": "
+    "{ \"accounts\": "
   );
   std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The first try of this app kept services and nothing else about them.
+/// The first tries of this app were signed in to one server, or to none.
 #[test]
-fn a_file_of_the_first_version_is_read() {
+fn a_file_of_one_server_is_read() {
+  let dir = temp("old");
+  std::fs::create_dir_all(&dir).unwrap();
+  let file = dir.join("settings.json");
   let old = json!({
-    "server": null,
+    "server": { "url": "https://aperio.example.com", "token": "t" },
     "services": [{
       "id": "shop", "title": "Shop", "source": { "kind": "port", "port": 3000 },
       "hostname": "a1.example.com", "visitors": { "who": "members" }, "on": true
     }]
   });
-  let settings: Settings = serde_json::from_value(old).unwrap();
-  assert_eq!(settings.services[0].settings, Map::new());
-  assert_eq!(settings.offers, []);
+  std::fs::write(&file, old.to_string()).unwrap();
+  let settings = Settings::read(&file);
+  let [account] = settings.accounts.as_slice() else {
+    panic!("{settings:?}");
+  };
+  assert_eq!(account.id, "aperio_example_com");
+  assert_eq!(account.server.token, "t");
+  assert_eq!(account.services[0].title, "Shop");
+  assert!(settings.notifications);
+
+  std::fs::write(&file, r#"{ "server": null, "services": [] }"#).unwrap();
+  assert_eq!(Settings::read(&file), Settings::default());
+  assert!(file.exists());
+  std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_server_is_signed_in_to_once() {
+  let mut settings = Settings::default();
+  let one = settings.sign_in(server("https://aperio.example.com"));
+  let other = settings.sign_in(server("https://aperio.example.com:8443"));
+  assert_eq!(
+    [one.as_str(), &other],
+    ["aperio_example_com", "aperio_example_com_8443"]
+  );
+  let account = settings.account_mut(&one).unwrap();
+  account.save_service(service("Shop")).unwrap();
+
+  // Another token, and all that was set up stays.
+  let again = Server {
+    token: "new".into(),
+    proxy: Some("proxy.example.com:3128".into()),
+    ..server("https://aperio.example.com")
+  };
+  assert_eq!(settings.sign_in(again.clone()), one);
+  assert_eq!(settings.accounts.len(), 2);
+  let account = settings.account(&one).unwrap();
+  assert_eq!((&account.server, account.services.len()), (&again, 1));
+  assert_eq!(
+    settings.account_mut("gone").unwrap_err().0,
+    "server_missing"
+  );
+}
+
+#[test]
+fn a_public_port_is_for_something_the_server_can_read() {
+  let mut account = connected();
+  let public = |port, host: &str| Offer {
+    public: Some(Public {
+      port,
+      host: Some(host.into()),
+    }),
+    ..offer("game", "localhost:25565")
+  };
+  let id = account
+    .save_offer(public(Some(0), " https://play.example.com:1/ "))
+    .unwrap();
+  let kept = account.offers[0].public.clone().unwrap();
+  assert_eq!(
+    (kept.port, kept.host.as_deref()),
+    (None, Some("play.example.com"))
+  );
+  let on = |account: &Account| account.public_offers().count();
+  assert_eq!(on(&account), 1);
+  account.offers[0].on = false;
+  assert_eq!(on(&account), 0);
+
+  let locked = Offer {
+    id,
+    encrypted: true,
+    ..public(None, "")
+  };
+  assert_eq!(account.save_offer(locked), Err(refused("expose_encrypted")));
+}
+
+#[test]
+fn the_page_for_what_is_not_found_is_beside_the_files() {
+  let dir = temp("page");
+  std::fs::create_dir_all(&dir).unwrap();
+  let site = Service {
+    source: Source::Folder {
+      path: dir.to_string_lossy().into_owned(),
+    },
+    settings: map(json!({ "serve_404": "gone.html" })),
+    ..service("Site")
+  };
+  let mut account = connected();
+  let said = account.save_service(site.clone()).unwrap_err();
+  assert_eq!(said, refused("page_missing"));
+  assert!(has_a_sentence("page_missing"));
+  std::fs::write(dir.join("gone.html"), "gone").unwrap();
+  account.save_service(site).unwrap();
+  // It is no reason to take the site down later.
+  std::fs::remove_file(dir.join("gone.html")).unwrap();
+  let yaml = account.sharing().unwrap().yaml;
+  let page = dir.join("gone.html").to_string_lossy().into_owned();
+  assert!(yaml.contains(&page), "{yaml}");
+  std::fs::remove_dir_all(&dir).unwrap();
 }

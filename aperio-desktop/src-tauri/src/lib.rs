@@ -1,14 +1,17 @@
 //! The Aperio desktop app: a window for people who do not use a terminal.
 //!
 //! It keeps what was set up ([`settings`]), runs `aperio-client` with it
-//! ([`engine`]) and shows how that goes ([`status`]). The window itself is the
-//! web page in `../src`, and what it can ask for are the [`commands`].
+//! ([`engine`]), once a server ([`session`]) and for every kind of work, and
+//! shows how that goes ([`status`]). The window itself is the web page in
+//! `../src`, and what it can ask for are the [`commands`].
 
 mod app;
 mod commands;
 mod engine;
+mod link;
 mod log;
 mod ports;
+mod session;
 mod settings;
 mod status;
 
@@ -16,12 +19,16 @@ use app::App;
 use std::path::PathBuf;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent, Wry};
 use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_deep_link::DeepLinkExt;
 
 /// Given to a start that nobody asked for: the computer's own. The window
 /// stays closed then, and the icon beside the clock says that it runs.
 const HIDDEN: &str = "--hidden";
+
+/// The window's name for the message that a link waits for an answer.
+const LINK: &str = "link";
 
 struct TrayMenu {
   open: MenuItem<Wry>,
@@ -77,9 +84,53 @@ fn data_dir(handle: &AppHandle) -> tauri::Result<PathBuf> {
   }
 }
 
+/// Links of the dashboard, from the browser: the one this was started with, and
+/// those that come while it runs. The installer tells the system whose links
+/// they are; a build that is run from its folder is given one as its argument.
+fn follow_links(handle: &AppHandle) {
+  let follow = {
+    let handle = handle.clone();
+    move |links: Vec<tauri::Url>| {
+      let Some(link) = links.first() else { return };
+      let app = handle.state::<App>();
+      *app::lock(&app.link) = Some(link::sign_in_link(link));
+      show_window(&handle);
+      let _ = handle.emit(LINK, ());
+    }
+  };
+  if let Ok(Some(links)) = handle.deep_link().get_current() {
+    follow(links);
+  }
+  handle
+    .deep_link()
+    .on_open_url(move |event| follow(event.urls()));
+}
+
+/// The window is as tall as there is something to see, which is more than a
+/// small screen has.
+fn fit_to_screen(handle: &AppHandle) {
+  /// The bar of the system and the title of the window.
+  const AROUND: f64 = 90.0;
+  let Some(window) = handle.get_webview_window("main") else {
+    return;
+  };
+  let (Ok(Some(screen)), Ok(size)) = (window.current_monitor(), window.inner_size()) else {
+    return;
+  };
+  let scale = screen.scale_factor();
+  let room = screen.size().to_logical::<f64>(scale).height - AROUND;
+  let size = size.to_logical::<f64>(scale);
+  if size.height > room {
+    let _ = window.set_size(tauri::LogicalSize::new(size.width, room));
+    let _ = window.center();
+  }
+}
+
 fn set_up(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+  fit_to_screen(handle);
   build_tray(handle)?;
   App::start(handle, data_dir(handle)?)?;
+  follow_links(handle);
   if !std::env::args().any(|a| a == HIDDEN) {
     show_window(handle);
   }
@@ -97,35 +148,39 @@ pub fn run() {
       MacosLauncher::LaunchAgent,
       Some(vec![HIDDEN]),
     ))
+    .plugin(tauri_plugin_deep_link::init())
+    .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
     .invoke_handler(tauri::generate_handler![
       commands::view,
       commands::connect,
-      commands::disconnect,
+      commands::leave,
+      commands::link,
+      commands::answer_link,
       commands::server_release,
       commands::save_service,
-      commands::remove_service,
-      commands::switch_service,
       commands::save_offer,
-      commands::remove_offer,
-      commands::switch_offer,
-      commands::shared_by_others,
       commands::save_connection,
-      commands::remove_connection,
-      commands::switch_connection,
+      commands::remove,
+      commands::switch,
+      commands::shared_by_others,
+      commands::requests,
       commands::local_programs,
       commands::local_servers,
       commands::pick_folder,
-      commands::pick_import,
+      commands::pick_file,
+      commands::import_picked,
       commands::settings_to_yaml,
       commands::settings_from_yaml,
       commands::open_service,
       commands::open_download,
+      commands::notify,
       commands::log,
       commands::show_log,
       commands::about,
       commands::set_autostart,
+      commands::set_notifications,
       commands::name_tray,
     ])
     .setup(|app| set_up(app.handle()))

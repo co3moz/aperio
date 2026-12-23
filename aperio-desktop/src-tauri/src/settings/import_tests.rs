@@ -223,3 +223,25 @@ fn a_second_import_changes_nothing_that_is_here() {
 fn a_file_that_is_no_yaml_says_so() {
   assert!(read("services: [", Path::new(".")).is_err());
 }
+
+#[test]
+fn what_is_said_once_for_all_folders_is_said_for_each() {
+  let imported = import(
+    "
+serve_spa: true
+serve_404: ./404.html
+services:
+  app: {serve: ./app}
+  docs: {serve: ./docs, serve_spa: false}
+  api: {target: 3000}
+",
+  );
+  assert_eq!(imported.left_out, Vec::<String>::new());
+  let settings: Vec<_> = imported.services.iter().map(|s| &s.settings).collect();
+  assert_eq!(settings[0]["serve_spa"], true);
+  assert_eq!(settings[1]["serve_spa"], false);
+  // From where the file is, not from where the folder is.
+  let page = settings[1]["serve_404"].as_str().unwrap();
+  assert_eq!(Path::new(page), Path::new("/etc/aperio/./404.html"));
+  assert!(settings[2].is_empty());
+}

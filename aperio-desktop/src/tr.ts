@@ -23,9 +23,6 @@ export const tr: Record<string, string> = {
     'Veritabanı, uzak masaüstü veya oyun sunucusu gibi',
   'This keeps working when you close the window.':
     'Pencereyi kapatınca da çalışmaya devam eder.',
-  'Leave {server}? Everything here is switched off, and you need the token to come back.':
-    '{server} sunucusundan ayrılıyor musun? Buradaki her şey kapanır, geri dönmek için token gerekir.',
-  Leave: 'Ayrıl',
   Cancel: 'Vazgeç',
   'A connection': 'Bir bağlantı',
   'For other computers: a database, a remote desktop or a game server':
@@ -43,7 +40,6 @@ export const tr: Record<string, string> = {
   'Start with the computer': 'Bilgisayarla birlikte başla',
   'Without the window. What is on is shared from then on':
     'Pencere açılmaz. Açık olanlar o andan itibaren paylaşılır',
-  Server: 'Sunucu',
   Log: 'Günlük',
   'What happened, for whoever helps you when something does not work. It has addresses in it, and no passwords':
     'Bir şey çalışmadığında sana yardım edene göndermek için olan biten. İçinde adresler var, parola yok',
@@ -72,11 +68,9 @@ export const tr: Record<string, string> = {
   'What aperio.yaml or the server says about it': 'aperio.yaml veya sunucu ne diyorsa o',
   // The other settings of a service
   'More settings': 'Diğer ayarlar',
-  'Edit as YAML': 'YAML olarak düzenle',
   'As in aperio.yaml': 'aperio.yaml’daki gibi',
   'What is under the name of the service there, without target, hostname and access':
     'Orada servisin adının altında yazanlar; target, hostname ve access olmadan',
-  'Back to the forms': 'Forma dön',
   Cache: 'Önbellek',
   'The server keeps answers and gives them to the next visitor without asking here':
     'Sunucu yanıtları saklar, sonraki ziyaretçiye bu bilgisayara sormadan verir',
@@ -131,9 +125,6 @@ export const tr: Record<string, string> = {
   'The others see it under this name': 'Diğerleri bunu bu adla görür',
   'Where it is': 'Nerede',
   Kind: 'Türü',
-  'TCP, as most programs': 'TCP, çoğu program',
-  'UDP, as some games': 'UDP, bazı oyunlar',
-  Both: 'İkisi de',
   'Encrypt it so that the server cannot read it': 'Sunucunun da okuyamayacağı şekilde şifrele',
   'Optional. The others need the same one': 'İsteğe bağlı. Diğerlerine de aynısı gerekir',
   'Computers on this server can connect to it when their token allows it. In their Aperio it is under "A shared connection".':
@@ -183,6 +174,69 @@ export const tr: Record<string, string> = {
   Share: 'Paylaş',
   Save: 'Kaydet',
   'Change what is shared': 'Paylaşılanı değiştir',
+  // Servers
+  'Your servers': 'Sunucuların',
+  'Another server': 'Başka bir sunucu',
+  'Leave it empty to keep the one there is': 'Mevcut olan kalsın istersen boş bırak',
+  'Through a proxy': 'Proxy üzerinden',
+  'Address of the proxy': 'Proxy adresi',
+  'Only for a network that has no other way out, as in some offices':
+    'Yalnızca başka çıkışı olmayan ağlar için, bazı ofislerdeki gibi',
+  'Or make a token on the dashboard and press "Open in Aperio Desktop" there.':
+    'Veya panelde bir token oluşturup oradaki "Aperio Desktop’ta aç" düğmesine bas.',
+  'You are signed in to this server already. Use the new token from now on?':
+    'Bu sunucuda zaten oturumun açık. Bundan sonra yeni token kullanılsın mı?',
+  'Sign this computer in to this server? Only do it if you have just asked for it.':
+    'Bu bilgisayarla bu sunucuya giriş yapılsın mı? Yalnızca az önce sen istediysen onayla.',
+  Close: 'Kapat',
+  'Use the new token': 'Yeni token’ı kullan',
+  'Sign in': 'Giriş yap',
+  'Sign out': 'Çıkış yap',
+  'Signing out…': 'Çıkış yapılıyor…',
+  'Sign out of {server}? Everything set up for it is deleted, and you need the token to come back.':
+    '{server} sunucusundan çıkılsın mı? Onun için ayarladığın her şey silinir, geri dönmek için token gerekir.',
+  // While something is being done
+  'One moment…': 'Bir saniye…',
+  'Your security software may be looking at Aperio first. It does that once.':
+    'Güvenlik yazılımın önce Aperio’yu inceliyor olabilir. Bunu bir kez yapar.',
+  'Checking your file…': 'Dosyan kontrol ediliyor…',
+  'Checking the settings…': 'Ayarlar kontrol ediliyor…',
+  'Opening a port on the server…': 'Sunucuda port açılıyor…',
+  // Notifications
+  'Tell me when something stops working': 'Bir şey çalışmayınca haber ver',
+  'As a notification, when this window is not in front':
+    'Bu pencere önde değilken bildirim olarak',
+  'The program behind it is not running any more.': 'Arkasındaki program artık çalışmıyor.',
+  'The connection to the server is lost. It is tried again and again.':
+    'Sunucuyla bağlantı koptu. Yeniden bağlanmaya çalışılıyor.',
+  'The computer that shares it is not connected any more.':
+    'Bunu paylaşan bilgisayar artık bağlı değil.',
+  'It works again.': 'Yeniden çalışıyor.',
+  // Requests
+  'Last requests': 'Son istekler',
+  'Nobody has asked for anything yet. What the server answers from its cache is not listed.':
+    'Henüz kimse bir şey istemedi. Sunucunun önbellekten verdikleri burada görünmez.',
+  // A folder
+  'It is a single-page app': 'Tek sayfalık uygulama (SPA)',
+  'Every address in it opens index.html, as React, Vue and the like expect':
+    'İçindeki her adres index.html’i açar; React, Vue ve benzerleri bunu bekler',
+  'Page for what is not found': 'Bulunamayanlar için sayfa',
+  'A file of this folder. Without one the browser shows its own':
+    'Bu klasördeki bir dosya. Boşsa tarayıcı kendininkini gösterir',
+  // A public port
+  'Most programs use TCP, and some games UDP': 'Çoğu program TCP, bazı oyunlar UDP kullanır',
+  'Open to people without Aperio': 'Aperio’su olmayanlara da açık',
+  'A port of the server leads here, for a game your friends join':
+    'Sunucunun bir portu buraya gelir; arkadaşlarının katılacağı oyun için',
+  'Port on the server': 'Sunucudaki port',
+  Any: 'Fark etmez',
+  'Address people use': 'Bağlanacakları adres',
+  'The server’s': 'Sunucununki',
+  'The port has to be open in the firewall of the server too. If the server is behind Cloudflare or another CDN, enter its real address: they pass on websites only.':
+    'Portun sunucunun güvenlik duvarında da açık olması gerekir. Sunucu Cloudflare gibi bir CDN arkasındaysa gerçek adresini yaz, onlar yalnızca siteleri geçirir.',
+  'Anybody who finds the port can connect. Only share what asks for a password itself, or does no harm.':
+    'Portu bulan herkes bağlanabilir. Yalnızca kendisi parola soran veya zararı olmayan bir şeyi paylaş.',
+  Forms: 'Form',
   // The icon beside the clock
   'Open Aperio': "Aperio'yu aç",
   Quit: 'Çıkış',
@@ -240,6 +294,9 @@ export const tr: Record<string, string> = {
   'Enter your token.': 'Token’ını yaz.',
   'Give it a name.': 'Bir ad ver.',
   'Choose a program, or enter its port.': 'Bir program seç veya portunu yaz.',
+  'There is no such page in this folder.': 'Bu klasörde böyle bir sayfa yok.',
+  'This link does not work. Make a new token on the dashboard and try again.':
+    'Bu link çalışmıyor. Panelde yeni bir token oluşturup tekrar dene.',
   'That folder does not exist any more.': 'Bu klasör artık yok.',
   'Enter a user name and a password.': 'Kullanıcı adı ve parola yaz.',
   'A user name cannot contain ":", and neither one can contain "${".':
