@@ -56,6 +56,7 @@ fn no_cli() -> CliArgs {
     mode: CliMode::Run,
     target: None,
     local_port: None,
+    events: false,
     opts: CommonOpts::default(),
   }
 }
@@ -247,6 +248,13 @@ fn the_positional_target_is_normalized() {
 }
 
 #[test]
+fn events_are_off_unless_asked_for() {
+  let events = |args: &[&str]| cli_to_args(Cli::try_parse_from(args).unwrap()).events;
+  assert!(!events(&["aperio-client", "3000"]));
+  assert!(events(&["aperio-client", "--events", "--config", "x.yaml"]));
+}
+
+#[test]
 fn bind_takes_tunnel_names() {
   let cli = Cli::try_parse_from(["aperio-client", "bind", "pg_main", "acme@redis"]).unwrap();
   let args = cli_to_args(cli);
@@ -344,6 +352,7 @@ fn test_resolve_settings_layering() {
     mode: CliMode::Run,
     target: Some("http://localhost:9999".to_string()),
     local_port: None,
+    events: false,
     opts: CommonOpts {
       server_token: Some("apr_cli".to_string()),
       ..Default::default()

@@ -31,6 +31,7 @@ fn settings() -> ClientSettings {
     mode: crate::config::CliMode::Run,
     target: None,
     local_port: None,
+    events: false,
     opts: Default::default(),
   };
   crate::config::resolve_settings(&cli, &Default::default(), &Default::default()).unwrap()

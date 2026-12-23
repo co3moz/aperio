@@ -725,14 +725,27 @@ impl Dispatch<'_> {
                                   }
                                   TunnelMessage::HostnameAssigned { hostname } => {
                                       info!("[{}] Server assigned hostname to this client: {}", label(), hostname);
+                                      events::emit(|| Event::HostnameAssigned {
+                                          services: set
+                                              .borrow()
+                                              .current
+                                              .iter()
+                                              .map(|c| c.runtime.spec.label())
+                                              .collect(),
+                                          hostname: hostname.clone(),
+                                      });
                                   }
                                   TunnelMessage::Notice { service, message } => {
                                       // Said here as well as in the server's log, which is
                                       // not where the person editing this file is looking.
                                       match service {
-                                          Some(name) => warn!("[{}] The server says, about {}: {}", label(), name, message),
+                                          Some(ref name) => warn!("[{}] The server says, about {}: {}", label(), name, message),
                                           None => warn!("[{}] The server says: {}", label(), message),
                                       }
+                                      events::emit(|| Event::Notice {
+                                          service: service.clone(),
+                                          message: message.clone(),
+                                      });
                                   }
                                   TunnelMessage::AuthAsk {
                                       id,

@@ -130,7 +130,7 @@ pub(crate) struct Carried {
 /// closes what this replaces, and for whatever waits on it by `depends_on`.
 struct Up {
   _pool: PoolConnection,
-  _ready: Option<Ready>,
+  _ready: Ready,
 }
 
 /// One connection's place in [`Shared::ready_services`]. Counted by name, so
@@ -173,12 +173,7 @@ impl Carried {
     if up.is_none() {
       *up = Some(Up {
         _pool: self.runtime.spec.pool_load.connection_up(),
-        _ready: self
-          .runtime
-          .spec
-          .name
-          .as_deref()
-          .map(|name| Ready::new(shared, name)),
+        _ready: Ready::new(shared, &self.runtime.spec.label()),
       });
     }
   }

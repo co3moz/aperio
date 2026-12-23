@@ -136,6 +136,30 @@ Attach editor autocomplete in `.vscode/settings.json`:
 
 `aperio-server.schema.json` describes the settings themselves, which is what sits *under* `settings:` in a `server-init.yaml`. Attached to that file, an editor marks `settings:` as unknown, so validate it with `aperio-server check server-init.yaml` instead.
 
+### Running the Client from Another Program
+
+With `--events` the client reports to a program instead of a person, one JSON object a line on stdout. The log goes to stderr.
+
+```bash
+aperio-client --events --config aperio.yaml
+```
+
+| `event` | Meaning | Fields |
+| --- | --- | --- |
+| `configured` | The configuration in force, at the start and after a reload | `version`, `services` (`name`, `hostnames`) |
+| `config_rejected` | A changed configuration was not taken; the previous one goes on | `message` |
+| `connecting` | A connection is being opened | `services`, `server` |
+| `up`, `down` | Visitors reach the service, or no longer do | `service` |
+| `hostname_assigned` | The server gave the connection a hostname (`routing.random_subdomain`) | `services`, `hostname` |
+| `refused` | It could not connect, and tries again | `services`, `reason`, `message` |
+| `notice` | Something the server says about this configuration | `service`, `message` |
+
+`reason` is one of `token`, `full`, `release`, `modules`, `access`, `answer` (another HTTP answer) and `unreachable`. Ignore events and fields you do not know; later releases may add some.
+
+- **Commands** go to stdin, one a line: `reload` reads the configuration file now instead of within five seconds, `stop` finishes what is open and exits.
+- **The end of stdin stops the client too**, so it is gone when the program that started it is.
+- **`aperio-client --events check`** tries the server and the token once. It prints `accepted` (with `server_version`) or `refused`, and exits with `0` or `1`.
+
 ## Server Configuration
 
 ### Boot Environment

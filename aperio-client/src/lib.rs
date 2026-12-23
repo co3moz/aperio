@@ -13,6 +13,7 @@ mod config;
 mod dial;
 mod e2e;
 mod egress;
+mod events;
 mod flow;
 mod forward_ask;
 mod health_report;
@@ -125,6 +126,20 @@ where
   .await
 }
 
+/// Says which services the configuration in force has.
+fn report_configured(specs: &[service::ServiceSpec]) {
+  events::emit(|| events::Event::Configured {
+    version: env!("CARGO_PKG_VERSION"),
+    services: specs
+      .iter()
+      .map(|s| events::Service {
+        name: s.label(),
+        hostnames: s.hostnames.clone(),
+      })
+      .collect(),
+  });
+}
+
 /// Entry point for the Aperio client, called by the thin binary in
 /// `main.rs`. Resolves the layered configuration, runs the connections that
 /// serve it, and supervises them: a config-file change re-resolves everything
@@ -190,11 +205,27 @@ pub async fn run() {
       !std::io::stdout().is_terminal()
     }
   };
+  // Events are for a client that serves, and for asking whether it could.
+  let events_mode = cli.events && matches!(cli.mode, CliMode::Run | CliMode::Check);
   if api_mode {
     tracing_subscriber::fmt()
       .compact()
       .with_target(false)
       .with_writer(std::io::stderr)
+      .with_env_filter(log_filter)
+      .init();
+  } else if events_mode {
+    events::enable();
+    tracing_subscriber::fmt()
+      .json()
+      .with_current_span(false)
+      .with_span_list(false)
+      .flatten_event(true)
+      .with_writer(std::io::stderr)
+      // A line that cannot be written is reported on stderr by default, and
+      // this one could not be because stderr is gone: the report would panic
+      // in whatever task was logging, such as the one carrying out the stop.
+      .log_internal_errors(false)
       .with_env_filter(log_filter)
       .init();
   } else if json_logs {
@@ -271,6 +302,12 @@ pub async fn run() {
 
   // Diagnostics mode reports missing config instead of exiting on it.
   if let CliMode::Check = cli.mode {
+    if events_mode {
+      let answer = check::check_connection(&settings).await;
+      let accepted = matches!(answer, events::Event::Accepted { .. });
+      events::emit(|| answer);
+      std::process::exit(i32::from(!accepted));
+    }
     run_check(&settings, cli.opts.config.as_deref()).await;
   }
 
@@ -362,6 +399,7 @@ pub async fn run() {
   for spec in &specs {
     log_spec(spec);
   }
+  report_configured(&specs);
 
   // Graceful shutdown state: a signal marks the client as draining, the
   // server is notified, and the process exits once in-flight work finishes.
@@ -431,6 +469,10 @@ pub async fn run() {
       shutting_down.store(true, Ordering::SeqCst);
       shutdown_notify.notify_waiters();
     });
+  }
+
+  if events_mode {
+    tokio::spawn(events::follow_services(shared.ready_services.subscribe()));
   }
 
   // Idle retirement (`idle_timeout`): once this client has served a request
@@ -507,6 +549,24 @@ pub async fn run() {
     .clone()
     .unwrap_or_else(|| "aperio.yaml".to_string());
   let (reload_tx, mut reload_rx) = watch::channel(0u64);
+  if events_mode {
+    let mut commands = events::commands();
+    let reload_tx = reload_tx.clone();
+    let shutting_down = shared.shutting_down.clone();
+    let shutdown_notify = shared.shutdown_notify.clone();
+    tokio::spawn(async move {
+      while let Some(command) = commands.recv().await {
+        match command {
+          events::Command::Reload => reload_tx.send_modify(|generation| *generation += 1),
+          events::Command::Stop => {
+            shutting_down.store(true, Ordering::SeqCst);
+            shutdown_notify.notify_waiters();
+            info!("Asked to stop: draining before exit...");
+          }
+        }
+      }
+    });
+  }
   if std::path::Path::new(&config_path).exists() {
     let watch_path = config_path.clone();
     // Every file that contributed, so editing an included fragment is a
@@ -582,30 +642,33 @@ pub async fn run() {
       config::parse_config_tree(std::path::Path::new(&config_path)).map(|(cfg, _)| cfg);
     match reloaded {
       Ok(new_file_cfg) => {
+        let rejected = |e: &dyn std::fmt::Display| {
+          warn!(
+            "Config reload from {} produced an invalid configuration ({}); keeping previous",
+            config_path, e
+          );
+          events::emit(|| events::Event::ConfigRejected {
+            message: e.to_string(),
+          });
+        };
         let home = match load_home_config() {
           Ok(home) => home,
           Err(e) => {
-            warn!("Config reload: {}; keeping previous", e);
+            rejected(&e);
             continue;
           }
         };
         let mut s = match resolve_settings(&cli, &home, &new_file_cfg) {
           Ok(s) => s,
           Err(e) => {
-            warn!(
-              "Config reload from {} produced an invalid configuration ({}); keeping previous",
-              config_path, e
-            );
+            rejected(&e);
             continue;
           }
         };
         let serve_needed = match apply_serve_mode(&mut s, &mut serve_started).await {
           Ok(needed) => needed,
           Err(e) => {
-            warn!(
-              "Config reload from {} produced an invalid configuration ({}); keeping previous",
-              config_path, e
-            );
+            rejected(&e);
             continue;
           }
         };
@@ -648,17 +711,20 @@ pub async fn run() {
             for spec in new_specs.iter().filter(|s| applied.touched(&s.label())) {
               log_spec(spec);
             }
+            report_configured(&new_specs);
           }
-          Err(e) => warn!(
-            "Config reload from {} produced an invalid configuration ({}); keeping previous",
-            config_path, e
-          ),
+          Err(e) => rejected(&e),
         }
       }
-      Err(e) => warn!(
-        "Config reload from {} failed ({}); keeping previous configuration",
-        config_path, e
-      ),
+      Err(e) => {
+        warn!(
+          "Config reload from {} failed ({}); keeping previous configuration",
+          config_path, e
+        );
+        events::emit(|| events::Event::ConfigRejected {
+          message: e.to_string(),
+        });
+      }
     }
   }
   fleet.wait().await;

@@ -68,6 +68,7 @@ use tokio_tungstenite::tungstenite::{
 };
 use tracing::{error, info, warn};
 
+use crate::events::{self, Event, Reason};
 use crate::protocol::{
   FRAME_REQUEST_CHUNK, FRAME_REQUEST_FULL, FRAME_REQUEST_FULL_ZLIB, FRAME_RESPONSE_FULL,
   FRAME_RESPONSE_FULL_ZLIB, PROTOCOL_VERSION, TunnelDecl, TunnelMessage, compress_frame,
@@ -124,6 +125,14 @@ pub(crate) async fn run_service(connection: Connection) {
   let runtimes = Arc::new(std::sync::Mutex::new(Runtimes::default()));
   let named = members.clone();
   let label = || label_of(named.borrow().iter().map(|m| &m.spec));
+  let labels = || -> Vec<String> { named.borrow().iter().map(|m| m.spec.label()).collect() };
+  let refused = |reason: Reason, message: &dyn std::fmt::Display| {
+    events::emit(|| Event::Refused {
+      services: labels(),
+      reason,
+      message: message.to_string(),
+    });
+  };
 
   // Reconnection Loop. Retries use exponential backoff with jitter so that a
   // fleet of clients does not stampede the server after a restart; the
@@ -171,6 +180,10 @@ pub(crate) async fn run_service(connection: Connection) {
       label(),
       current_ws
     );
+    events::emit(|| Event::Connecting {
+      services: labels(),
+      server: current_ws.clone(),
+    });
 
     let ws_req_result = current_ws.into_client_request();
     let ws_req = match ws_req_result {
@@ -232,8 +245,9 @@ pub(crate) async fn run_service(connection: Connection) {
             // The same rule from this end: a server on another minor is not
             // served. Retried rather than given up, so the service comes back
             // by itself once the server is upgraded.
-            if let Some(refused) = crate::dial::unpaired_server(&response) {
-              error!("[{}] Refusing to serve: {}", label(), refused);
+            if let Some(unpaired) = crate::dial::unpaired_server(&response) {
+              error!("[{}] Refusing to serve: {}", label(), unpaired);
+              refused(Reason::Release, &unpaired);
               break 'connection;
             }
             // Warn when a module this client asks for as optional is not
@@ -325,6 +339,10 @@ pub(crate) async fn run_service(connection: Connection) {
               warn!(
                 "[{}] No service on this connection can be served by this server. Retrying.",
                 label()
+              );
+              refused(
+                Reason::Access,
+                &"the server takes none of the visitor gates configured here",
               );
               break 'connection;
             }
@@ -526,6 +544,7 @@ pub(crate) async fn run_service(connection: Connection) {
                   label(),
                   code
                 );
+                refused(Reason::Token, &format_args!("HTTP {code}"));
               } else if code == 503 && yields_when_full {
                 warn!(
                   "[{}] The server has no room for another connection (HTTP 503); this one \
@@ -545,6 +564,7 @@ pub(crate) async fn run_service(connection: Connection) {
                   "[{}] The server refused this connection as full (HTTP 503); retrying shortly.",
                   label()
                 );
+                refused(Reason::Full, &"HTTP 503");
               } else if code == 426 {
                 // The pairing gate. Its whole value is the sentence in the
                 // body, which names both releases and which side to upgrade,
@@ -558,6 +578,7 @@ pub(crate) async fn run_service(connection: Connection) {
                   .filter(|d| !d.is_empty())
                   .unwrap_or("this client and this server are not a supported pairing");
                 error!("[{}] Refused by the server: {}", label(), detail);
+                refused(Reason::Release, &detail);
               } else if code == 424 {
                 let detail = resp
                   .body()
@@ -571,21 +592,25 @@ pub(crate) async fn run_service(connection: Connection) {
                   label(),
                   detail
                 );
+                refused(Reason::Modules, &detail);
               } else {
                 error!(
                   "[{}] Server rejected the connection with HTTP {}.",
                   label(),
                   code
                 );
+                refused(Reason::Answer, &format_args!("HTTP {code}"));
               }
             } else {
               error!("[{}] Failed to connect to server: {}.", label(), e);
+              refused(Reason::Unreachable, &e);
             }
           }
         }
       }
       Err(e) => {
         error!("WebSocket configuration request building error: {}", e);
+        refused(Reason::Unreachable, &e);
       }
     }
 

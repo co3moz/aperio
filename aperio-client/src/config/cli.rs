@@ -23,6 +23,13 @@ pub(crate) struct Cli {
   /// services come from a config file or the environment.
   target: Option<String>,
 
+  /// For a program that runs this client: report what changes as JSON lines on
+  /// stdout, log to stderr, and take `reload` and `stop` on stdin, whose end
+  /// stops the client too. `--events check` answers in one line whether the
+  /// server takes the token
+  #[arg(long)]
+  events: bool,
+
   #[command(subcommand)]
   command: Option<Command>,
 
@@ -163,6 +170,8 @@ pub(crate) struct CliArgs {
   /// bare hostname → http:// URL).
   pub(crate) target: Option<String>,
   pub(crate) local_port: Option<u16>,
+  /// `--events`: a program runs this client; see [`crate::events`].
+  pub(crate) events: bool,
   pub(crate) opts: CommonOpts,
 }
 
@@ -265,6 +274,7 @@ pub(crate) fn cli_to_args(cli: Cli) -> CliArgs {
     mode,
     target: target.as_deref().map(normalize_target),
     local_port,
+    events: cli.events,
     opts: cli.opts,
   }
 }

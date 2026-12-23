@@ -6,6 +6,10 @@ project follows semantic versioning per release tag.
 
 ## [Unreleased]
 
+### Added
+
+- **Another program can run the client with `--events`.** `aperio-client --events` writes one line of JSON to stdout for everything that changes: a service that is up or down, the hostname the server assigned, why a connection was refused. The log goes to stderr. It takes `reload` and `stop` on stdin, and stops by itself when that stdin closes, so it does not outlive a program that crashed. `aperio-client --events check` answers in one line whether a server takes a token.
+
 ### Fixed
 
 - **`aperio-client check` no longer blames the server's release for a wrong token.** A server tells its release only to a token it knows, so with a mistyped one the check also reported a server from before 0.13.0 and advised upgrading it. It now says that the release was not reported, and leaves the verdict to the token check.
