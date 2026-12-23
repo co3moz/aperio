@@ -4,8 +4,8 @@ name: Release
 # builds prebuilt binaries for every supported platform, attaches them to a
 # GitHub Release, and publishes the multi-arch Docker images. Asset names are
 # versionless so install.sh can always use the stable
-# `releases/latest/download/...` URLs, except for the installer of Aperio
-# Desktop: that one is for people, who look at what they downloaded. The Docker
+# `releases/latest/download/...` URLs, except for the installers of Aperio
+# Desktop: those are for people, who look at what they downloaded. The Docker
 # images reuse the Linux binaries this same run already built (see the `docker`
 # job) instead of recompiling the Rust code a second time.
 #
@@ -283,6 +283,71 @@ jobs:
           path: dist-pkg/*
           retention-days: 1
 
+  # The same for the Mac: one .dmg for Apple's processors and Intel's, around
+  # the two clients that were just built for them.
+  desktop-mac:
+    name: Build Aperio Desktop (Mac)
+    runs-on: macos-latest
+    needs: [build]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Download the client for Apple's processors
+        uses: actions/download-artifact@v4
+        with:
+          name: pkg-aarch64-apple-darwin
+          path: pkg
+
+      - name: Download the client for Intel's
+        uses: actions/download-artifact@v4
+        with:
+          name: pkg-x86_64-apple-darwin
+          path: pkg
+
+      # What scripts/stage-client.mjs does, with the clients that are there.
+      - name: Put the clients where the app takes them from
+        run: |
+          binaries=aperio-desktop/src-tauri/binaries
+          mkdir -p "$binaries"
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            tar -xzf "pkg/aperio-client-${target}.tar.gz" -C "$binaries"
+            mv "$binaries/aperio-client" "$binaries/aperio-client-${target}"
+          done
+          lipo -create -output "$binaries/aperio-client-universal-apple-darwin" \
+            "$binaries/aperio-client-aarch64-apple-darwin" "$binaries/aperio-client-x86_64-apple-darwin"
+
+      - name: Build the .dmg
+        working-directory: aperio-desktop
+        run: |
+          npm ci --legacy-peer-deps
+          npm test
+          npx tauri build --target universal-apple-darwin
+
+      - name: Package (.dmg)
+        run: |
+          dmg="Aperio_${RELEASE_TAG#v}_universal.dmg"
+          mkdir -p dist-pkg
+          cp "aperio-desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/${dmg}" dist-pkg/
+          (cd dist-pkg && shasum -a 256 "${dmg}" > "${dmg}.sha256")
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-desktop-universal-apple-darwin
+          path: dist-pkg/*
+          retention-days: 1
+
   schema:
     name: Generate config schema
     runs-on: ubuntu-24.04
@@ -427,10 +492,10 @@ jobs:
   release:
     name: Publish GitHub Release
     runs-on: ubuntu-24.04
-    needs: [build, schema, desktop]
-    # Waited for, so that the installer is under the same checksums and the
-    # same signature as the rest, and done without when its build fails: that
-    # is no reason to hold back the server and the client.
+    needs: [build, schema, desktop, desktop-mac]
+    # The app is waited for, so that its installers are under the same checksums
+    # and the same signature as the rest, and done without when its build fails:
+    # that is no reason to hold back the server and the client.
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.schema.result == 'success' }}
     permissions:
       contents: write
@@ -493,12 +558,13 @@ jobs:
           fi
           ls -R dist-pkg
 
-      # Homebrew formulae and Scoop manifests, rendered from the assets that
-      # were just downloaded. They are attached to the
-      # release, which is what makes them usable with no tap and no bucket:
+      # Homebrew formulae, the cask of the app and Scoop manifests, rendered from
+      # the assets that were just downloaded. They are attached to the release,
+      # which is what makes Scoop's usable with no bucket:
       #
-      #   brew install --formula https://github.com/co3moz/aperio/releases/latest/download/aperio-client.rb
       #   scoop install https://github.com/co3moz/aperio/releases/latest/download/aperio-client.json
+      #
+      # Homebrew 7 installs from a tap only, which the next step is for.
       #
       # Rendered before the checksum step on purpose, so they end up in
       # SHA256SUMS and under the same signature as everything else.
@@ -523,12 +589,14 @@ jobs:
             exit 0
           fi
           git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" tap
-          mkdir -p tap/Formula
+          mkdir -p tap/Formula tap/Casks
           cp dist-pkg/aperio-client.rb dist-pkg/aperio-server.rb tap/Formula/
+          # Without one the tap keeps the app of the release before.
+          if [ -f dist-pkg/aperio.rb ]; then cp dist-pkg/aperio.rb tap/Casks/; fi
           cd tap
           git config user.name "aperio release"
           git config user.email "noreply@github.com"
-          git add Formula
+          git add Formula Casks
           if git diff --cached --quiet; then
             echo "Tap already at ${RELEASE_TAG}."
             exit 0
@@ -571,6 +639,7 @@ jobs:
             dist-pkg/**/*.tar.gz
             dist-pkg/**/*.zip
             dist-pkg/**/*.exe
+            dist-pkg/**/*.dmg
             dist-pkg/**/*.deb
             dist-pkg/**/*.rpm
             dist-pkg/SHA256SUMS

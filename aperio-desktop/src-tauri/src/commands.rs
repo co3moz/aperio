@@ -349,12 +349,14 @@ pub fn open_service(
 pub fn open_download(handle: AppHandle, version: String) -> Answer<()> {
   let version = aperio_config::pairing::Version::parse(&version)?;
   let releases = "https://github.com/co3moz/aperio/releases";
-  // What there is for a Mac is for the person to see.
-  let url = match cfg!(windows) {
-    true => format!("{releases}/download/v{version}/Aperio_{version}_x64-setup.exe"),
-    false => format!("{releases}/tag/v{version}"),
+  let file = match cfg!(windows) {
+    true => "x64-setup.exe",
+    false => "universal.dmg",
   };
-  open(&handle, &url)
+  open(
+    &handle,
+    &format!("{releases}/download/v{version}/Aperio_{version}_{file}"),
+  )
 }
 
 fn open(handle: &AppHandle, url: &str) -> Answer<()> {

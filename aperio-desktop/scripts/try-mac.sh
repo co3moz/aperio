@@ -148,4 +148,39 @@ osascript -e 'tell application "Aperio" to quit' || fail 'it does not take being
 wait_for 'its clients are gone' no_client
 wait_for 'the folder is not shared any more' not_shared
 
+if command -v brew >/dev/null; then
+  say 'The same with Homebrew, from a tap of its own'
+  export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1
+  brew --version | head -1
+  rm -rf "$app"
+  version=$(basename "$dmg" | cut -d_ -f2)
+  mkdir -p "$work/assets" "$work/rendered"
+  # The script renders all of a release. Only the cask is tried here.
+  for bin in aperio-client aperio-server; do
+    for file in {aarch64,x86_64}-{apple-darwin,unknown-linux-gnu}.tar.gz x86_64-pc-windows-msvc.zip; do
+      printf '%064d  -\n' 0 >"$work/assets/$bin-$file.sha256"
+    done
+  done
+  shasum -a 256 "$dmg" >"$work/assets/$(basename "$dmg").sha256"
+  "$(dirname "$0")/../../tools/packaging/render-manifests.sh" "$version" "$work/assets" "$work/rendered" >/dev/null
+  brew tap-new --no-git aperio/trial >/dev/null
+  tap=$(brew --repository aperio/trial)
+  mkdir -p "$tap/Casks"
+  cp "$work/rendered/aperio.rb" "$tap/Casks/aperio.rb"
+  brew style "$tap/Casks/aperio.rb" || fail 'Homebrew does not like how the cask is written'
+  # From here rather than from a release that is not out yet.
+  file_url="file://$(cd "$(dirname "$dmg")" && pwd)/$(basename "$dmg")"
+  sed -i '' "s|^  url \".*|  url \"$file_url\"|" "$tap/Casks/aperio.rb"
+  brew install --cask aperio/trial/aperio || fail 'brew does not install it'
+  if xattr -lr "$app" | grep -q com.apple.quarantine; then fail 'it still has the mark of a download'; fi
+  open "$app"
+  wait_for 'it opens without a question' windows 1
+  sleep 3
+  picture 4-brew
+  brew uninstall --cask aperio/trial/aperio || fail 'brew does not remove it'
+  [ ! -e "$app" ] || fail 'the app is still there'
+  wait_for 'nothing of it runs any more' no_client
+  brew untap aperio/trial >/dev/null
+fi
+
 say 'It works'
