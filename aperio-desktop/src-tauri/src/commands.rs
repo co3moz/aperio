@@ -8,7 +8,7 @@ use crate::app::{App, View, lock};
 use crate::settings::import::{self, Imported};
 use crate::settings::plan::to_yaml;
 use crate::settings::{Account, Connection, Offer, Refused, Server, Service, refused, server_url};
-use crate::{TrayMenu, ports};
+use crate::{TrayMenu, ports, store};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Manager, State};
@@ -372,12 +372,10 @@ pub fn notify(handle: AppHandle, app: State<'_, App>, title: String, body: Strin
   let window = handle.get_webview_window("main");
   let looking = window.is_some_and(|w| w.is_focused().unwrap_or(false));
   if app.settings().notifications && !looking {
-    let shown = handle
-      .notification()
-      .builder()
-      .title(title)
-      .body(body)
-      .show();
+    let shown = store::notify(&title, &body).unwrap_or_else(|| {
+      let notification = handle.notification().builder().title(title).body(body);
+      notification.show().map_err(|why| why.to_string())
+    });
     if let Err(why) = shown {
       app
         .log
@@ -403,18 +401,25 @@ pub struct About {
   version: &'static str,
   /// Whether it starts with the computer.
   autostart: bool,
+  /// Whether the Microsoft Store keeps it up to date.
+  from_store: bool,
 }
 
 #[tauri::command(async)]
 pub fn about(handle: AppHandle) -> About {
   About {
     version: env!("CARGO_PKG_VERSION"),
-    autostart: handle.autolaunch().is_enabled().unwrap_or(false),
+    autostart: store::autostart()
+      .unwrap_or_else(|| handle.autolaunch().is_enabled().unwrap_or(false)),
+    from_store: store::is_from_store(),
   }
 }
 
 #[tauri::command(async)]
 pub fn set_autostart(handle: AppHandle, on: bool) -> Answer<()> {
+  if let Some(set) = store::set_autostart(on) {
+    return Ok(set?);
+  }
   let start = handle.autolaunch();
   let set = if on { start.enable() } else { start.disable() };
   Ok(set.map_err(|e| e.to_string())?)

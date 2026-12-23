@@ -253,7 +253,8 @@ function useUpdate(account: string | undefined): string | null {
     let gone = false
     const look = async () => {
       const [about, release] = await Promise.all([api.about(), accountApi(account).serverRelease()])
-      const found = await findUpdate(about.version, release)
+      // The Store brings its own, and may be a day or two behind.
+      const found = about.from_store ? null : await findUpdate(about.version, release)
       if (!gone) setUpdate(found)
     }
     // Without a connection there is nothing to have either.

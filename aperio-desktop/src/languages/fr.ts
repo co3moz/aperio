@@ -305,6 +305,8 @@ export const fr: Record<string, string> = {
   'There is no such page in this folder.': 'Cette page n’existe pas dans ce dossier.',
   'This link does not work. Make a new token on the dashboard and try again.':
     'Ce lien ne fonctionne pas. Créez un nouveau token dans le tableau de bord et réessayez.',
+  'This was switched off in the settings of Windows. Switch it on there, under Apps, Startup.':
+    'Cela a été désactivé dans les paramètres de Windows. Réactivez-le là-bas, sous Applications, Démarrage.',
   'That folder does not exist any more.': 'Ce dossier n’existe plus.',
   'Enter a user name and a password.': 'Saisissez un nom d’utilisateur et un mot de passe.',
   'A user name cannot contain ":", and neither one can contain "${".':

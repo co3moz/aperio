@@ -299,6 +299,8 @@ export const tr: Record<string, string> = {
   'There is no such page in this folder.': 'Bu klasörde böyle bir sayfa yok.',
   'This link does not work. Make a new token on the dashboard and try again.':
     'Bu link çalışmıyor. Panelde yeni bir token oluşturup tekrar dene.',
+  'This was switched off in the settings of Windows. Switch it on there, under Apps, Startup.':
+    'Bu, Windows ayarlarından kapatılmış. Oradan aç: Uygulamalar, Başlangıç.',
   'That folder does not exist any more.': 'Bu klasör artık yok.',
   'Enter a user name and a password.': 'Kullanıcı adı ve parola yaz.',
   'A user name cannot contain ":", and neither one can contain "${".':

@@ -172,6 +172,8 @@ export interface Import {
 export interface About {
   version: string
   autostart: boolean
+  /** Whether the Microsoft Store keeps it up to date. */
+  from_store: boolean
 }
 
 export interface Refusal {

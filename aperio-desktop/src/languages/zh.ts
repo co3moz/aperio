@@ -288,6 +288,8 @@ export const zh: Record<string, string> = {
   'There is no such page in this folder.': '此文件夹中没有这个页面。',
   'This link does not work. Make a new token on the dashboard and try again.':
     '此链接无效。请在仪表盘中创建新的 token，然后重试。',
+  'This was switched off in the settings of Windows. Switch it on there, under Apps, Startup.':
+    '此项已在 Windows 设置中关闭。请在“应用”下的“启动”中重新开启。',
   'That folder does not exist any more.': '该文件夹已不存在。',
   'Enter a user name and a password.': '请输入用户名和密码。',
   'A user name cannot contain ":", and neither one can contain "${".':

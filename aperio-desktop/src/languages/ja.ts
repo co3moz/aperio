@@ -298,6 +298,8 @@ export const ja: Record<string, string> = {
   'There is no such page in this folder.': 'このフォルダーにそのページはありません。',
   'This link does not work. Make a new token on the dashboard and try again.':
     'このリンクは使えません。ダッシュボードで新しい token を作成して、もう一度お試しください。',
+  'This was switched off in the settings of Windows. Switch it on there, under Apps, Startup.':
+    'これは Windows の設定でオフになっています。「アプリ」の「スタートアップ」でオンにしてください。',
   'That folder does not exist any more.': 'そのフォルダーはもうありません。',
   'Enter a user name and a password.': 'ユーザー名とパスワードを入力してください。',
   'A user name cannot contain ":", and neither one can contain "${".':

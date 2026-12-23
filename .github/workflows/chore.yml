@@ -3,7 +3,8 @@ name: Chore
 # The by-hand jobs, in one place. Three workflows used to live here as three
 # files, each with its own Run button, its own schedule and its own paths
 # filter, and none of them a gate: the conformance suite, the memory soak
-# and the mutation sweep. A trial of the app for the Mac joined them. They share
+# and the mutation sweep. Trials of the app joined them, for the Mac and for the
+# Microsoft Store. They share
 # nothing at runtime, which is exactly why they can share a file: each is a
 # job below, picked by a checkbox on the Run button, and skipping one costs
 # nothing.
@@ -39,6 +40,10 @@ on:
         default: ""
       desktop_mac:
         description: "Aperio Desktop for the Mac: build the .dmg, install it and use it"
+        type: boolean
+        default: false
+      desktop_store:
+        description: "Aperio Desktop for the Microsoft Store: pack it, install it and use it"
         type: boolean
         default: false
 
@@ -123,6 +128,92 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aperio-desktop-mac-pictures
+          path: pictures
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # Aperio Desktop for the Microsoft Store.
+  #
+  # A package that the Store has not signed yet can only be installed by having
+  # Windows trust another certificate, which is nothing to do to somebody's own
+  # computer. A runner is thrown away afterwards. Microsoft's own checks come
+  # last, the ones a submission goes through first.
+  desktop-store:
+    name: Aperio Desktop for the Microsoft Store
+    if: ${{ inputs.desktop_store }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            aperio-desktop/src-tauri
+
+      - name: Build and pack the app
+        shell: bash
+        working-directory: aperio-desktop
+        run: |
+          npm ci --legacy-peer-deps
+          npm run build
+          npm run pack:msix
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: aperio-desktop-store
+          path: aperio-desktop/src-tauri/target/release/bundle/msix/*.msix
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build a server to use it with
+        shell: bash
+        run: |
+          (cd aperio-dashboard && npm ci)
+          cargo build --locked -p aperio-server --features aperio-server/vendored-openssl
+
+      - name: Install the app and use it
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $package = Get-Item aperio-desktop/src-tauri/target/release/bundle/msix/*.msix
+          aperio-desktop/scripts/try-store.ps1 -Package $package -Server target/debug/aperio-server.exe -Pictures pictures
+
+      - name: Microsoft's own checks
+        if: always()
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $kit = 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe'
+          $package = Get-Item aperio-desktop/src-tauri/target/release/bundle/msix/*.msix
+          New-Item -ItemType Directory -Force pictures | Out-Null
+          & $kit reset
+          & $kit test -appxpackagepath $package.FullName -reportoutputpath "$PWD\pictures\certification.xml"
+          [xml] $report = Get-Content pictures/certification.xml
+          "overall: $($report.REPORT.OVERALL_RESULT)"
+          $report.SelectNodes('//TEST') | ForEach-Object {
+            "{0,-8} {1}" -f $_.RESULT.InnerText, $_.NAME
+            if ($_.RESULT.InnerText -ne 'PASS') { $_.MESSAGES.MESSAGE.TEXT }
+          }
+
+      - name: Upload the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aperio-desktop-store-pictures
           path: pictures
           if-no-files-found: warn
           retention-days: 14

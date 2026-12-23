@@ -1,6 +1,6 @@
 [package]
 name = "aperio-desktop"
-version = "0.14.6"
+version = "0.14.7"
 edition = "2024"
 description = "Aperio for people who do not use a terminal: a window around aperio-client"
 license = "MIT"
@@ -28,6 +28,16 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
 aperio-config = { path = "../../aperio-config" }
 listeners = "0.6"
+
+# What a package of the Microsoft Store asks of Windows itself. The release is
+# the one Tauri brings.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "ApplicationModel",
+  "ApplicationModel_Activation",
+  "Data_Xml_Dom",
+  "UI_Notifications",
+] }
 
 [profile.release]
 strip = true
