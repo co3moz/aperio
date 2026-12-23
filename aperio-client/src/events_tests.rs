@@ -64,6 +64,55 @@ fn a_refusal_is_told_by_its_status() {
   }
 }
 
+/// The desktop app has a sentence for every reason, and shows the bare word
+/// for one it does not know. Asked from here because this is the side a new
+/// reason is added on.
+#[test]
+fn the_desktop_app_has_a_sentence_for_every_reason() {
+  let page = include_str!("../../aperio-desktop/src/reasons.ts");
+  let all = [
+    Reason::Token,
+    Reason::Full,
+    Reason::Release,
+    Reason::Modules,
+    Reason::Access,
+    Reason::Answer,
+    Reason::Unreachable,
+  ];
+  for reason in all {
+    // A reason that is not in the list above does not compile here.
+    match reason {
+      Reason::Token
+      | Reason::Full
+      | Reason::Release
+      | Reason::Modules
+      | Reason::Access
+      | Reason::Answer
+      | Reason::Unreachable => {}
+    }
+    let word = serde_json::to_value(reason).unwrap();
+    let entry = format!("  {}: '", word.as_str().unwrap());
+    assert!(page.contains(&entry), "no sentence for {word}");
+  }
+}
+
+/// The app brings the client of this checkout and shows its own version as if
+/// it were that one's. It is a workspace of its own, which a version bump over
+/// this one does not reach.
+#[test]
+fn the_desktop_app_has_this_release() {
+  let line = format!("version = \"{}\"", env!("CARGO_PKG_VERSION"));
+  for file in [
+    include_str!("../../aperio-desktop/src-tauri/Cargo.toml"),
+    include_str!("../../aperio-desktop/src-tauri/Cargo.lock"),
+  ] {
+    let after = file
+      .split_once("name = \"aperio-desktop\"")
+      .map_or("", |(_, after)| after);
+    assert_eq!(after.lines().nth(1), Some(line.as_str()));
+  }
+}
+
 #[test]
 fn commands_are_read_a_line_at_a_time() {
   assert_eq!(
