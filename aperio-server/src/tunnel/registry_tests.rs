@@ -14,6 +14,7 @@ fn perms(token_id: &str, org: Option<&str>, allow_bind: bool) -> ClientPerms {
     token_id: Some(token_id.to_string()),
     allow_public: false,
     allow_bind,
+    allow_expose: false,
     allow_otel: false,
     topics: Vec::new(),
     org_id: org.map(str::to_string),
@@ -276,6 +277,29 @@ async fn the_listing_folds_a_process_into_one_entry_per_name() {
   let pg = listed.iter().find(|v| v.name == "pg_main").unwrap();
   assert_eq!(pg.paths, 3, "three ways in");
   assert!(pg.available);
+}
+
+#[tokio::test]
+async fn a_client_of_nothing_but_tunnels_is_listed_by_its_own_name() {
+  let state = Arc::new(test_state());
+  insert(&state, "bare", |c| {
+    c.sole_mut().tunnels = vec![decl("minecraft", "tcp")];
+    c.declared_name = Some("living_room".to_string());
+  })
+  .await;
+  insert(&state, "serving", |c| {
+    c.sole_mut().tunnels = vec![decl("pg_main", "tcp")];
+    c.sole_mut().service_name = Some("shop".to_string());
+    c.declared_name = Some("office".to_string());
+  })
+  .await;
+  let listed = visible(&state, &ClientPerms::master()).await;
+  let who = |name: &str| {
+    let view = listed.iter().find(|v| v.name == name).unwrap();
+    view.client_name.clone()
+  };
+  assert_eq!(who("minecraft").as_deref(), Some("living_room"));
+  assert_eq!(who("pg_main").as_deref(), Some("shop"));
 }
 
 #[tokio::test]

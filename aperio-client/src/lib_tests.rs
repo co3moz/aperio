@@ -486,6 +486,32 @@ async fn test_apply_serve_mode_defers_listener_teardown() {
   let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Two sites of one client are rarely both single-page apps.
+#[tokio::test]
+async fn a_folder_is_served_with_its_own_options() {
+  let dir = std::env::temp_dir().join(format!("aperio-serve-own-{}", std::process::id()));
+  std::fs::create_dir_all(&dir).unwrap();
+  std::fs::write(dir.join("404.html"), "gone").unwrap();
+  let (root, page) = (dir.to_string_lossy(), dir.join("404.html"));
+  let root = root.replace('\\', "/");
+  let page = page.to_string_lossy().replace('\\', "/");
+  let mut settings = settings(&format!(
+    "serve_spa: true\nservices:\n  app: {{serve: '{root}'}}\n  \
+     docs: {{serve: '{root}', serve_spa: false, serve_404: '{page}'}}\n"
+  ));
+  let mut started = ServeListeners::new();
+  let needed = apply_serve_mode(&mut settings, &mut started).await.unwrap();
+  let mut options: Vec<_> = needed
+    .iter()
+    .map(|(_, o)| (o.spa, o.not_found_html.as_deref()))
+    .collect();
+  options.sort();
+  assert_eq!(options, [(false, Some(b"gone".as_slice())), (true, None)]);
+  let target = |at: usize| settings.services[at].entry.target.clone();
+  assert_ne!(target(0), target(1));
+  std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[tokio::test]
 async fn test_apply_serve_mode_conflicts() {
   // A service cannot combine serve with a backend target.

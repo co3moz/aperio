@@ -222,6 +222,8 @@ export interface TokenView {
   allow_public: boolean
   allow_server_side: boolean
   allow_bind: boolean
+  /** May open public ports for the tunnels its clients declare. */
+  allow_expose: boolean
   allow_otel: boolean
   /** Topic filters this token may publish to and subscribe to. */
   topics: string[]
@@ -258,6 +260,7 @@ export interface TokenCreatePayload {
   allow_public?: boolean
   allow_server_side?: boolean
   allow_bind?: boolean
+  allow_expose?: boolean
   allow_otel?: boolean
   topics?: string[]
   canary?: boolean
@@ -273,6 +276,7 @@ export interface TokenUpdatePayload {
   allow_public?: boolean
   allow_server_side?: boolean
   allow_bind?: boolean
+  allow_expose?: boolean
   allow_otel?: boolean
   topics?: string[]
   canary?: boolean
@@ -852,6 +856,8 @@ export type ExposeLimits = {
 export interface ExposeSpec {
   org_id: string; tunnel: string; listener: ExposeListener; enabled: boolean
   limits: ExposeLimits; allowed_ips: string[]; advertised_host?: string | null
+  /** The token whose clients alone may serve it: one a client opened itself. */
+  declared_by?: string
 }
 export interface ExposeResource { id: string; revision: number; source: 'api'; spec: ExposeSpec }
 export interface ExposeView extends ExposeResource {

@@ -25,6 +25,14 @@ pub(crate) fn resolve_settings(
   settings_from(assembled)
 }
 
+/// Reads the files again and resolves them the way a start does. Includes are
+/// followed as they are then: a configuration split across files has to reload
+/// as the same configuration, not as its root fragment.
+pub(crate) fn reread_settings(cli: &CliArgs, path: &str) -> Result<ClientSettings, String> {
+  let (file, _) = parse_config_tree(std::path::Path::new(path))?;
+  resolve_settings(cli, &load_home_config()?, &file)
+}
+
 /// The merged configuration in the shape the client runs on.
 pub(crate) fn settings_from(assembled: layers::Assembled) -> Result<ClientSettings, String> {
   let layers::Assembled {

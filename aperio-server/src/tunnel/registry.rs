@@ -320,8 +320,11 @@ async fn collect(state: &Arc<AppState>, include: impl Fn(&ClientPerms) -> bool) 
           .or_else(|| handle.reported_instance_id.clone()),
         // A tunnel belongs to the client *process*, so the name beside it is
         // the process's: every service it carries, rather than whichever one
-        // happens to be first.
-        client_name: handle.process_name(),
+        // happens to be first. A client that only declares tunnels has no
+        // service to be called by, and is called by its own `name:`.
+        client_name: handle
+          .process_name()
+          .or_else(|| handle.declared_name.clone()),
         paths: 1,
         available: usable,
         encrypt: decl.encrypt,

@@ -170,13 +170,14 @@ pub struct FileConfig {
   /// Static-file services: answer a navigation (`Accept: text/html`) that
   /// matches no file with the root `index.html` and status 200, so a
   /// client-side router owns its routes. A missing asset still 404s. Applies
-  /// to every `serve:` directory of this client. Default: `false`.
+  /// to every `serve:` directory of this client whose service does not write
+  /// its own. Default: `false`.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = [true]))]
   pub serve_spa: Option<bool>,
   /// Static-file services: HTML file served with status 404 for misses the
   /// SPA fallback does not cover. Applies to every `serve:` directory of
-  /// this client.
+  /// this client whose service does not write its own.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["./dist/404.html"]))]
   pub serve_404: Option<String>,

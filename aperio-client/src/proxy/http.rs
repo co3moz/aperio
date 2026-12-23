@@ -314,6 +314,7 @@ pub(crate) async fn handle_incoming_request(
       ctx.resilience.record_success();
       let backend_first_byte_us = received_at.elapsed().as_micros() as u64;
       let status = res.status().as_u16();
+      crate::requests::answered(status);
       if declared_oversize(
         &method_str,
         status,

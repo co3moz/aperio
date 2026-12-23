@@ -215,6 +215,7 @@ pub(crate) async fn handle_upgrade_request(
     );
   }
 
+  crate::requests::answered(101);
   // Send UpgradeResponse (101) to server
   let upgrade_resp = TunnelMessage::UpgradeResponse {
     id: stream_id.clone(),
@@ -399,6 +400,7 @@ async fn refuse_upgrade(
   status: u16,
   mut headers: Vec<(String, String)>,
 ) {
+  crate::requests::answered(status);
   headers.push(("content-type".to_string(), "text/plain".to_string()));
   let resp = TunnelMessage::UpgradeResponse {
     id: stream_id.to_string(),

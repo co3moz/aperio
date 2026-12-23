@@ -30,6 +30,7 @@ fn resource(protocol: ExposeProtocol, port: u16) -> ExposeResource {
       limits: ExposeLimits::defaults(protocol),
       allowed_ips: Vec::new(),
       advertised_host: None,
+      declared_by: None,
     },
   }
 }

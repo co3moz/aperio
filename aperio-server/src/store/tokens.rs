@@ -66,6 +66,11 @@ pub struct ApiToken {
   /// them. This is the capability that separates the two.
   #[serde(default)]
   pub allow_bind: bool,
+  /// May clients using this token open public ports for the tunnels they
+  /// declare? Defaults to false. Which ports is not the token's to say: the
+  /// organization's port allocation is, and without one there are none.
+  #[serde(default)]
+  pub allow_expose: bool,
   /// May this token send OpenTelemetry exports through the server's OTel
   /// bridge? Defaults to false, and for the same reason `topics` defaults to
   /// empty: it is a new capability, and one that switches itself on for every
@@ -157,6 +162,7 @@ pub struct TokenSpec {
   pub allow_public: bool,
   pub allow_server_side: bool,
   pub allow_bind: bool,
+  pub allow_expose: bool,
   pub allow_otel: bool,
   /// Routed to only by traffic that opted in.
   pub canary: bool,
@@ -183,6 +189,7 @@ pub struct TokenPatch {
   pub allow_public: Option<bool>,
   pub allow_server_side: Option<bool>,
   pub allow_bind: Option<bool>,
+  pub allow_expose: Option<bool>,
   pub allow_otel: Option<bool>,
   pub canary: Option<bool>,
 }
@@ -286,6 +293,7 @@ impl TokenStore {
       allow_public: spec.allow_public,
       allow_server_side: spec.allow_server_side,
       allow_bind: spec.allow_bind,
+      allow_expose: spec.allow_expose,
       allow_otel: spec.allow_otel,
       topics: spec.topics,
       canary: spec.canary,
@@ -315,6 +323,7 @@ impl TokenStore {
       allow_public,
       allow_server_side,
       allow_bind,
+      allow_expose,
       allow_otel,
       canary,
       topics,
@@ -361,6 +370,9 @@ impl TokenStore {
       }
       if let Some(b) = allow_bind {
         token.allow_bind = b;
+      }
+      if let Some(e) = allow_expose {
+        token.allow_expose = e;
       }
       if let Some(o) = allow_otel {
         token.allow_otel = o;

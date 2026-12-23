@@ -92,6 +92,7 @@ pub(crate) async fn authorize_tunnel_token(
         allow_public: token.allow_public,
         allow_server_side: token.allow_server_side,
         allow_bind: token.allow_bind,
+        allow_expose: token.allow_expose,
         allow_otel: token.allow_otel,
         topics: token.topics.clone(),
         org_id: token.org_id.clone(),

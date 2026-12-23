@@ -181,6 +181,7 @@ async fn expose_on_a_free_port(tunnel: &str) -> aperio_config::expose::ExposeRes
       limits: ExposeLimits::defaults(ExposeProtocol::Tcp),
       allowed_ips: Vec::new(),
       advertised_host: None,
+      declared_by: None,
     },
   }
 }

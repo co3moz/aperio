@@ -109,6 +109,7 @@ Reach private services (databases, SSH, DNS) without publishing them to the web.
    aperio-client bind mongo --server-url https://tunnel.example.com --server-token apr_xxxxxxxx
    # -> Listening on 127.0.0.1:27017 -> tunnel 'mongo'
    ```
+   `aperio-client bind --list` prints the tunnels your token may bind. The local port is the tunnel's own, or another one when a program on your computer already uses it; `binds:` in `aperio.yaml` sets it (`mongo: 37017`).
 
 ![The Tunnels page: declared tunnels with the client that declared each one](images/dashboard-tunnels.png)
 
@@ -119,7 +120,19 @@ Reach private services (databases, SSH, DNS) without publishing them to the web.
 
 ### Public Listeners
 
-To open a public TCP or UDP port directly on `aperio-server` (no binder client needed), create an [expose](modules/transport-and-routing.md#exposes); an [allocation](modules/transport-and-routing.md#exposes-policy) says which ports an organization may use. Both are built in. Remember to publish the TCP/UDP port through your host firewall or Docker.
+To open a public TCP or UDP port directly on `aperio-server` (no binder client needed), create an [expose](modules/transport-and-routing.md#exposes); an [allocation](modules/transport-and-routing.md#exposes-policy) says which ports an organization may use. Both are built in.
+
+A client can also open the port for its own tunnel, with a token that carries `allow_expose` and within the organization's allocation (the master token needs none):
+
+```bash
+aperio-client expose minecraft                 # -> minecraft  tunnel.example.com:25565 (tcp)
+aperio-client expose minecraft --port 20001 --host play.example.com
+aperio-client expose minecraft --close
+```
+
+Without `--port` it is the tunnel's own when that is allocated, else the first free one. The port stays open until it is closed, and only clients of the same token can be behind it. An encrypted tunnel cannot have one. `--host` is the address to tell visitors, for when the server's own name leads to a CDN, which does not relay raw TCP.
+
+Remember to publish the TCP/UDP port through your host firewall or Docker.
 
 ### Preview Environments
 

@@ -23,6 +23,13 @@ pub(crate) struct Cli {
   /// services come from a config file or the environment.
   target: Option<String>,
 
+  /// For a program that runs this client: report what changes as JSON lines on
+  /// stdout, log to stderr, and take `reload` and `stop` on stdin, whose end
+  /// stops the client too. Works with `bind` as well. `--events check` answers
+  /// in one line whether the server takes the token
+  #[arg(long)]
+  events: bool,
+
   #[command(subcommand)]
   command: Option<Command>,
 
@@ -39,7 +46,12 @@ pub(crate) enum Command {
     local_port: u16,
   },
   /// Diagnose configuration and connectivity
-  Check,
+  Check {
+    /// Only read the configuration and say whether a client would start with
+    /// it. Nothing is connected to
+    #[arg(long)]
+    config_only: bool,
+  },
   /// Write the aperio.yaml that means what this command line (and the
   /// environment) says: `aperio-client init 3000 --hostname app.example.com`
   Init {
@@ -62,6 +74,33 @@ pub(crate) enum Command {
   Bind {
     /// Tunnel names (`pg_main`, or `acme@pg_main` for one organization's)
     names: Vec<String>,
+    /// Print the tunnels the token may bind, and bind nothing
+    #[arg(long, conflicts_with = "names")]
+    list: bool,
+  },
+  /// Open a public port on the server for a tunnel this token's clients
+  /// declare, so that anybody can connect to it without a client. The token
+  /// needs `allow_expose`, and the server's organization ports for it
+  Expose {
+    /// The tunnel's name under `tunnels:`
+    #[arg(required_unless_present = "list")]
+    tunnel: Option<String>,
+    /// The port to open (default: the one it has, else the tunnel's own when
+    /// that may be used, else a free one)
+    #[arg(long)]
+    port: Option<u16>,
+    /// The name or address to tell visitors, when it is not the server's
+    #[arg(long, value_name = "HOST")]
+    host: Option<String>,
+    /// Only let this address or network connect; repeatable
+    #[arg(long = "allow-ip", value_name = "IP_OR_CIDR")]
+    allow_ips: Vec<String>,
+    /// Close the tunnel's port instead
+    #[arg(long, conflicts_with_all = ["port", "host", "allow_ips"])]
+    close: bool,
+    /// List the ports this token has open
+    #[arg(long, conflicts_with_all = ["tunnel", "port", "host", "allow_ips", "close"])]
+    list: bool,
   },
   /// Print a shell completion script (bash, zsh, fish, elvish, powershell)
   Completions {
@@ -163,6 +202,8 @@ pub(crate) struct CliArgs {
   /// bare hostname → http:// URL).
   pub(crate) target: Option<String>,
   pub(crate) local_port: Option<u16>,
+  /// `--events`: a program runs this client; see [`crate::events`].
+  pub(crate) events: bool,
   pub(crate) opts: CommonOpts,
 }
 
@@ -172,7 +213,7 @@ pub(crate) enum CliMode {
   /// `aperio-client tcp <local_port>`: local TCP bridge to /aperio/tcp.
   TcpBridge,
   /// `aperio-client check`: configuration & connectivity diagnostics.
-  Check,
+  Check { config_only: bool },
   /// `aperio-client init`: write the file the command line describes.
   Init {
     service: Option<String>,
@@ -191,8 +232,10 @@ pub(crate) enum CliMode {
   Profile(crate::api::ProfileCmd),
   /// `aperio-client bind [name...]`: bind tunnels a peer client declares as
   /// local listeners. Empty when no name was given (the `binds:` section
-  /// drives it).
-  Bind(Vec<String>),
+  /// drives it). With `list`, print what could be bound instead.
+  Bind { names: Vec<String>, list: bool },
+  /// `aperio-client expose`: public ports for this token's own tunnels.
+  Expose(crate::expose::Ask),
 }
 
 /// Interprets a target: a bare port number becomes a localhost URL, a bare
@@ -228,7 +271,7 @@ pub(crate) fn cli_to_args(cli: Cli) -> CliArgs {
   let (mode, local_port) = match cli.command {
     None => (CliMode::Run, None),
     Some(Command::Tcp { local_port }) => (CliMode::TcpBridge, Some(local_port)),
-    Some(Command::Check) => (CliMode::Check, None),
+    Some(Command::Check { config_only }) => (CliMode::Check { config_only }, None),
     Some(Command::Init {
       target: init_target,
       service,
@@ -245,14 +288,37 @@ pub(crate) fn cli_to_args(cli: Cli) -> CliArgs {
         None,
       )
     }
-    Some(Command::Bind { names }) => (
-      CliMode::Bind(
-        names
+    Some(Command::Bind { names, list }) => (
+      CliMode::Bind {
+        names: names
           .into_iter()
           .map(|n| n.trim().to_string())
           .filter(|n| !n.is_empty())
           .collect(),
-      ),
+        list,
+      },
+      None,
+    ),
+    Some(Command::Expose {
+      tunnel,
+      port,
+      host,
+      allow_ips,
+      close,
+      list: _,
+    }) => (
+      CliMode::Expose(match tunnel {
+        None => crate::expose::Ask::List,
+        Some(tunnel) if close => crate::expose::Ask::Close { tunnel },
+        Some(tunnel) => crate::expose::Ask::Open {
+          tunnel,
+          request: aperio_config::expose::OwnExposeRequest {
+            port,
+            advertised_host: host,
+            allowed_ips: allow_ips,
+          },
+        },
+      }),
       None,
     ),
     Some(Command::Completions { shell }) => (CliMode::Completions(shell), None),
@@ -265,6 +331,7 @@ pub(crate) fn cli_to_args(cli: Cli) -> CliArgs {
     mode,
     target: target.as_deref().map(normalize_target),
     local_port,
+    events: cli.events,
     opts: cli.opts,
   }
 }

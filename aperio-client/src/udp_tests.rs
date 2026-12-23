@@ -414,33 +414,17 @@ async fn test_bridge_udp_session_connect_fails() {
 }
 
 #[tokio::test]
-async fn test_run_udp_bind_bind_failure_returns() {
-  init_tracing();
-  let hog = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-  let port = hog.local_addr().unwrap().port();
-  // The port is already bound by `hog`, so run_udp_bind's bind fails and returns.
-  run_udp_bind(
-    "127.0.0.1".to_string(),
-    port,
-    "ws://127.0.0.1:1/aperio/udp".to_string(),
-    "tok".to_string(),
-    Duration::from_secs(1),
-  )
-  .await;
-}
-
-#[tokio::test]
 async fn test_run_udp_bind_creates_and_reuses_session() {
   init_tracing();
   // A real echo server keeps the per-peer bridge (and its session entry)
   // alive, so a second datagram from the same peer reuses it.
   let ws_url = ws_echo_server().await;
-  let port = free_udp_port().await;
+  let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+  let port = socket.local_addr().unwrap().port();
   // Short idle timeout: after the two datagrams the bridge idles out, so the
   // session's cleanup path (remove + log) also runs.
   let handle = tokio::spawn(run_udp_bind(
-    "127.0.0.1".to_string(),
-    port,
+    socket,
     ws_url,
     "tok".to_string(),
     Duration::from_millis(150),

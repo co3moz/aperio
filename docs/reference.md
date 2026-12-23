@@ -42,8 +42,8 @@ What the client as a whole is, and how it reaches its server.
 | `APERIO_SCALING_TARGET_UTILIZATION` | `scaling.target_utilization` | Pool utilization above which the server asks for one more instance, between 0 and 1. Default: `0.8`. |
 | `APERIO_SCALING_URL` | `scaling.url` | Endpoint the server POSTs to when it wants more capacity. HTTPS only unless the server allows plain HTTP; private and loopback addresses are refused, since the caller is a lower-trust credential than an operator. |
 | `APERIO_SCALING_WINDOW` | `scaling.window` | How long utilization must stay above the target before scaling out. Guards against reacting to a single spike. Default: `15s`. |
-| `APERIO_SERVE_404` | `serve_404` | Static-file services: HTML file served with status 404 for misses the SPA fallback does not cover. Applies to every `serve:` directory of this client. |
-| `APERIO_SERVE_SPA` | `serve_spa` | Static-file services: answer a navigation (`Accept: text/html`) that matches no file with the root `index.html` and status 200, so a client-side router owns its routes. A missing asset still 404s. Applies to every `serve:` directory of this client. Default: `false`. |
+| `APERIO_SERVE_404` | `serve_404` | Static-file services: HTML file served with status 404 for misses the SPA fallback does not cover. Applies to every `serve:` directory of this client whose service does not write its own. |
+| `APERIO_SERVE_SPA` | `serve_spa` | Static-file services: answer a navigation (`Accept: text/html`) that matches no file with the root `index.html` and status 200, so a client-side router owns its routes. A missing asset still 404s. Applies to every `serve:` directory of this client whose service does not write its own. Default: `false`. |
 | `APERIO_SERVER_API_KEY` | `server.api_key` | Admin API key used by `aperio-client api ...` calls, never by the tunnel itself. |
 | `APERIO_SERVER_IP_FAMILY` | `server.ip_family` | IP family used to dial the server: `auto` (tries both), `ipv4`, or `ipv6`. Set `ipv4` when the server hostname resolves to an IPv6 address this host cannot reach. Default: `auto`. |
 | `APERIO_SERVER_MIN_TLS_VERSION` | `server.min_tls_version` | Lowest TLS version offered when dialing the server over `wss://`: `1.2` or `1.3`. Unset leaves rustls' own set (1.2 and 1.3) in place, which is the right default; pin it when a policy has to name the floor rather than inherit it. A value this client cannot offer is refused at startup. |
@@ -138,6 +138,8 @@ Maps of entries and the keys inside them, which have no flat spelling.
 | `services.<name>.bandwidth` | The service's share of the link towards this client: the server never pushes what visitors upload faster than this. What they download is not paced. The share is split across its `connections`, and settled against the top-level `bandwidth` budget when there is one. Bit suffixes (`kbit`/`mbit`/`gbit`) count as /8, byte suffixes (`kb`/`mb`/`gb`, or bare `k`/`m`/`g`) as x1000. |
 | `services.<name>.depends_on` | Services in this file that must have a live tunnel before this one opens its own. Waits for them, then proceeds regardless after a bounded grace period, because a dependency that never arrives must not keep a service that could serve traffic off the air forever. |
 | `services.<name>.modules` | Per-module configuration forwarded verbatim to loaded server modules (including third-party `.dll`/`.so` modules), keyed by module id. |
+| `services.<name>.serve_404` | With `serve`: HTML file served with status 404 for misses the SPA fallback does not cover. Unset: the top-level `serve_404`. |
+| `services.<name>.serve_spa` | With `serve`: answer a navigation (`Accept: text/html`) that matches no file with the root `index.html` and status 200, so a client-side router owns its routes. A missing asset still 404s. Unset: the top-level `serve_spa`. |
 | `tunnels` | Private local services a peer client may reach with `aperio-client bind`, keyed by the name binders use. Never exposed to the public web. |
 | `tunnels.<name>.custom_name` | What to call it on screen. Free text: any language, any punctuation, spaces. Nothing addresses it, so nothing breaks when it changes. |
 | `tunnels.<name>.encrypt` | End-to-end encrypt this tunnel between the two clients (X25519 + ChaCha20-Poly1305); the server only relays ciphertext. TCP only. Default: `false`. |
@@ -544,6 +546,9 @@ On the whole `/aperio/api/` surface the credential is a dashboard session or an 
 | `GET /aperio/metrics` | Prometheus text-format metrics. Requires the metrics token as `?token=` or `Authorization: Bearer`. | the metrics token (`metrics.token`), as `?token=` or `Authorization: Bearer` |
 | `GET /aperio/readyz` | Readiness probe: 200 while the server should receive traffic, 503 once it is shutting down. | none |
 | `GET /aperio/tunnels` | Lists the tunnels the presented token may bind. | a tunnel token (master, the declaring client's own, or one in its organization with `allow_bind`) |
+| `GET /aperio/exposes` | Lists the public ports opened with the presented tunnel token. | a tunnel token |
+| `PUT /aperio/exposes/{tunnel}` | Opens a public port for a tunnel a client of this token declares, or changes the one it has: `{port?, advertised_host?, allowed_ips?}`. Without `port`, the one it has, else the tunnel's own, else the first of the organization's that is free. | a tunnel token carrying `allow_expose`, within the organization's [port allocation](modules/transport-and-routing.md#exposes-policy); the master token without one |
+| `DELETE /aperio/exposes/{tunnel}` | Closes the public port this token opened for the tunnel, connected or not. | a tunnel token |
 
 ### Signing in
 

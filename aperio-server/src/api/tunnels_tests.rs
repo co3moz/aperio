@@ -39,6 +39,7 @@ async fn declare(state: &Arc<AppState>, cid: &str, org: &str, name: &str) {
     allow_public: false,
     allow_server_side: false,
     allow_bind: false,
+    allow_expose: false,
     allow_otel: false,
     topics: Vec::new(),
     org_id: Some(org.to_string()),

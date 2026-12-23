@@ -13,6 +13,8 @@ mod config;
 mod dial;
 mod e2e;
 mod egress;
+mod events;
+mod expose;
 mod flow;
 mod forward_ask;
 mod health_report;
@@ -25,6 +27,7 @@ mod protocol;
 mod proxy;
 mod proxy_protocol;
 mod pubsub;
+mod requests;
 mod serve;
 mod service;
 mod tcp;
@@ -125,6 +128,34 @@ where
   .await
 }
 
+/// Ends a client that cannot start with its configuration.
+fn unusable_config(why: &str) -> ! {
+  const MARK: &str = "CRITICAL ERROR: ";
+  let plain = why.strip_prefix(MARK).unwrap_or(why);
+  match why.starts_with("CRITICAL") {
+    true => error!("{why}"),
+    false => error!("{MARK}{why}"),
+  }
+  events::emit(|| events::Event::ConfigRejected {
+    message: plain.to_string(),
+  });
+  std::process::exit(1);
+}
+
+/// Says which services the configuration in force has.
+fn report_configured(specs: &[service::ServiceSpec]) {
+  events::emit(|| events::Event::Configured {
+    version: env!("CARGO_PKG_VERSION"),
+    services: specs
+      .iter()
+      .map(|s| events::Service {
+        name: s.label(),
+        hostnames: s.hostnames.clone(),
+      })
+      .collect(),
+  });
+}
+
 /// Entry point for the Aperio client, called by the thin binary in
 /// `main.rs`. Resolves the layered configuration, runs the connections that
 /// serve it, and supervises them: a config-file change re-resolves everything
@@ -170,7 +201,12 @@ pub async fn run() {
   // emit nothing but the response document.
   let api_mode = matches!(
     cli.mode,
-    CliMode::Api(_) | CliMode::Login(_) | CliMode::Logout(_) | CliMode::Profile(_)
+    CliMode::Api(_)
+      | CliMode::Login(_)
+      | CliMode::Logout(_)
+      | CliMode::Profile(_)
+      | CliMode::Bind { list: true, .. }
+      | CliMode::Expose(_)
   );
   // Logging has to be up before the config files are loaded (their own load
   // messages go through it), so the two logging keys are read from the files
@@ -190,11 +226,31 @@ pub async fn run() {
       !std::io::stdout().is_terminal()
     }
   };
-  if api_mode {
+  // Events are for a client that serves, and for asking whether it could.
+  let events_mode = cli.events
+    && matches!(
+      cli.mode,
+      CliMode::Run | CliMode::Check { .. } | CliMode::Bind { .. } | CliMode::Expose(_)
+    );
+  if api_mode && !events_mode {
     tracing_subscriber::fmt()
       .compact()
       .with_target(false)
       .with_writer(std::io::stderr)
+      .with_env_filter(log_filter)
+      .init();
+  } else if events_mode {
+    events::enable();
+    tracing_subscriber::fmt()
+      .json()
+      .with_current_span(false)
+      .with_span_list(false)
+      .flatten_event(true)
+      .with_writer(std::io::stderr)
+      // A line that cannot be written is reported on stderr by default, and
+      // this one could not be because stderr is gone: the report would panic
+      // in whatever task was logging, such as the one carrying out the stop.
+      .log_internal_errors(false)
       .with_env_filter(log_filter)
       .init();
   } else if json_logs {
@@ -220,22 +276,11 @@ pub async fn run() {
   // Configuration layering: ~/.aperio.yaml < ./aperio.yaml < environment < CLI.
   // At startup an unusable file or setting is fatal; only a hot-reload keeps
   // the previous configuration and carries on.
-  let home_cfg = load_home_config().unwrap_or_else(|e| {
-    error!("CRITICAL ERROR: {}", e);
-    std::process::exit(1);
-  });
+  let home_cfg = load_home_config().unwrap_or_else(|e| unusable_config(&e));
   let (file_cfg, config_files) = crate::config::load_file_config_tree(cli.opts.config.as_deref())
-    .unwrap_or_else(|e| {
-      error!("CRITICAL ERROR: {}", e);
-      std::process::exit(1);
-    });
-  let mut settings = match resolve_settings(&cli, &home_cfg, &file_cfg) {
-    Ok(s) => s,
-    Err(e) => {
-      error!("CRITICAL ERROR: {}", e);
-      std::process::exit(1);
-    }
-  };
+    .unwrap_or_else(|e| unusable_config(&e));
+  let mut settings =
+    resolve_settings(&cli, &home_cfg, &file_cfg).unwrap_or_else(|e| unusable_config(&e));
 
   // Fix the server dialing family for the process. Effective at startup only;
   // a hot-reload cannot change it (mirrors other connection-level globals).
@@ -270,7 +315,21 @@ pub async fn run() {
   }
 
   // Diagnostics mode reports missing config instead of exiting on it.
-  if let CliMode::Check = cli.mode {
+  if let CliMode::Check { config_only } = cli.mode {
+    if config_only {
+      let specs = check::check_config(&mut settings)
+        .await
+        .unwrap_or_else(|e| unusable_config(&e));
+      report_configured(&specs);
+      info!("A client starts with this configuration.");
+      std::process::exit(0);
+    }
+    if events_mode {
+      let answer = check::check_connection(&settings).await;
+      let accepted = matches!(answer, events::Event::Accepted { .. });
+      events::emit(|| answer);
+      std::process::exit(i32::from(!accepted));
+    }
     run_check(&settings, cli.opts.config.as_deref()).await;
   }
 
@@ -288,13 +347,26 @@ pub async fn run() {
     return;
   }
 
+  if let CliMode::Expose(ref ask) = cli.mode {
+    let done = expose::run(&settings, ask, events_mode).await;
+    std::process::exit(i32::from(!done));
+  }
+
   // Bind mode: run local listeners for tunnels a peer client declares
   // instead of exposing anything.
-  if let CliMode::Bind(ref names) = cli.mode {
+  if let CliMode::Bind { ref names, list } = cli.mode {
     let server = settings.server.clone().unwrap_or_else(|| {
       error!("CRITICAL ERROR: the server URL is required (--server-url, APERIO_SERVER_URL, or yaml: server.url)!");
       std::process::exit(1);
     });
+    if list {
+      let listed = bind_tunnels::list(&settings, &server, events_mode).await;
+      std::process::exit(i32::from(!listed));
+    }
+    if events_mode {
+      let config = cli.opts.config.as_deref().unwrap_or("aperio.yaml");
+      bind_tunnels::follow::run(&cli, config, settings, names).await;
+    }
     bind_tunnels::run_bind_tunnels(&settings, &server, names).await;
   }
 
@@ -348,20 +420,14 @@ pub async fn run() {
   let mut serve_started: ServeListeners = std::collections::HashMap::new();
   // Nothing is running yet at startup, so there is nothing to retire.
   if let Err(e) = apply_serve_mode(&mut settings, &mut serve_started).await {
-    error!("{}", e);
-    std::process::exit(1);
+    unusable_config(&e);
   }
 
-  let specs = match build_specs(&settings, &client_id) {
-    Ok(specs) => specs,
-    Err(e) => {
-      error!("{}", e);
-      std::process::exit(1);
-    }
-  };
+  let specs = build_specs(&settings, &client_id).unwrap_or_else(|e| unusable_config(&e));
   for spec in &specs {
     log_spec(spec);
   }
+  report_configured(&specs);
 
   // Graceful shutdown state: a signal marks the client as draining, the
   // server is notified, and the process exits once in-flight work finishes.
@@ -431,6 +497,10 @@ pub async fn run() {
       shutting_down.store(true, Ordering::SeqCst);
       shutdown_notify.notify_waiters();
     });
+  }
+
+  if events_mode {
+    tokio::spawn(events::follow_services(shared.ready_services.subscribe()));
   }
 
   // Idle retirement (`idle_timeout`): once this client has served a request
@@ -507,6 +577,28 @@ pub async fn run() {
     .clone()
     .unwrap_or_else(|| "aperio.yaml".to_string());
   let (reload_tx, mut reload_rx) = watch::channel(0u64);
+  if events_mode {
+    requests::keep();
+    let mut commands = events::commands();
+    let reload_tx = reload_tx.clone();
+    let shutting_down = shared.shutting_down.clone();
+    let shutdown_notify = shared.shutdown_notify.clone();
+    tokio::spawn(async move {
+      while let Some(command) = commands.recv().await {
+        match command {
+          events::Command::Reload => reload_tx.send_modify(|generation| *generation += 1),
+          events::Command::Requests => events::emit(|| events::Event::Requests {
+            requests: requests::recent(),
+          }),
+          events::Command::Stop => {
+            shutting_down.store(true, Ordering::SeqCst);
+            shutdown_notify.notify_waiters();
+            info!("Asked to stop: draining before exit...");
+          }
+        }
+      }
+    });
+  }
   if std::path::Path::new(&config_path).exists() {
     let watch_path = config_path.clone();
     // Every file that contributed, so editing an included fragment is a
@@ -575,37 +667,21 @@ pub async fn run() {
         continue;
       }
     }
-    // Includes are followed on reload exactly as on the first load: a
-    // configuration split across files has to reload as the same
-    // configuration, not as its root fragment.
-    let reloaded =
-      config::parse_config_tree(std::path::Path::new(&config_path)).map(|(cfg, _)| cfg);
-    match reloaded {
-      Ok(new_file_cfg) => {
-        let home = match load_home_config() {
-          Ok(home) => home,
-          Err(e) => {
-            warn!("Config reload: {}; keeping previous", e);
-            continue;
-          }
-        };
-        let mut s = match resolve_settings(&cli, &home, &new_file_cfg) {
-          Ok(s) => s,
-          Err(e) => {
-            warn!(
-              "Config reload from {} produced an invalid configuration ({}); keeping previous",
-              config_path, e
-            );
-            continue;
-          }
-        };
+    let rejected = |e: &dyn std::fmt::Display| {
+      warn!(
+        "Config reload from {} produced an invalid configuration ({}); keeping previous",
+        config_path, e
+      );
+      events::emit(|| events::Event::ConfigRejected {
+        message: e.to_string(),
+      });
+    };
+    match config::reread_settings(&cli, &config_path) {
+      Ok(mut s) => {
         let serve_needed = match apply_serve_mode(&mut s, &mut serve_started).await {
           Ok(needed) => needed,
           Err(e) => {
-            warn!(
-              "Config reload from {} produced an invalid configuration ({}); keeping previous",
-              config_path, e
-            );
+            rejected(&e);
             continue;
           }
         };
@@ -648,17 +724,12 @@ pub async fn run() {
             for spec in new_specs.iter().filter(|s| applied.touched(&s.label())) {
               log_spec(spec);
             }
+            report_configured(&new_specs);
           }
-          Err(e) => warn!(
-            "Config reload from {} produced an invalid configuration ({}); keeping previous",
-            config_path, e
-          ),
+          Err(e) => rejected(&e),
         }
       }
-      Err(e) => warn!(
-        "Config reload from {} failed ({}); keeping previous configuration",
-        config_path, e
-      ),
+      Err(e) => rejected(&e),
     }
   }
   fleet.wait().await;

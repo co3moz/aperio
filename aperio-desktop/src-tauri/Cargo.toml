@@ -1,0 +1,36 @@
+[package]
+name = "aperio-desktop"
+version = "0.14.5"
+edition = "2024"
+description = "Aperio for people who do not use a terminal: a window around aperio-client"
+license = "MIT"
+publish = false
+
+# A workspace of its own. What a window needs, a webview and on Linux a set of
+# system libraries, has no business in the build of the server or the client.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-deep-link = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+serde = { version = "1", features = ["derive"] }
+# In the order somebody wrote them: the first of two cache rules that fit
+# equally well is the one that counts.
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+aperio-config = { path = "../../aperio-config" }
+listeners = "0.6"
+
+[profile.release]
+strip = true
+opt-level = "s"
+lto = "fat"
+codegen-units = 1

@@ -328,7 +328,7 @@
         ]
       },
       "serve_404": {
-        "description": "Static-file services: HTML file served with status 404 for misses the\nSPA fallback does not cover. Applies to every `serve:` directory of\nthis client.",
+        "description": "Static-file services: HTML file served with status 404 for misses the\nSPA fallback does not cover. Applies to every `serve:` directory of\nthis client whose service does not write its own.",
         "type": [
           "string",
           "null"
@@ -338,7 +338,7 @@
         ]
       },
       "serve_spa": {
-        "description": "Static-file services: answer a navigation (`Accept: text/html`) that\nmatches no file with the root `index.html` and status 200, so a\nclient-side router owns its routes. A missing asset still 404s. Applies\nto every `serve:` directory of this client. Default: `false`.",
+        "description": "Static-file services: answer a navigation (`Accept: text/html`) that\nmatches no file with the root `index.html` and status 200, so a\nclient-side router owns its routes. A missing asset still 404s. Applies\nto every `serve:` directory of this client whose service does not write\nits own. Default: `false`.",
         "type": [
           "boolean",
           "null"
@@ -2586,6 +2586,26 @@
             ],
             "examples": [
               "./dist"
+            ]
+          },
+          "serve_404": {
+            "description": "With `serve`: HTML file served with status 404 for misses the SPA\nfallback does not cover. Unset: the top-level `serve_404`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "./dist/404.html"
+            ]
+          },
+          "serve_spa": {
+            "description": "With `serve`: answer a navigation (`Accept: text/html`) that matches no\nfile with the root `index.html` and status 200, so a client-side router\nowns its routes. A missing asset still 404s. Unset: the top-level\n`serve_spa`.",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "examples": [
+              true
             ]
           },
           "server_side": {
@@ -7267,6 +7287,13 @@
         "items": {
           "type": "string"
         }
+      },
+      "declared_by": {
+        "description": "The token whose clients may stand behind it, by id, or `master`. Unset:\nany client of the organization that declares the tunnel. Set on a\nlistener a client opened with its own token, so that a tunnel of the same\nname somebody else declares does not end up on a public port.",
+        "type": [
+          "string",
+          "null"
+        ]
       },
       "enabled": {
         "type": "boolean"

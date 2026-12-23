@@ -176,6 +176,88 @@ pub struct ExposeSpec {
   /// Visitor-facing DNS name or IP. Does not alter bind, DNS or firewall configuration.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub advertised_host: Option<String>,
+  /// The token whose clients may stand behind it, by id, or `master`. Unset:
+  /// any client of the organization that declares the tunnel. Set on a
+  /// listener a client opened with its own token, so that a tunnel of the same
+  /// name somebody else declares does not end up on a public port.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub declared_by: Option<String>,
+}
+
+/// Why a client may not open a public port with its token. The words are part
+/// of the API: programs act on them, and the desktop app has a sentence for
+/// each.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ExposeRefusal {
+  /// The token does not carry `allow_expose`.
+  ExposeForbidden,
+  /// No client connected with this token declares the tunnel right now.
+  ExposeUnknown,
+  /// The two clients encrypt the tunnel between them, and a visitor of a
+  /// public port is neither.
+  ExposeEncrypted,
+  /// The organization has no ports allocated for this.
+  ExposeNoPorts,
+  /// The port that was asked for is not one of the organization's.
+  ExposeOutside,
+  /// Something else has the port that was asked for.
+  ExposeTaken,
+  /// The organization has as many listeners or connections as it may.
+  ExposeFull,
+  /// There is no port to take by itself; one has to be named.
+  ExposePortNeeded,
+  /// The request makes no sense, or the server could not do it.
+  ExposeFailed,
+}
+
+impl ExposeRefusal {
+  pub const ALL: [Self; 9] = [
+    Self::ExposeForbidden,
+    Self::ExposeUnknown,
+    Self::ExposeEncrypted,
+    Self::ExposeNoPorts,
+    Self::ExposeOutside,
+    Self::ExposeTaken,
+    Self::ExposeFull,
+    Self::ExposePortNeeded,
+    Self::ExposeFailed,
+  ];
+}
+
+/// What a client asks for when it opens a public port for its own tunnel.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OwnExposeRequest {
+  /// The port to open. Unset: the one it has already, else the tunnel's own
+  /// when that may be used, else the first of the organization's that is free.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub port: Option<u16>,
+  /// The DNS name or address to tell visitors, when that is not the server's.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub advertised_host: Option<String>,
+  /// Addresses and networks that may connect; empty permits every one.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub allowed_ips: Vec<String>,
+}
+
+/// A public port a client opened for its own tunnel.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct OwnExpose {
+  pub tunnel: String,
+  /// `tcp`, `udp` or `tcp/udp`.
+  pub protocol: String,
+  pub port: u16,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub advertised_host: Option<String>,
+  /// Whether the server listens on it.
+  pub listening: bool,
+  /// Why not, when it does not.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub error: Option<String>,
 }
 
 pub fn default_bytes_per_second() -> u64 {

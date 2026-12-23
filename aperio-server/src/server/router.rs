@@ -511,6 +511,12 @@ pub(crate) fn build_router(state: Arc<AppState>, metrics_enabled: bool) -> Route
   // connected with (or master), explicit client id, never a listing.
   app = app.route("/aperio/tunnels", get(tunnels_discovery_handler));
   app = app.route("/aperio/tunnels/{client_id}", get(tunnels_list_handler));
+  // Public ports a client opens for its own tunnels, with the same token.
+  app = app.route("/aperio/exposes", get(api::own_exposes::list));
+  app = app.route(
+    "/aperio/exposes/{tunnel}",
+    axum::routing::put(api::own_exposes::open).delete(api::own_exposes::close),
+  );
   app = app.route("/aperio/oidc/login", get(oidc_login_handler));
   app = app.route("/aperio/oidc/callback", get(oidc_callback_handler));
   // A visitor's own sign-in, on whichever hostname the gate is in front of.

@@ -217,6 +217,10 @@ pub(crate) struct TokenCreateArgs {
   /// organization declare (aperio-client bind)
   #[arg(long = "allow-bind")]
   pub(crate) allow_bind: bool,
+  /// Allow clients using this token to open public ports for the tunnels they
+  /// declare (aperio-client expose), within the organization's allocation
+  #[arg(long = "allow-expose")]
+  pub(crate) allow_expose: bool,
   /// Allow services using this token to ask the server to reach their target
   /// itself (server_side: true; the server's server_side_targets must name it)
   #[arg(long = "allow-server-side")]
@@ -267,6 +271,12 @@ pub(crate) struct TokenUpdateArgs {
   /// Withdraw tunnel binding
   #[arg(long = "no-allow-bind", conflicts_with = "allow_bind")]
   pub(crate) no_allow_bind: bool,
+  /// Permit opening public ports for its own tunnels
+  #[arg(long = "allow-expose")]
+  pub(crate) allow_expose: bool,
+  /// Withdraw opening public ports
+  #[arg(long = "no-allow-expose", conflicts_with = "allow_expose")]
+  pub(crate) no_allow_expose: bool,
   /// Permit server-side services
   #[arg(long = "allow-server-side")]
   pub(crate) allow_server_side: bool,

@@ -1,4 +1,4 @@
-import { PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react'
+import { AppWindowIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { useState } from 'react'
 import { Term } from './Term'
 import { toast } from 'sonner'
@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/table'
 import { useStream } from '@/hooks/useStream'
 import { api, ApiError, type TokenView } from '@/lib/api'
+import { desktopLink } from '@/lib/desktopLink'
 import { formatExpiry, NO_VALUE, splitList } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
@@ -88,6 +89,7 @@ interface TokenFormState {
   allowPublic: boolean
   allowServerSide: boolean
   allowBind: boolean
+  allowExpose: boolean
   allowOtel: boolean
   /** Comma-separated topic filters; empty means messaging is not permitted. */
   topics: string
@@ -107,6 +109,7 @@ function formFromToken(tok: TokenView | null): TokenFormState {
     allowPublic: tok?.allow_public ?? false,
     allowServerSide: tok?.allow_server_side ?? false,
     allowBind: tok?.allow_bind ?? false,
+    allowExpose: tok?.allow_expose ?? false,
     allowOtel: tok?.allow_otel ?? false,
     topics: (tok?.topics ?? []).join(', '),
     canary: tok?.canary ?? false,
@@ -119,6 +122,11 @@ const TOKEN_PRESETS: { label: string; patch: Partial<TokenFormState> }[] = [
   { label: 'CI preview', patch: { ttl: '86400', maxRps: '', canary: false } },
   { label: '30-day', patch: { ttl: '2592000' } },
   { label: 'Long-lived', patch: { ttl: '' } },
+  // What somebody can click there needs these.
+  {
+    label: 'Aperio Desktop',
+    patch: { ttl: '', allowPublic: true, allowBind: true, allowExpose: true },
+  },
 ]
 
 // Shared create/edit dialog. In edit mode the name is fixed and the TTL field
@@ -176,6 +184,7 @@ function TokenFormDialog({
           allow_public: form.allowPublic,
           allow_server_side: form.allowServerSide,
           allow_bind: form.allowBind,
+          allow_expose: form.allowExpose,
           allow_otel: form.allowOtel,
           topics: splitList(form.topics),
           canary: form.canary,
@@ -201,6 +210,7 @@ function TokenFormDialog({
           allow_public: form.allowPublic,
           allow_server_side: form.allowServerSide,
           allow_bind: form.allowBind,
+          allow_expose: form.allowExpose,
           allow_otel: form.allowOtel,
           topics: splitList(form.topics),
           canary: form.canary,
@@ -332,6 +342,13 @@ function TokenFormDialog({
           </label>
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
+              checked={form.allowExpose}
+              onCheckedChange={(v) => setForm((f) => ({ ...f, allowExpose: v === true }))}
+            />
+            {t('May open public TCP/UDP ports for its own tunnels')}
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
               checked={form.allowOtel}
               onCheckedChange={(v) => setForm((f) => ({ ...f, allowOtel: v === true }))}
             />
@@ -393,6 +410,20 @@ function CreatedTokenDialog({ secret, onClose }: { secret: string | null; onClos
           </div>
           <span className="text-xs text-muted-foreground">
             {t('Replace 3000 with your service\'s port; the Clients page has a wizard for Docker and yaml.')}
+          </span>
+        </div>
+        <div className="flex flex-col gap-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            {t('Or without a terminal')}
+          </span>
+          <Button
+            variant="outline"
+            render={<a href={desktopLink(window.location.origin, secret ?? '')} />}
+          >
+            <AppWindowIcon /> {t('Open in Aperio Desktop')}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {t('Signs the app on this computer in to this server. It has to be installed.')}
           </span>
         </div>
         <DialogFooter>
@@ -528,6 +559,7 @@ export function TokensSection() {
                           <TintBadge tint="blue">{t('may bind')}</TintBadge>
                         </Term>
                       )}
+                      {tok.allow_expose && <TintBadge tint="blue">{t('may open ports')}</TintBadge>}
                       {tok.allow_otel && <TintBadge tint="blue">{t('may export otel')}</TintBadge>}
                       {tok.topics.length > 0 && (
                         <TintBadge tint="blue">

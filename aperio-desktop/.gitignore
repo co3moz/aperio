@@ -1,0 +1,8 @@
+/node_modules/
+/dist/
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/binaries/
+*.tsbuildinfo
+# Written by scripts/icon.mjs from the dashboard's logo, for `npx tauri icon`.
+/app-icon.svg

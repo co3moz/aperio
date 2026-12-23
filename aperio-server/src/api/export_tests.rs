@@ -494,6 +494,7 @@ async fn expose_rules_and_policies_round_trip_through_a_scoped_dump() {
       limits: ExposeLimits::defaults(ExposeProtocol::Tcp),
       allowed_ips: vec!["192.0.2.0/24".into()],
       advertised_host: Some("edge.example.test".into()),
+      declared_by: None,
     },
   };
   let policy = ExposePolicy {

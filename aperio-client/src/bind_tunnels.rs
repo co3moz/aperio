@@ -16,14 +16,19 @@
 //! tunnels the presented token may reach, so a name that cannot be bound is
 //! reported at startup, next to the names that can, instead of failing later
 //! as a dropped packet.
+//!
+//! [`listen`] opens the local ports. [`follow`] is the same command run by
+//! another program (`--events`), which keeps at it instead of settling
+//! everything at the start.
 
-use std::collections::HashMap;
+pub(crate) mod follow;
+mod listen;
+
 use std::time::Duration;
 use tracing::{error, info, warn};
 
-use crate::config::{ClientSettings, build_http_url, build_ws_url_with_path};
-use crate::protocol::TunnelDecl;
-use crate::tcp::bridge_connection;
+use crate::config::{ClientSettings, build_http_url};
+use crate::events::{Event, Reason};
 
 /// Seconds between discovery retries while nothing is bindable yet.
 const DISCOVERY_RETRY_SECS: u64 = 15;
@@ -49,6 +54,9 @@ pub(crate) struct TunnelView {
   /// What the declaring client calls it on screen, when it named one.
   #[serde(default)]
   pub(crate) custom_name: Option<String>,
+  /// The client that declares it, by the name it goes by.
+  #[serde(default)]
+  pub(crate) client_name: Option<String>,
   /// Organization that owns it, by name; absent for the master organization
   /// and for a server too old to report it.
   #[serde(default)]
@@ -59,19 +67,72 @@ pub(crate) struct TunnelView {
   pub(crate) discovered_with: Option<String>,
 }
 
+impl TunnelView {
+  /// The tunnel's name with its organization, which is what makes it the name
+  /// of one tunnel: `acme@pg_main`, `master@pg_main`.
+  pub(crate) fn address(&self) -> String {
+    format!("{}@{}", self.org.as_deref().unwrap_or("master"), self.name)
+  }
+
+  fn event(&self) -> crate::events::Tunnel {
+    crate::events::Tunnel {
+      name: self.address(),
+      custom_name: self.custom_name.clone(),
+      client_name: self.client_name.clone(),
+      protocol: self.protocol.clone(),
+      target: self.target.clone(),
+      encrypt: self.encrypt,
+      available: self.available,
+    }
+  }
+}
+
 /// One resolved binding: a tunnel, where it will listen, and what it needs.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Binding {
-  /// Name the server relays by.
+  /// `<org>@<name>`, which the server relays by. Always with the
+  /// organization: a bare name is looked for in every organization the token
+  /// reaches, so it would go to whichever of two tunnels came up first.
   name: String,
-  /// Declaration, for protocol, encryption and the UDP idle timeout.
-  decl: TunnelDecl,
+  /// `tcp`, `udp` or `tcp/udp`.
+  protocol: String,
+  /// What the declaring client dials.
+  target: String,
+  encrypt: bool,
+  /// UDP only: seconds a relay may sit idle.
+  idle_timeout: Option<u64>,
+  /// Whether a client is there to serve it.
+  available: bool,
   /// What this binding is called in logs.
   label: String,
   address: String,
-  port: u16,
+  /// The local port that was written, if one was.
+  port: Option<u16>,
   token: String,
   psk: Option<String>,
+}
+
+impl Binding {
+  /// The local ports to try, in order: the one that was written, else the
+  /// declared target's when that is usable, else one derived from the name so
+  /// it is the same on every run.
+  ///
+  /// The declared port stays the default because binders in the field depend
+  /// on it; only the cases that could not work (a privileged port, none to
+  /// parse, one that is taken here) fall through to the derived one.
+  fn ports(&self) -> Vec<u16> {
+    if let Some(port) = self.port {
+      return vec![port];
+    }
+    let declared = self
+      .target
+      .trim()
+      .rsplit_once(':')
+      .and_then(|(_, port)| port.parse::<u16>().ok())
+      .filter(|p| *p >= 1024);
+    let name = self.name.split_once('@').map_or("", |(_, name)| name);
+    declared.into_iter().chain([derived_port(name)]).collect()
+  }
 }
 
 /// Runs bind mode until the process is stopped. `names` are the tunnels
@@ -97,30 +158,15 @@ pub(crate) async fn run_bind_tunnels(
   //
   // Every configured credential is asked, because an entry may carry its own
   // `token:` and be the only one that can see its tunnel.
-  let mut tokens: Vec<String> = Vec::new();
-  for candidate in std::iter::once(fallback_token.clone()).chain(
-    settings
-      .binds
-      .values()
-      .map(|value| value.entry().token.clone()),
-  ) {
-    let Some(token) = candidate
-      .map(|t| t.trim().to_string())
-      .filter(|t| !t.is_empty())
-    else {
-      continue;
-    };
-    if !tokens.contains(&token) {
-      tokens.push(token);
-    }
-  }
+  let tokens = tokens_of(settings);
   if tokens.is_empty() {
     error!(
       "CRITICAL SECURITY ERROR: a token is required (--server-token, APERIO_SERVER_TOKEN, yaml: server.token, or a binds: entry's token)"
     );
     std::process::exit(1);
   }
-  let visible = discover(server, &tokens).await;
+  let http = http_client(settings);
+  let visible = discover(&http, server, &tokens).await;
 
   let bindings = match plan(settings, names, &visible, &fallback_token) {
     Ok(bindings) => bindings,
@@ -134,45 +180,48 @@ pub(crate) async fn run_bind_tunnels(
     std::process::exit(1);
   }
 
-  let mut claimed: HashMap<(&str, u16), String> = HashMap::new();
-  let mut listeners = 0usize;
+  // Held until the process ends: dropping one closes its port.
+  let mut listening = Vec::new();
   for binding in bindings {
-    // A `tcp/udp` tunnel is one name and one local port, opened on both
-    // transports. They are separate port spaces, so the same number on each
-    // is not a conflict.
-    let mut opened = false;
-    for transport in ["tcp", "udp"] {
-      if !aperio_config::protocol_serves(&binding.decl.protocol, transport) {
-        continue;
-      }
-      let claim = (transport, binding.port);
-      if let Some(other) = claimed.get(&claim) {
-        error!(
-          "Local {} port {} is already used by {}; give {} its own `port:`, not binding",
-          transport, binding.port, other, binding.label
-        );
-        continue;
-      }
-      if spawn_listener(server, &binding, transport).await {
-        claimed.insert(claim, binding.label.clone());
-        opened = true;
-      }
+    if !binding.available {
+      warn!(
+        "{} is declared but no client can serve it right now; binding anyway, connections will fail until one is back",
+        binding.label
+      );
     }
-    if opened {
-      listeners += 1;
+    match listen::open(server, &binding).await {
+      Ok(open) => listening.push(open),
+      Err(e) => error!("{e}, not binding"),
     }
   }
 
-  if listeners == 0 {
+  if listening.is_empty() {
     error!("No tunnel could be bound; exiting.");
     std::process::exit(1);
   }
   info!(
     "{} tunnel listener(s) active. Press Ctrl+C to stop.",
-    listeners
+    listening.len()
   );
   // The shutdown watcher exits the process on SIGINT/SIGTERM.
   std::future::pending().await
+}
+
+/// Every token that was written: `server.token`, and those of the `binds:`
+/// entries, each of which may be the only one that sees its tunnel.
+fn tokens_of(settings: &ClientSettings) -> Vec<String> {
+  let entries = settings.binds.values().map(|value| value.entry().token);
+  let mut tokens: Vec<String> = Vec::new();
+  for token in std::iter::once(settings.token.clone())
+    .chain(entries)
+    .flatten()
+  {
+    let token = token.trim().to_string();
+    if !token.is_empty() && !tokens.contains(&token) {
+      tokens.push(token);
+    }
+  }
+  tokens
 }
 
 /// Names the tunnels this token can reach, for an error that tells the reader
@@ -202,8 +251,9 @@ fn plan(
     let mut failures: Vec<String> = Vec::new();
     for name in names {
       let entry = entries.get(name).map(|v| v.entry()).unwrap_or_default();
-      if let Err(e) = resolve_name(name, &entry, visible, fallback_token, &mut planned) {
-        failures.push(e);
+      match resolve_name(name, &entry, visible, fallback_token) {
+        Ok(binding) => planned.push(binding),
+        Err(e) => failures.push(e),
       }
     }
     if !failures.is_empty() {
@@ -226,8 +276,9 @@ fn plan(
   let mut failures: Vec<String> = Vec::new();
   for (name, value) in entries {
     let entry = value.entry();
-    if let Err(e) = resolve_name(name, &entry, visible, fallback_token, &mut planned) {
-      failures.push(e);
+    match resolve_name(name, &entry, visible, fallback_token) {
+      Ok(binding) => planned.push(binding),
+      Err(e) => failures.push(e),
     }
   }
   // One unresolvable entry must not take down the bindings that did resolve:
@@ -246,8 +297,7 @@ fn resolve_name(
   entry: &aperio_config::BindEntry,
   visible: &[TunnelView],
   fallback_token: &Option<String>,
-  out: &mut Vec<Binding>,
-) -> Result<(), String> {
+) -> Result<Binding, String> {
   let key = key.trim();
   // `<org>@<name>` addresses one organization's tunnel. A name is unique
   // inside an organization and nowhere else, so a binder that can see two of
@@ -263,10 +313,7 @@ fn resolve_name(
         }
     });
     return match found {
-      Some(view) => {
-        out.push(binding_for_view(view, entry, fallback_token)?);
-        Ok(())
-      }
+      Some(view) => binding_for_view(view, entry, fallback_token),
       None => Err(format!(
         "`{key}` is not a tunnel this token may bind: no `{name}` in the organization `{org}`."
       )),
@@ -278,20 +325,14 @@ fn resolve_name(
   // back first would put the local port on someone else's database without
   // saying so.
   if by_name.len() > 1 {
-    let options: Vec<String> = by_name
-      .iter()
-      .map(|v| format!("{}@{}", v.org.as_deref().unwrap_or("master"), v.name))
-      .collect();
+    let options: Vec<String> = by_name.iter().map(|v| v.address()).collect();
     return Err(format!(
       "`{key}` names a tunnel in more than one organization; write one of {}.",
       options.join(", ")
     ));
   }
   match by_name.first() {
-    Some(view) => {
-      out.push(binding_for_view(view, entry, fallback_token)?);
-      Ok(())
-    }
+    Some(view) => binding_for_view(view, entry, fallback_token),
     None => Err(format!("`{key}` is not a tunnel this token may bind.")),
   }
 }
@@ -316,58 +357,22 @@ fn binding_for_view(
     .map(|a| a.trim().to_string())
     .filter(|a| !a.is_empty())
     .unwrap_or_else(|| "127.0.0.1".to_string());
-  if address != "127.0.0.1" && address != "::1" && address != "localhost" {
-    warn!(
-      "Tunnel {} listens on {}, not loopback: a service deliberately kept off the network is now reachable from it",
-      view.name, address
-    );
-  }
-  if !view.available {
-    warn!(
-      "Tunnel {} is declared but no client can serve it right now; binding anyway, connections will fail until one is back",
-      view.name
-    );
-  }
   Ok(Binding {
-    name: view.name.clone(),
-    decl: TunnelDecl {
-      name: Some(view.name.clone()),
-      custom_name: view.custom_name.clone(),
-      target: view.target.clone(),
-      protocol: view.protocol.clone(),
-      encrypt: view.encrypt,
-      psk: None,
-      // A binder never writes the header: it is the declaring client, at the
-      // other end of the tunnel, that owns the connection to the backend.
-      proxy_protocol: false,
-      idle_timeout: view.idle_timeout,
+    name: view.address(),
+    protocol: view.protocol.clone(),
+    target: view.target.clone(),
+    encrypt: view.encrypt,
+    idle_timeout: view.idle_timeout,
+    available: view.available,
+    port: entry.port.filter(|p| *p > 0),
+    label: match view.org {
+      Some(_) => format!("tunnel {}", view.address()),
+      None => format!("tunnel {}", view.name),
     },
-    port: local_port(view, entry.port),
-    label: format!("tunnel {}", view.name),
     address,
     token,
     psk: entry.psk.clone(),
   })
-}
-
-/// Local port for a tunnel: what the configuration asked for, else the
-/// declared target's port when that is usable, else a port derived from the
-/// name so it is the same on every run.
-///
-/// The declared port stays the default because binders in the field depend on
-/// it; only the cases that used to fail outright (a privileged port, or none
-/// to parse) fall through to a derived one.
-fn local_port(view: &TunnelView, configured: Option<u16>) -> u16 {
-  if let Some(port) = configured.filter(|p| *p > 0) {
-    return port;
-  }
-  let declared = view
-    .target
-    .trim()
-    .rsplit_once(':')
-    .and_then(|(_, port)| port.parse::<u16>().ok())
-    .filter(|p| *p >= 1024);
-  declared.unwrap_or_else(|| derived_port(&view.name))
 }
 
 /// A stable local port for a tunnel name (FNV-1a, folded into the range).
@@ -380,132 +385,21 @@ fn derived_port(name: &str) -> u16 {
   DERIVED_PORT_BASE + (hash % DERIVED_PORT_SPAN as u64) as u16
 }
 
-/// Opens one local listener for a binding, on `transport` (`tcp` or `udp`).
-/// Returns false when it could not be opened, which is reported but never
-/// fatal for the other bindings.
-async fn spawn_listener(server: &str, binding: &Binding, transport: &str) -> bool {
-  let path = if transport == "udp" {
-    "/aperio/udp"
-  } else {
-    "/aperio/tcp"
-  };
-  let ws_url = match tunnel_ws_url(server, path, &binding.name) {
-    Ok(u) => u,
-    Err(e) => {
-      error!(
-        "Failed to build the tunnel URL for {}: {}",
-        binding.label, e
-      );
-      return false;
-    }
-  };
-
-  if transport == "udp" {
-    let idle_timeout = crate::udp::effective_idle_timeout(binding.decl.idle_timeout);
-    info!(
-      "Tunnel bound: {}:{} -> {} -> {} (udp)",
-      binding.address, binding.port, binding.label, binding.decl.target
-    );
-    let (address, port, token) = (binding.address.clone(), binding.port, binding.token.clone());
-    tokio::spawn(async move {
-      crate::udp::run_udp_bind(address, port, ws_url, token, idle_timeout).await;
-    });
-    return true;
-  }
-
-  if binding.decl.encrypt {
-    info!(
-      "{} is end-to-end encrypted{}",
-      binding.label,
-      if binding.psk.is_some() {
-        " (with PSK)"
-      } else {
-        " (no PSK, an actively hostile server could MITM; configure a psk on both sides)"
-      }
-    );
-  } else if binding.psk.is_some() {
-    warn!(
-      "A psk is configured for {} but it is not declared encrypted; the psk is unused",
-      binding.label
-    );
-  }
-
-  let listener = match tokio::net::TcpListener::bind((binding.address.as_str(), binding.port)).await
-  {
-    Ok(l) => l,
-    Err(e) => {
-      error!(
-        "Failed to bind {}:{} for {}: {}, not binding",
-        binding.address, binding.port, binding.label, e
-      );
-      return false;
-    }
-  };
-  info!(
-    "Tunnel bound: {}:{} -> {} -> {} (tcp)",
-    binding.address, binding.port, binding.label, binding.decl.target
-  );
-
-  let (token, encrypt, psk) = (
-    binding.token.clone(),
-    binding.decl.encrypt,
-    binding.psk.clone(),
-  );
-  tokio::spawn(async move {
-    loop {
-      match listener.accept().await {
-        Ok((sock, peer)) => {
-          info!("Tunnel connection from {} -> {}", peer, ws_url);
-          let (ws_url, token, psk) = (ws_url.clone(), token.clone(), psk.clone());
-          tokio::spawn(async move {
-            bridge_connection(sock, &ws_url, &token, encrypt, psk).await;
-          });
-        }
-        Err(e) => {
-          error!("Tunnel accept error: {}", e);
-          tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-      }
-    }
-  });
-  true
-}
-
-/// WebSocket URL for one binding's stream endpoint.
-fn tunnel_ws_url(server: &str, path: &str, name: &str) -> Result<String, String> {
-  let base = build_ws_url_with_path(server, path)?;
-  let mut parsed = url::Url::parse(&base).map_err(|e| e.to_string())?;
-  parsed.query_pairs_mut().append_pair("tunnel", name);
-  Ok(parsed.to_string())
-}
-
 /// Lists everything the configured credentials may bind, retrying while the
 /// answer is empty: a binder may legitimately start before the clients it
 /// binds, so nothing visible yet is a wait rather than a failure.
-async fn discover(server: &str, tokens: &[String]) -> Vec<TunnelView> {
-  let url = match build_http_url(server, "/aperio/tunnels") {
-    Ok(u) => u,
-    Err(e) => {
-      error!("Failed to build the discovery URL: {}", e);
-      std::process::exit(1);
-    }
-  };
-  crate::ensure_crypto_provider();
-  let http = reqwest::Client::builder()
-    .timeout(Duration::from_secs(10))
-    .build()
-    .unwrap_or_default();
-
+async fn discover(http: &reqwest::Client, server: &str, tokens: &[String]) -> Vec<TunnelView> {
   loop {
-    let mut seen: Vec<TunnelView> = Vec::new();
-    for token in tokens {
-      for mut view in list_for(&http, &url, token).await {
-        if seen.iter().any(|v| v.name == view.name) {
-          continue;
-        }
-        view.discovered_with = Some(token.clone());
-        seen.push(view);
+    let (seen, failure) = look(http, server, tokens).await;
+    match failure {
+      Some(NoList::Answered(404)) => {
+        error!(
+          "This server does not support tunnel discovery (404); it predates named tunnels. Upgrade it, or bind against the older server with an older client."
+        );
+        std::process::exit(1);
       }
+      Some(why) => warn!("Tunnel discovery: {}", why.message()),
+      None => {}
     }
     if !seen.is_empty() {
       info!("{} tunnel(s) bindable with this configuration", seen.len());
@@ -519,36 +413,159 @@ async fn discover(server: &str, tokens: &[String]) -> Vec<TunnelView> {
   }
 }
 
-/// One discovery call. An empty answer and a failed one are both "nothing
-/// from this token"; the caller decides whether to wait.
-async fn list_for(http: &reqwest::Client, url: &str, token: &str) -> Vec<TunnelView> {
-  match http.get(url).bearer_auth(token).send().await {
-    Ok(resp) if resp.status().is_success() => match resp.json::<Vec<TunnelView>>().await {
-      Ok(tunnels) => tunnels,
-      Err(e) => {
-        error!("Failed to parse the tunnel list: {}", e);
-        Vec::new()
-      }
-    },
-    Ok(resp) if resp.status() == reqwest::StatusCode::UNAUTHORIZED => {
-      error!("The server rejected a configured token (401).");
-      Vec::new()
-    }
-    Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
-      error!(
-        "This server does not support tunnel discovery (404); it predates named tunnels. Upgrade it, or bind against the older server with an older client."
-      );
-      std::process::exit(1);
-    }
-    Ok(resp) => {
-      warn!("Tunnel discovery returned HTTP {}", resp.status());
-      Vec::new()
-    }
-    Err(e) => {
-      warn!("Tunnel discovery failed: {}", e);
-      Vec::new()
+/// Why a server did not list its tunnels.
+#[derive(Debug, PartialEq)]
+enum NoList {
+  /// It answered this status instead.
+  Answered(u16),
+  /// It answered something else.
+  Garbled(String),
+  /// It did not answer.
+  Unreachable(String),
+}
+
+impl NoList {
+  fn reason(&self) -> Reason {
+    match self {
+      NoList::Answered(status) => Reason::of_status(*status),
+      NoList::Garbled(_) => Reason::Answer,
+      NoList::Unreachable(_) => Reason::Unreachable,
     }
   }
+
+  fn message(&self) -> String {
+    match self {
+      NoList::Answered(401) => "the server rejected a configured token (401)".to_string(),
+      NoList::Answered(status) => format!("the server answered HTTP {status}"),
+      NoList::Garbled(why) => format!("the server's list cannot be read: {why}"),
+      NoList::Unreachable(why) => format!("the server cannot be reached: {why}"),
+    }
+  }
+}
+
+/// What the server is asked with beside the tunnel, on the route the tunnel
+/// itself takes.
+pub(crate) fn http_client(settings: &ClientSettings) -> reqwest::Client {
+  crate::ensure_crypto_provider();
+  let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
+  if let Some(proxy) = &settings.egress_proxy {
+    match crate::egress::as_reqwest(proxy) {
+      Ok(proxy) => builder = builder.proxy(proxy),
+      Err(e) => warn!("Asking the server: {e}"),
+    }
+  }
+  builder.build().unwrap_or_default()
+}
+
+/// One look at what every token may bind, and the last thing that went wrong.
+async fn look(
+  http: &reqwest::Client,
+  server: &str,
+  tokens: &[String],
+) -> (Vec<TunnelView>, Option<NoList>) {
+  let url = match build_http_url(server, "/aperio/tunnels") {
+    Ok(u) => u,
+    Err(e) => return (Vec::new(), Some(NoList::Unreachable(e))),
+  };
+  let mut seen: Vec<TunnelView> = Vec::new();
+  let mut failure = None;
+  for token in tokens {
+    match list_for(http, &url, token).await {
+      Ok(views) => {
+        for mut view in views {
+          if !seen.iter().any(|v| v.address() == view.address()) {
+            view.discovered_with = Some(token.clone());
+            seen.push(view);
+          }
+        }
+      }
+      Err(why) => failure = Some(why),
+    }
+  }
+  (seen, failure)
+}
+
+/// What one token may bind.
+async fn list_for(
+  http: &reqwest::Client,
+  url: &str,
+  token: &str,
+) -> Result<Vec<TunnelView>, NoList> {
+  let response = http
+    .get(url)
+    .bearer_auth(token)
+    .send()
+    .await
+    .map_err(|e| NoList::Unreachable(e.to_string()))?;
+  if !response.status().is_success() {
+    return Err(NoList::Answered(response.status().as_u16()));
+  }
+  response
+    .json()
+    .await
+    .map_err(|e| NoList::Garbled(e.to_string()))
+}
+
+/// `aperio-client bind --list`: prints what could be bound and returns
+/// whether the server said so.
+pub(crate) async fn list(settings: &ClientSettings, server: &str, events: bool) -> bool {
+  let tokens = tokens_of(settings);
+  let (seen, failure) = look(&http_client(settings), server, &tokens).await;
+  let refused = match failure {
+    _ if tokens.is_empty() => Some((Reason::Token, "no token is configured".to_string())),
+    Some(why) if seen.is_empty() => Some((why.reason(), why.message())),
+    _ => None,
+  };
+  match (refused, events) {
+    (Some((reason, message)), true) => crate::events::emit(|| Event::Refused {
+      services: Vec::new(),
+      reason,
+      message,
+      server_version: None,
+    }),
+    (Some((_, message)), false) => {
+      eprintln!("{message}");
+    }
+    (None, true) => {
+      crate::events::emit(|| Event::Tunnels {
+        tunnels: seen.iter().map(TunnelView::event).collect(),
+      });
+      return true;
+    }
+    (None, false) => {
+      print!("{}", table(&seen));
+      return true;
+    }
+  }
+  false
+}
+
+/// The list as a person reads it: a tunnel a line, by the name to bind it
+/// with.
+fn table(views: &[TunnelView]) -> String {
+  if views.is_empty() {
+    return format!("{}\n", visible_hint(views));
+  }
+  let name = |v: &TunnelView| match v.org {
+    Some(_) => v.address(),
+    None => v.name.clone(),
+  };
+  let width = views.iter().map(|v| name(v).len()).max().unwrap_or(0);
+  views
+    .iter()
+    .map(|v| {
+      let mut about = vec![v.target.clone()];
+      about.extend(v.custom_name.clone());
+      about.extend(v.client_name.as_ref().map(|c| format!("from {c}")));
+      about.extend((!v.available).then(|| "offline".to_string()));
+      format!(
+        "{:width$}  {:7}  {}\n",
+        name(v),
+        v.protocol,
+        about.join(", ")
+      )
+    })
+    .collect()
 }
 
 #[cfg(test)]

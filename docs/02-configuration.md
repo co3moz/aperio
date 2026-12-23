@@ -87,7 +87,7 @@ Lists use commas (`APERIO_ALLOWED_IPS=10.0.0.0/8,203.0.113.7`), string maps use 
 
 #### Static Files (`serve:`)
 
-`aperio-client --serve ./dist` serves a folder directly with no external web server. Set `serve_spa: true` for client-side routers (`index.html` fallback on HTML navigations, `404` for missing assets) and `serve_404: ./dist/404.html` for custom error pages.
+`aperio-client --serve ./dist` serves a folder directly with no external web server. Set `serve_spa: true` for client-side routers (`index.html` fallback on HTML navigations, `404` for missing assets) and `serve_404: ./dist/404.html` for custom error pages. At the top level they apply to every folder of the client; a service can write its own.
 
 > [!WARNING]
 > Everything inside the `serve:` folder is public, including `.env` or `.git/`. Serve a clean build folder like `./dist`. Path traversal (`..`, escaping symlinks) is always blocked.
@@ -118,6 +118,7 @@ Explicit `headers:` rules win over `security_headers`.
 
 ```bash
 aperio-client check                    # Validate config layers, server version, modules, token, targets
+aperio-client check --config-only      # Only the configuration: no server, no token, no connection
 aperio-client init 3000 --hostname app.example.com --access public
 aperio-client completions bash          # or zsh, fish, elvish, powershell
 ```
@@ -135,6 +136,42 @@ Attach editor autocomplete in `.vscode/settings.json`:
 ```
 
 `aperio-server.schema.json` describes the settings themselves, which is what sits *under* `settings:` in a `server-init.yaml`. Attached to that file, an editor marks `settings:` as unknown, so validate it with `aperio-server check server-init.yaml` instead.
+
+### Running the Client from Another Program
+
+With `--events` the client reports to a program instead of a person, one JSON object a line on stdout. The log goes to stderr.
+
+```bash
+aperio-client --events --config aperio.yaml
+```
+
+| `event` | Meaning | Fields |
+| --- | --- | --- |
+| `configured` | The configuration in force, at the start and after a reload | `version`, `services` (`name`, `hostnames`) |
+| `config_rejected` | The configuration cannot be used. After a reload the previous one goes on; at the start the client ends | `message` |
+| `connecting` | A connection is being opened | `services`, `server` |
+| `up`, `down` | Visitors reach the service, or no longer do | `service` |
+| `hostname_assigned` | The server gave the connection a hostname (`routing.random_subdomain`) | `services`, `hostname` |
+| `refused` | It could not connect, and tries again | `services`, `reason`, `message` |
+| `notice` | Something the server says about this configuration | `service`, `message` |
+| `requests` | The answer to the command `requests`: the last 200, oldest first | `requests` (`id`, `service`, `at`, `method`, `path`, `visitor`, `status`, `took`) |
+
+With `aperio-client --events bind` the events are about [tunnels bound on this computer](05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels). It looks for them every ten seconds, so a tunnel whose client connects later is bound then.
+
+| `event` | Meaning | Fields |
+| --- | --- | --- |
+| `binding` | The tunnels to bind, at the start and after a reload | `version`, `tunnels` |
+| `bound` | Programs on this computer reach the tunnel at this address | `tunnel`, `address`, `port` |
+| `unbound` | They do not, and it is tried again | `tunnel`, `reason`, `message` |
+
+`reason` is one of `token`, `full`, `release`, `modules`, `access`, `answer` (another HTTP answer) and `unreachable`. For a tunnel it can also be `missing` (none of that name that the token may bind), `offline` (no client to serve it) and `port` (the local port is taken). Ignore events and fields you do not know; later releases may add some.
+
+- **Commands** go to stdin, one a line: `reload` reads the configuration file now instead of within five seconds, `stop` finishes what is open and exits (with `bind`, it exits at once), `requests` asks for the last requests. What the server answers from its cache does not reach the client and is not among them.
+- **The end of stdin stops the client too**, so it is gone when the program that started it is.
+- **`aperio-client --events check`** tries the server and the token once. It prints `accepted` or `refused`, with the server's release as `server_version`, and exits with `0` or `1`.
+- **`aperio-client --events check --config-only`** connects to nothing. It prints `configured` when a client would start with the configuration, else `config_rejected`.
+- **`aperio-client --events expose <tunnel>`** opens a [public port](05-traffic-and-tunnels.md#public-listeners) and prints `exposed` (`expose`: `host`, `tunnel`, `protocol`, `port`, `listening`, `error`). `--close` prints `expose_closed`, `--list` prints `exposes`, and a server that says no is `expose_refused` with its word for why as `reason`.
+- **`aperio-client --events bind --list`** prints what the token may bind as one `tunnels` event, or `refused`, and exits the same way.
 
 ## Server Configuration
 

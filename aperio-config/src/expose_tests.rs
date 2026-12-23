@@ -5,6 +5,7 @@ use super::*;
 fn tcp_spec() -> ExposeSpec {
   ExposeSpec {
     advertised_host: None,
+    declared_by: None,
     org_id: "org-1".into(),
     tunnel: "postgres".into(),
     listener: ExposeListener {
