@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, hostOf, refusalOf, type About, type Account, type Refusal } from './api.ts'
 import { useBusy } from './busy.tsx'
+import { copyText } from './copy.ts'
 import { t } from './i18n.ts'
 import { Cascade, Press, Reveal, Sheet, Step } from './moves.tsx'
 import { Back, Confirm, Field, LanguageSelect, Problem, Toggle } from './parts.tsx'
@@ -117,7 +118,7 @@ function Log({ onProblem }: { onProblem: (refusal: Refusal) => void }) {
       <div className="row">
         <Press onClick={read}>{text === null ? t('Show') : t('Look again')}</Press>
         {text && (
-          <Press onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>
+          <Press onClick={() => void copyText(text).then(() => setCopied(true))}>
             {copied ? t('Copied') : t('Copy')}
           </Press>
         )}

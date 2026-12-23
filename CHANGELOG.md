@@ -4,6 +4,16 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Added
+
+- **Aperio Desktop for the Mac.** The same window as on Windows, as `Aperio_<version>_universal.dmg` with every release from this one on, for Apple's processors and Intel's, on macOS 13.3 or later. `brew install --cask co3moz/tap/aperio` installs it too. Apple has not notarized it yet, so macOS does not open the app of the `.dmg` the first time: press **Done**, then **Open Anyway** at the bottom of System Settings, Privacy & Security. The cask spares you that, and says so.
+
+### Fixed
+
+- **`brew install` works again, from a tap.** Homebrew no longer installs a formula from an address, which is what the documentation told you to do: Homebrew 7 answers that there is no such formula. `brew install co3moz/tap/aperio-client` and `co3moz/tap/aperio-server` take its place, on macOS and Linux.
+
 ## [0.14.6] - 2026-12-23
 
 ### Added
