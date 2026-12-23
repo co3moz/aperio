@@ -13,10 +13,29 @@ Fields that are not here stay empty.
 | | Privacy policy | Yes, `https://github.com/co3moz/aperio/blob/master/docs/privacy.md` |
 | | Website | `https://github.com/co3moz/aperio` |
 | | Support contact | `https://github.com/co3moz/aperio/issues` |
-| Age ratings | Questionnaire | Utility. No violence, no gambling, no purchases, no user content that others browse in the app, no location. It does share what the user chooses with other people: answer "yes" where it asks about that |
+| | Display mode, system requirements | Nothing: it needs no special hardware |
+| | Product declarations | Only "alternate drives or removable storage". Not the backup to OneDrive, and not accessibility, which nobody has tested |
+| Age ratings | Questionnaire | See below |
 | Packages | File | `Aperio_<version>_x64.msix`, from the artifact `microsoft-store-package` of the Release run |
 | Submission options | Restricted capability `runFullTrust` | See below |
 | | Notes for certification | See below |
+
+### Age ratings
+
+The type is "All Other App Types".
+
+| Question | Answer |
+| --- | --- |
+| Ratings-relevant content in the package | No |
+| Users interact or exchange content with other users | Yes: a folder or a site is shared with other people |
+| Content that is not part of the download | No: it has no catalogue of anything |
+| Promotes or sells what is age-restricted | No |
+| Shares the user's location | No |
+| Purchases of digital goods | No |
+| Cash rewards, gift cards, cryptocurrency | No |
+| Web browser or search engine | No |
+| News or educational product | No |
+| Ratings from a board, or physical media | No |
 
 ### Why it needs `runFullTrust`
 
