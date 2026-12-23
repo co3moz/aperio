@@ -546,6 +546,9 @@ On the whole `/aperio/api/` surface the credential is a dashboard session or an 
 | `GET /aperio/metrics` | Prometheus text-format metrics. Requires the metrics token as `?token=` or `Authorization: Bearer`. | the metrics token (`metrics.token`), as `?token=` or `Authorization: Bearer` |
 | `GET /aperio/readyz` | Readiness probe: 200 while the server should receive traffic, 503 once it is shutting down. | none |
 | `GET /aperio/tunnels` | Lists the tunnels the presented token may bind. | a tunnel token (master, the declaring client's own, or one in its organization with `allow_bind`) |
+| `GET /aperio/exposes` | Lists the public ports opened with the presented tunnel token. | a tunnel token |
+| `PUT /aperio/exposes/{tunnel}` | Opens a public port for a tunnel a client of this token declares, or changes the one it has: `{port?, advertised_host?, allowed_ips?}`. Without `port`, the one it has, else the tunnel's own, else the first of the organization's that is free. | a tunnel token carrying `allow_expose`, within the organization's [port allocation](modules/transport-and-routing.md#exposes-policy); the master token without one |
+| `DELETE /aperio/exposes/{tunnel}` | Closes the public port this token opened for the tunnel, connected or not. | a tunnel token |
 
 ### Signing in
 

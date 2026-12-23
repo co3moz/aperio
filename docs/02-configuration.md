@@ -170,6 +170,7 @@ With `aperio-client --events bind` the events are about [tunnels bound on this c
 - **The end of stdin stops the client too**, so it is gone when the program that started it is.
 - **`aperio-client --events check`** tries the server and the token once. It prints `accepted` or `refused`, with the server's release as `server_version`, and exits with `0` or `1`.
 - **`aperio-client --events check --config-only`** connects to nothing. It prints `configured` when a client would start with the configuration, else `config_rejected`.
+- **`aperio-client --events expose <tunnel>`** opens a [public port](05-traffic-and-tunnels.md#public-listeners) and prints `exposed` (`expose`: `host`, `tunnel`, `protocol`, `port`, `listening`, `error`). `--close` prints `expose_closed`, `--list` prints `exposes`, and a server that says no is `expose_refused` with its word for why as `reason`.
 - **`aperio-client --events bind --list`** prints what the token may bind as one `tunnels` event, or `refused`, and exits the same way.
 
 ## Server Configuration

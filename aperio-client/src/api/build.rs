@@ -43,6 +43,7 @@ pub(crate) fn build_call(
       body.insert("allow_public".into(), Value::Bool(a.allow_public));
       body.insert("allow_otel".into(), Value::Bool(a.allow_otel));
       body.insert("allow_bind".into(), Value::Bool(a.allow_bind));
+      body.insert("allow_expose".into(), Value::Bool(a.allow_expose));
       body.insert("allow_server_side".into(), Value::Bool(a.allow_server_side));
       body.insert("topics".into(), json!(a.topics));
       body.insert("canary".into(), Value::Bool(a.canary));
@@ -74,6 +75,9 @@ pub(crate) fn build_call(
       }
       if a.allow_bind || a.no_allow_bind {
         body.insert("allow_bind".into(), Value::Bool(a.allow_bind));
+      }
+      if a.allow_expose || a.no_allow_expose {
+        body.insert("allow_expose".into(), Value::Bool(a.allow_expose));
       }
       if a.allow_server_side || a.no_allow_server_side {
         body.insert("allow_server_side".into(), Value::Bool(a.allow_server_side));

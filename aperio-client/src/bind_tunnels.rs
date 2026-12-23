@@ -443,14 +443,15 @@ impl NoList {
   }
 }
 
-/// The client discovery asks with, on the route the tunnel itself takes.
-fn http_client(settings: &ClientSettings) -> reqwest::Client {
+/// What the server is asked with beside the tunnel, on the route the tunnel
+/// itself takes.
+pub(crate) fn http_client(settings: &ClientSettings) -> reqwest::Client {
   crate::ensure_crypto_provider();
   let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
   if let Some(proxy) = &settings.egress_proxy {
     match crate::egress::as_reqwest(proxy) {
       Ok(proxy) => builder = builder.proxy(proxy),
-      Err(e) => warn!("Tunnel discovery: {e}"),
+      Err(e) => warn!("Asking the server: {e}"),
     }
   }
   builder.build().unwrap_or_default()

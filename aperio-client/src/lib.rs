@@ -14,6 +14,7 @@ mod dial;
 mod e2e;
 mod egress;
 mod events;
+mod expose;
 mod flow;
 mod forward_ask;
 mod health_report;
@@ -205,6 +206,7 @@ pub async fn run() {
       | CliMode::Logout(_)
       | CliMode::Profile(_)
       | CliMode::Bind { list: true, .. }
+      | CliMode::Expose(_)
   );
   // Logging has to be up before the config files are loaded (their own load
   // messages go through it), so the two logging keys are read from the files
@@ -228,7 +230,7 @@ pub async fn run() {
   let events_mode = cli.events
     && matches!(
       cli.mode,
-      CliMode::Run | CliMode::Check { .. } | CliMode::Bind { .. }
+      CliMode::Run | CliMode::Check { .. } | CliMode::Bind { .. } | CliMode::Expose(_)
     );
   if api_mode && !events_mode {
     tracing_subscriber::fmt()
@@ -343,6 +345,11 @@ pub async fn run() {
     });
     run_tcp_bridge(cli.local_port.unwrap_or(0), &server, &token).await;
     return;
+  }
+
+  if let CliMode::Expose(ref ask) = cli.mode {
+    let done = expose::run(&settings, ask, events_mode).await;
+    std::process::exit(i32::from(!done));
   }
 
   // Bind mode: run local listeners for tunnels a peer client declares

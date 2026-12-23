@@ -78,6 +78,30 @@ pub(crate) enum Command {
     #[arg(long, conflicts_with = "names")]
     list: bool,
   },
+  /// Open a public port on the server for a tunnel this token's clients
+  /// declare, so that anybody can connect to it without a client. The token
+  /// needs `allow_expose`, and the server's organization ports for it
+  Expose {
+    /// The tunnel's name under `tunnels:`
+    #[arg(required_unless_present = "list")]
+    tunnel: Option<String>,
+    /// The port to open (default: the one it has, else the tunnel's own when
+    /// that may be used, else a free one)
+    #[arg(long)]
+    port: Option<u16>,
+    /// The name or address to tell visitors, when it is not the server's
+    #[arg(long, value_name = "HOST")]
+    host: Option<String>,
+    /// Only let this address or network connect; repeatable
+    #[arg(long = "allow-ip", value_name = "IP_OR_CIDR")]
+    allow_ips: Vec<String>,
+    /// Close the tunnel's port instead
+    #[arg(long, conflicts_with_all = ["port", "host", "allow_ips"])]
+    close: bool,
+    /// List the ports this token has open
+    #[arg(long, conflicts_with_all = ["tunnel", "port", "host", "allow_ips", "close"])]
+    list: bool,
+  },
   /// Print a shell completion script (bash, zsh, fish, elvish, powershell)
   Completions {
     /// Which shell to generate for
@@ -210,6 +234,8 @@ pub(crate) enum CliMode {
   /// local listeners. Empty when no name was given (the `binds:` section
   /// drives it). With `list`, print what could be bound instead.
   Bind { names: Vec<String>, list: bool },
+  /// `aperio-client expose`: public ports for this token's own tunnels.
+  Expose(crate::expose::Ask),
 }
 
 /// Interprets a target: a bare port number becomes a localhost URL, a bare
@@ -271,6 +297,28 @@ pub(crate) fn cli_to_args(cli: Cli) -> CliArgs {
           .collect(),
         list,
       },
+      None,
+    ),
+    Some(Command::Expose {
+      tunnel,
+      port,
+      host,
+      allow_ips,
+      close,
+      list: _,
+    }) => (
+      CliMode::Expose(match tunnel {
+        None => crate::expose::Ask::List,
+        Some(tunnel) if close => crate::expose::Ask::Close { tunnel },
+        Some(tunnel) => crate::expose::Ask::Open {
+          tunnel,
+          request: aperio_config::expose::OwnExposeRequest {
+            port,
+            advertised_host: host,
+            allowed_ips: allow_ips,
+          },
+        },
+      }),
       None,
     ),
     Some(Command::Completions { shell }) => (CliMode::Completions(shell), None),

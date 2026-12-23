@@ -24,6 +24,7 @@ fn dynamic_perms(token_id: &str) -> ClientPerms {
     token_id: Some(token_id.to_string()),
     allow_public: false,
     allow_bind: false,
+    allow_expose: false,
     allow_otel: false,
     topics: Vec::new(),
     org_id: None,

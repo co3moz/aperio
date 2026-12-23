@@ -56,6 +56,17 @@ pub(crate) enum Event {
     service: Option<String>,
     message: String,
   },
+  /// The answer to `expose`: the port that is open.
+  Exposed { expose: crate::expose::Exposed },
+  /// The answer to `expose --close`. It may not have been open.
+  ExposeClosed { tunnel: String },
+  /// The answer to `expose --list`.
+  Exposes {
+    exposes: Vec<crate::expose::Exposed>,
+  },
+  /// The server opens no port for the tunnel; `reason` is the server's word
+  /// for why. A server that cannot be asked at all is [`Event::Refused`].
+  ExposeRefused { reason: String, message: String },
   /// The answer to `requests`: the last ones, oldest first.
   Requests {
     requests: Vec<crate::requests::Request>,

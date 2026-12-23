@@ -76,7 +76,7 @@ aperio-client api token create \
 | **Hostnames / Paths** | Restricts what the client may bind (`*` = any; specific names auto-bind on connect) |
 | **Allowed IPs** | Restricts which client IPs may authenticate with this token |
 | **Lifetime / Rotation** | Sliding refresh (`POST /aperio/api/tokens/refresh`) and zero-downtime rotation (`POST /aperio/api/tokens/{id}/rotate` with `grace_seconds`) |
-| **Permissions** | `allow_public`, `allow_bind` (peer tunnels), `allow_server_side`, `allow_otel`, `topics` (pub/sub) |
+| **Permissions** | `allow_public`, `allow_bind` (peer tunnels), `allow_expose` ([public ports](05-traffic-and-tunnels.md#public-listeners) for its own tunnels), `allow_server_side`, `allow_otel`, `topics` (pub/sub) |
 | **Quotas / Pinning** | Rate/daily limits ([built in](modules/traffic-and-cache.md#token-and-organization-limits)) and device pinning ([`guard-pinning`](modules/security.md#guard-pinning)) |
 
 Revoking a token drops its live connections immediately; editing keeps its secret intact.

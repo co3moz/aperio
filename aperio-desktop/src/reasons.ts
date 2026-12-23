@@ -20,6 +20,17 @@ export const REASONS: Record<string, string> = {
   missing: 'Nobody is sharing this right now, or your token may not use it.',
   offline: 'The computer sharing this is not connected right now.',
   port: 'Another program on this computer is using this port. Choose another one.',
+  // From the server, about a public port.
+  expose_forbidden: 'This token may not open public ports. Whoever runs the server can allow it.',
+  expose_unknown: 'The server does not see this connection yet. Try again in a moment.',
+  expose_encrypted: 'An encrypted connection cannot be open to everyone.',
+  expose_no_ports: 'The server has no public ports set aside for you. Whoever runs it can do that.',
+  expose_outside: 'This port is not one of those set aside for you. Leave it empty to get one that is.',
+  expose_taken: 'Something else on the server is using this port. Choose another one.',
+  expose_full: 'All of the public ports set aside for you are in use.',
+  expose_port_needed: 'Enter the port that should be open on the server.',
+  expose_failed: 'The server could not open the port.',
+  expose_unsupported: 'This server is too old to open public ports. It has to be updated.',
   settings_unusable: 'These settings cannot be used.',
   // From the app.
   client_ended: 'Aperio stopped unexpectedly and is starting again.',

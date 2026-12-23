@@ -774,6 +774,8 @@ pub(crate) struct ClientPerms {
   pub(crate) allow_server_side: bool,
   /// May this token bind another client's tunnels within its organization?
   pub(crate) allow_bind: bool,
+  /// May this token open public ports for the tunnels it declares?
+  pub(crate) allow_expose: bool,
   /// May this token send OpenTelemetry exports through the OTel bridge?
   pub(crate) allow_otel: bool,
   /// Topic filters this token may publish to and subscribe to. Empty = no
@@ -807,12 +809,19 @@ impl ClientPerms {
       allow_public: true,
       allow_server_side: true,
       allow_bind: true,
+      allow_expose: true,
       allow_otel: true,
       topics: vec!["#".to_string()],
       org_id: None,
       org_hostnames: Vec::new(),
       max_connections: None,
     }
+  }
+
+  /// What tells this credential from every other: the token's id, or
+  /// `master`, which no token can have.
+  pub(crate) fn identity(&self) -> &str {
+    self.token_id.as_deref().unwrap_or("master")
   }
 
   /// The ceiling in force for this connection: the server's setting, lowered

@@ -205,6 +205,24 @@ export const tr: Record<string, string> = {
     'Bunu paylaşan bilgisayar şu an bağlı değil.',
   'Another program on this computer is using this port. Choose another one.':
     'Bu bilgisayarda başka bir program bu portu kullanıyor. Başka bir port seç.',
+  'This token may not open public ports. Whoever runs the server can allow it.':
+    'Bu token herkese açık port açamaz. İzni sunucuyu yöneten kişi verebilir.',
+  'The server does not see this connection yet. Try again in a moment.':
+    'Sunucu bu bağlantıyı henüz görmüyor. Birazdan yeniden dene.',
+  'An encrypted connection cannot be open to everyone.':
+    'Şifreli bir bağlantı herkese açık olamaz.',
+  'The server has no public ports set aside for you. Whoever runs it can do that.':
+    'Sunucuda sana ayrılmış herkese açık port yok. Bunu sunucuyu yöneten kişi ayırabilir.',
+  'This port is not one of those set aside for you. Leave it empty to get one that is.':
+    'Bu port sana ayrılanlardan değil. Boş bırakırsan uygun olanı seçilir.',
+  'Something else on the server is using this port. Choose another one.':
+    'Sunucuda başka bir şey bu portu kullanıyor. Başka bir port seç.',
+  'All of the public ports set aside for you are in use.':
+    'Sana ayrılan herkese açık portların hepsi kullanımda.',
+  'Enter the port that should be open on the server.': 'Sunucuda açılacak portu yaz.',
+  'The server could not open the port.': 'Sunucu portu açamadı.',
+  'This server is too old to open public ports. It has to be updated.':
+    'Bu sunucu herkese açık port açmak için eski. Güncellenmesi gerekiyor.',
   'These settings cannot be used.': 'Bu ayarlar kullanılamıyor.',
   'That is not an address. It looks like http://192.168.1.20:8080.':
     'Bu bir adres değil. http://192.168.1.20:8080 gibi olmalı.',

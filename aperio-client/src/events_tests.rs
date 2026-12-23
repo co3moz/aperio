@@ -103,6 +103,24 @@ fn the_desktop_app_has_a_sentence_for_every_reason() {
   }
 }
 
+/// The same for the server's words about a public port, which reach the app
+/// through this client.
+#[test]
+fn the_desktop_app_has_a_sentence_for_every_refused_port() {
+  let page = include_str!("../../aperio-desktop/src/reasons.ts");
+  let words = aperio_config::expose::ExposeRefusal::ALL.iter().map(|r| {
+    serde_json::to_value(r)
+      .unwrap()
+      .as_str()
+      .unwrap()
+      .to_string()
+  });
+  for word in words.chain([crate::expose::UNSUPPORTED.to_string()]) {
+    let entry = format!("  {word}: '");
+    assert!(page.contains(&entry), "no sentence for {word}");
+  }
+}
+
 /// The app brings the client of this checkout and shows its own version as if
 /// it were that one's. It is a workspace of its own, which a version bump over
 /// this one does not reach.

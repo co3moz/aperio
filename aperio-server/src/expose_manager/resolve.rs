@@ -37,6 +37,10 @@ pub(crate) async fn target(
   ordered.sort_by(|a, b| a.0.cmp(b.0));
   let mut failure = ExposeTargetState::Waiting;
   for (id, client) in ordered {
+    let own = &resource.spec.declared_by;
+    if own.as_deref().is_some_and(|t| t != client.perms.identity()) {
+      continue;
+    }
     for declaration in client.tunnels() {
       let matched = client.perms.org_id.as_deref() == org
         && crate::tunnel::registry::name_of(declaration) == resource.spec.tunnel;

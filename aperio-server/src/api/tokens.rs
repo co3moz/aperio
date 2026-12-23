@@ -46,6 +46,7 @@ pub(crate) struct TokenView {
   pub(crate) allow_public: bool,
   pub(crate) allow_server_side: bool,
   pub(crate) allow_bind: bool,
+  pub(crate) allow_expose: bool,
   pub(crate) allow_otel: bool,
   pub(crate) topics: Vec<String>,
   pub(crate) canary: bool,
@@ -81,6 +82,7 @@ pub(crate) async fn tokens_list_handler(
       allow_public: t.allow_public,
       allow_server_side: t.allow_server_side,
       allow_bind: t.allow_bind,
+      allow_expose: t.allow_expose,
       allow_otel: t.allow_otel,
       topics: t.topics.clone(),
       canary: t.canary,
@@ -126,6 +128,11 @@ pub(crate) struct TokenCreateRequest {
   /// same organization? Defaults to false.
   #[serde(default)]
   pub(crate) allow_bind: bool,
+  /// May clients using this token open public TCP/UDP ports for the tunnels
+  /// they declare, within the organization's port allocation? Defaults to
+  /// false.
+  #[serde(default)]
+  pub(crate) allow_expose: bool,
   /// May clients using this token send OpenTelemetry exports through the
   /// server's OTel bridge? Defaults to false, and the server's own
   /// `otel_bridge` has to be on as well.
@@ -165,6 +172,9 @@ pub(crate) struct TokenUpdateRequest {
   /// Absent = keep; true/false sets whether this token may bind other
   /// clients' tunnels in its organization.
   pub(crate) allow_bind: Option<bool>,
+  /// Absent = keep; true/false sets whether this token may open public
+  /// ports for its own tunnels.
+  pub(crate) allow_expose: Option<bool>,
   /// Absent = keep; true/false sets whether this token may use the OTel
   /// bridge.
   pub(crate) allow_otel: Option<bool>,
@@ -360,6 +370,7 @@ pub(crate) async fn tokens_create_handler(
       allow_public: payload.allow_public,
       allow_server_side: payload.allow_server_side,
       allow_bind: payload.allow_bind,
+      allow_expose: payload.allow_expose,
       allow_otel: payload.allow_otel,
       canary: payload.canary,
     })
@@ -563,6 +574,7 @@ pub(crate) async fn tokens_update_handler(
       allow_public: payload.allow_public,
       allow_server_side: payload.allow_server_side,
       allow_bind: payload.allow_bind,
+      allow_expose: payload.allow_expose,
       allow_otel: payload.allow_otel,
       canary: payload.canary,
     },

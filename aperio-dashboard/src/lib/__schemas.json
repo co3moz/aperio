@@ -7288,6 +7288,13 @@
           "type": "string"
         }
       },
+      "declared_by": {
+        "description": "The token whose clients may stand behind it, by id, or `master`. Unset:\nany client of the organization that declares the tunnel. Set on a\nlistener a client opened with its own token, so that a tunnel of the same\nname somebody else declares does not end up on a public port.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "enabled": {
         "type": "boolean"
       },

@@ -42,6 +42,7 @@ fn spec(org: &str, port: u16) -> ExposeSpec {
     limits: ExposeLimits::defaults(ExposeProtocol::Tcp),
     allowed_ips: vec![],
     advertised_host: None,
+    declared_by: None,
   }
 }
 async fn tenant(state: &Arc<AppState>, name: &str) -> String {
