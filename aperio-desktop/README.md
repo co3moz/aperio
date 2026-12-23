@@ -6,7 +6,7 @@ to something here, such as a database or a game, or connect to
 [theirs](../docs/05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels). What
 is shared can have a [public port](../docs/05-traffic-and-tunnels.md#public-listeners)
 too, for people without Aperio. It takes over an `aperio.yaml` that is there
-already. The installer for Windows is with every
+already. The installers for Windows and the Mac are with every
 [release](https://github.com/co3moz/aperio/releases/latest).
 
 It does not tunnel anything itself. `aperio-client` comes with it and runs
@@ -71,13 +71,13 @@ that is run from its folder takes one as its argument:
 
 - Nothing is signed. Windows warns before the installer runs, and security
   software may hold a program it has never seen for a while at its first start.
-- Only a release builds it: CI neither compiles nor tests it on a push.
-- No release has it for the Mac yet. The `Chore` workflow builds a `.dmg` from
-  its Run button (`desktop_mac`), installs it and uses it with
-  `scripts/try-mac.sh`, and keeps the `.dmg` and pictures of the screen. The
-  signature is an empty one, so macOS refuses an app that was downloaded.
-  `xattr -cr Aperio.app` takes the mark of the download off, which is what
-  worked on the first Mac somebody tried it on.
+- Only a release builds it: CI neither compiles nor tests it on a push. For the
+  Mac there is a trial besides, the `desktop_mac` box of the `Chore` workflow's
+  Run button. It installs the `.dmg` and uses it with `scripts/try-mac.sh`, once
+  by hand and once with Homebrew, and keeps it with pictures of the screen.
+- Apple has not notarized the app, so macOS refuses one that was downloaded.
+  `xattr -cr /Applications/Aperio.app` takes the mark of the download off, and
+  so does the cask that `tools/packaging/render-manifests.sh` writes.
 - It asks GitHub for the newest release that fits the server and offers to
   download it, and does not install it by itself.
 - Of an `aperio.yaml` it takes `services:`, `tunnels:`, `binds:`, `defaults:`,

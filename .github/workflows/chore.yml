@@ -55,8 +55,7 @@ jobs:
   # Only a Mac builds it, and nobody here sits at one. So this builds the
   # .dmg, and then installs and uses the app in it by itself
   # (aperio-desktop/scripts/try-mac.sh), with pictures of the screen for
-  # somebody to look at. The .dmg is what to try by hand afterwards. No
-  # release has it yet.
+  # somebody to look at. The .dmg is what to try by hand afterwards.
   desktop-mac:
     name: Aperio Desktop for the Mac
     if: ${{ inputs.desktop_mac }}
