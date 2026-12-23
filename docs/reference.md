@@ -102,6 +102,7 @@ Written under `defaults:` for every service, or on one `services:` entry, which 
 | `APERIO_LIMITS_REDIRECTS` | `limits.redirects` | How many backend redirects to follow transparently before passing one through. Default: `5`. |
 | `APERIO_LIMITS_REQUEST_BODY` | `limits.request_body` | Largest request body visitors may upload to this service; the server rejects bigger uploads with 413 before they enter the tunnel. Unset: only the server's own `limits.request_body` applies. |
 | `APERIO_LIMITS_RESPONSE_BODY` | `limits.response_body` | Largest response body this client relays to a visitor. A response that declares more is refused with `502`; one that turns out larger is cut off there. Unset, or `0`: no limit. |
+| `APERIO_LIMITS_WEBSOCKETS` | `limits.websockets` | Most WebSockets visitors may have open on this service at once; one more is answered `503` until one of them closes. A WebSocket is not one of the `concurrent_requests`, so without this nothing of the service's limits it. Each client counts its own, over all of the service's connections. Unset, or `0`: no limit. |
 | `APERIO_METRICS_LABELS` | `metrics_labels` | Static Prometheus labels on the service's metric series, e.g. `{env: prod, region: eu-west}`, so one Prometheus can serve several environments without relabelling rules. At most 8 labels; names must be `[a-zA-Z_][a-zA-Z0-9_]*` and the server drops anything else, including the names it writes itself (`client_id`, `job`, `instance`, …). |
 | `APERIO_MIN_TLS_VERSION` | `min_tls_version` | Lowest TLS version accepted from an `https://` backend: `1.2` or `1.3`. Default: rustls' own floor. |
 | `APERIO_MULTIPLEX` | `multiplex` | Carry the service on one WebSocket shared with the client's other services, instead of a connection of its own. What it saves is the whole cost of a connection per service: one socket, one TLS session, one reader, one writer and one heartbeat. What it costs is that the services then share a link, so a large response occupies the writer the others send through, and a dropped connection takes all of them down together. Two services are needed for it to do anything, and `connections:` is not honored for a service that asks for it, one connection is what multiplexing means. Default: shared, for one of several services that writes nothing a shared socket would change (a `connections:` above one, a `bandwidth:` of its own, `startup_delay:`, `depends_on:` or `tcp_target:`); `false` keeps a connection of its own. |
@@ -292,7 +293,7 @@ Ceilings that protect the server: body size, concurrency, tunnels.
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| `limits.concurrent_requests` | Proxied requests in flight across every tunnel; beyond it a request is answered `429`. | `1000` |
+| `limits.concurrent_requests` | Proxied requests in flight across every tunnel; beyond it a request is answered `429`. `0` = no limit. | `0` |
 | `limits.connections_per_service` | Parallel connections one client may open for one service; a token may lower it, never raise it. | `16` |
 | `limits.ip_rate` | The per-visitor-IP token bucket every request spends from. |  |
 | `limits.ip_rate.burst` | Burst capacity. | `500.0` |
@@ -300,7 +301,7 @@ Ceilings that protect the server: body size, concurrency, tunnels.
 | `limits.request_body` | Largest request body a visitor may send. | `100MB` |
 | `limits.streams_per_ip` | Streamed responses one visitor address may hold open at once. `0` = no limit. | `0` |
 | `limits.tunnels` | Tunnel connections at once. A client holds one per connection it runs: one for several services sharing it, which is their default, one per service that does not, and a few more for a pool under load while there is room. A reload that has to replace a connection holds the old one too, until what is open on it has finished. | `256` |
-| `limits.websockets` | Proxied WebSockets open at once; beyond it an upgrade is answered `503`. `0` = no cap. | `10000` |
+| `limits.websockets` | Proxied WebSockets open at once, over every service; beyond it an upgrade is answered `503`. `0` = no limit. A client can limit one of its services with its own `limits.websockets`. | `0` |
 
 ### `logging`
 

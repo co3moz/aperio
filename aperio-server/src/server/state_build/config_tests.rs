@@ -27,19 +27,24 @@ fn the_defaults_build() {
   );
   assert!(!c.trust_proxy && !c.secure_cookies);
   assert_eq!(c.metrics_token, None, "no token without metrics");
-  assert_eq!(c.max_ws_connections, 10_000);
+  assert_eq!(
+    c.max_ws_connections,
+    usize::MAX,
+    "no limit unless one is set"
+  );
+  assert_eq!(c.max_concurrent_requests, usize::MAX);
   assert_eq!(c.shutdown_drain, Some(0));
 }
 
 #[test]
 fn settings_land_where_the_request_path_reads_them() {
   let s = ServerSettings::from_yaml(
-    "limits:\n  request_body: 2MB\n  websockets: 0\nproxy:\n  trusted: [10.0.0.0/8]\n  real_ip_header: CF-Connecting-IP\ncache:\n  enabled: true\n  size: 8MB\nrouting:\n  lb_strategy: sticky\n  random_subdomain: example.com\nshutdown:\n  drain: auto\n",
+    "limits:\n  request_body: 2MB\n  websockets: 500\n  concurrent_requests: 40\nproxy:\n  trusted: [10.0.0.0/8]\n  real_ip_header: CF-Connecting-IP\ncache:\n  enabled: true\n  size: 8MB\nrouting:\n  lb_strategy: sticky\n  random_subdomain: example.com\nshutdown:\n  drain: auto\n",
   )
   .unwrap();
   let c = build_config(&s, "tok", &dir()).unwrap();
   assert_eq!(c.max_body_size, 2 * 1024 * 1024);
-  assert_eq!(c.max_ws_connections, usize::MAX, "0 is no cap");
+  assert_eq!((c.max_ws_connections, c.max_concurrent_requests), (500, 40));
   assert!(c.trust_proxy, "a trusted range implies trust");
   assert!(
     c.secure_cookies,

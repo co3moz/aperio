@@ -90,6 +90,8 @@ export const EXPLAIN_MESSAGES: Record<string, string> = {
 
   'server_concurrency.ceiling':
     'the server admits {max} requests at once across every service; one arriving with no slot free is refused rather than queued',
+  'server_concurrency.unlimited':
+    'the server sets no limit on how many requests it handles at once',
   'server_concurrency.headroom':
     '{in_flight} of {max} server-wide request slots are in use right now; a request arriving with none free is refused rather than queued',
 

@@ -85,11 +85,27 @@ fn memory_limit_bytes() -> Option<u64> {
 /// magnitude, not to litigate the last hundred descriptors.
 const FD_HEADROOM: u64 = 256;
 
+/// The WebSockets a server is expected to be able to hold when nothing limits
+/// them. With no number in the settings the machine's own ceiling is the
+/// limit, and a process that may open only the usual 1024 files reaches it
+/// long before anybody would call the server busy.
+const UNLIMITED_WEBSOCKETS: u64 = 10_000;
+
 /// One thing the machine cannot give, phrased for the log.
 #[derive(PartialEq, Eq, Debug)]
 pub(crate) enum Warning {
-  NotEnoughDescriptors { wanted: u64, available: u64 },
-  CacheLargerThanMemory { cache: u64, memory: u64 },
+  NotEnoughDescriptors {
+    wanted: u64,
+    available: u64,
+  },
+  /// Nothing limits WebSockets, so the descriptors do.
+  DescriptorsAreTheLimit {
+    available: u64,
+  },
+  CacheLargerThanMemory {
+    cache: u64,
+    memory: u64,
+  },
 }
 
 /// The checks themselves, against limits already read.
@@ -105,11 +121,21 @@ pub(crate) fn check(
   memory_limit: Option<u64>,
 ) -> Vec<Warning> {
   let mut out = Vec::new();
-  let wanted = max_ws_connections as u64 + max_tunnels as u64;
+  let unlimited = max_ws_connections == usize::MAX;
+  let websockets = if unlimited {
+    UNLIMITED_WEBSOCKETS
+  } else {
+    max_ws_connections as u64
+  };
+  let wanted = websockets.saturating_add(max_tunnels as u64);
   if let Some(available) = fd_limit
-    && wanted + FD_HEADROOM > available
+    && wanted.saturating_add(FD_HEADROOM) > available
   {
-    out.push(Warning::NotEnoughDescriptors { wanted, available });
+    out.push(if unlimited {
+      Warning::DescriptorsAreTheLimit { available }
+    } else {
+      Warning::NotEnoughDescriptors { wanted, available }
+    });
   }
   if let Some(memory) = memory_limit
     && cache_max_bytes > memory / 2
@@ -143,6 +169,15 @@ pub(crate) fn warn_if_beyond_the_machine(
            break at a number nobody configured. Raise the limit (`ulimit -n`, or LimitNOFILE= in \
            a systemd unit) or lower the two settings.",
           max_ws_connections, max_tunnels, wanted, available
+        );
+      }
+      Warning::DescriptorsAreTheLimit { available } => {
+        warn!(
+          "This process may open only {} file descriptors, and every visitor's connection and \
+           every tunnel takes one. Past that, `accept` fails with EMFILE and connections break. \
+           Raise the limit (`ulimit -n`, or LimitNOFILE= in a systemd unit), or set \
+           limits.websockets to a number that fits, so what is over it is refused instead.",
+          available
         );
       }
       Warning::CacheLargerThanMemory { cache, memory } => {

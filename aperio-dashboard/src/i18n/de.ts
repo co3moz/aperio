@@ -153,8 +153,7 @@ export const de: Record<string, string> = {
   'I have a token': 'Ich habe einen Token',
   'IP Address': 'IP-Adresse',
   'In-flight failover': 'Failover laufender Anfragen',
-  'In-flight proxied requests; beyond it visitors get 429':
-    'Gleichzeitig laufende Proxy-Anfragen; darüber erhalten Besucher 429',
+  'In-flight proxied requests; beyond it visitors get 429; 0 = no limit': 'Gleichzeitig laufende Proxy-Anfragen; darüber erhalten Besucher 429; 0 = kein Limit',
   'Invalid credentials. Please try again.': 'Ungültige Zugangsdaten. Bitte erneut versuchen.',
   'It stays connected but receives no new requests; in-flight requests complete.':
     'Er bleibt verbunden, erhält aber keine neuen Anfragen; laufende Anfragen werden abgeschlossen.',
@@ -1119,6 +1118,7 @@ export const de: Record<string, string> = {
   'Token quota': 'Token-Kontingent',
   'Organization quota': 'Organisationskontingent',
   'Streams per visitor': 'Streams pro Besucher',
+  'the server sets no limit on how many requests it handles at once': 'der Server begrenzt nicht, wie viele Anfragen er gleichzeitig verarbeitet',
   'the server admits {max} requests at once across every service; one arriving with no slot free is refused rather than queued': 'der Server nimmt über alle Dienste hinweg {max} Anfragen gleichzeitig an; eine ohne freien Platz eintreffende wird abgelehnt statt eingereiht',
   'Could not load the tunnels; retrying.': 'Die Tunnel konnten nicht geladen werden; es wird erneut versucht.',
   '1. Mint a token': '1. Token erzeugen',

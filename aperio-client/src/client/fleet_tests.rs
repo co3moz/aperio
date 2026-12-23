@@ -787,27 +787,101 @@ async fn a_new_connection_does_not_take_the_id_of_one_that_stays() {
 
 #[tokio::test]
 async fn the_clock_on_a_removed_tunnel_stops_when_it_comes_back() {
-  let mut signals = EndSignals::default();
+  let mut lineages = Lineages::default();
   let mut with = test_spec("ws://127.0.0.1:9/", "http://127.0.0.1:9");
   with.tunnels = vec![crate::tests::tcp_tunnel("db:5432")];
   let without = test_spec("ws://127.0.0.1:9/", "http://127.0.0.1:9");
   let drain = Some(Duration::from_millis(150));
 
-  signals.follow(std::slice::from_ref(&with), drain);
-  let first = signals.of(&with).for_target(Some("db:5432"));
-  signals.follow(std::slice::from_ref(&without), drain);
-  signals.follow(std::slice::from_ref(&with), drain);
+  lineages.follow(std::slice::from_ref(&with), drain);
+  let first = lineages.of(&with).for_target(Some("db:5432"));
+  lineages.follow(std::slice::from_ref(&without), drain);
+  lineages.follow(std::slice::from_ref(&with), drain);
   tokio::time::sleep(Duration::from_millis(400)).await;
   assert!(!first.has_fired(), "it was put back in time");
 
-  signals.follow(std::slice::from_ref(&without), drain);
+  lineages.follow(std::slice::from_ref(&without), drain);
   tokio::time::timeout(Duration::from_secs(2), first.fired())
     .await
     .expect("its time is over");
   // The service that declared it goes on, and so does a tunnel of the same
   // address written later.
-  signals.follow(std::slice::from_ref(&with), drain);
-  let ends = signals.of(&with);
-  assert!(!ends.service.has_fired());
-  assert!(!ends.for_target(Some("db:5432")).has_fired());
+  lineages.follow(std::slice::from_ref(&with), drain);
+  let again = lineages.of(&with);
+  assert!(!again.service.has_fired());
+  assert!(!again.for_target(Some("db:5432")).has_fired());
+}
+
+/// Asks for a WebSocket to `service` over `connection`.
+fn asks_for_socket(server: &Server, connection: usize, service: &str, id: &str) {
+  server.send(
+    connection,
+    TunnelMessage::UpgradeRequest {
+      service: Some(service.to_string()),
+      id: id.to_string(),
+      method: "GET".to_string(),
+      uri: "/".to_string(),
+      headers: vec![],
+    },
+  );
+}
+
+fn says(text: &str) -> impl Fn(&Heard) -> bool {
+  let wanted = Heard::Says(text.to_string());
+  move |h| *h == wanted
+}
+
+#[tokio::test]
+async fn a_websocket_limit_counts_the_service_through_every_edit() {
+  let mut server = Server::start().await;
+  let backend = echo_backend().await;
+  let mut fleet = Fleet::new(test_shared());
+  let mut specs = sharing(&server.url, &backend, &["game", "admin"]);
+  fleet.apply(specs.clone(), None);
+  server
+    .hears_services(&mut fleet, 0, &["game@game", "admin@admin"])
+    .await;
+  server.opens_socket(&mut fleet, 0, "game", "one").await;
+
+  // The limit is written with a socket already open, which it counts.
+  specs[0].max_websockets = Some(2);
+  fleet.apply(specs.clone(), None);
+  server.passes(&mut fleet, Duration::from_millis(100)).await;
+  server.opens_socket(&mut fleet, 0, "game", "two").await;
+  asks_for_socket(&server, 0, "game", "three");
+  server
+    .hears(
+      &mut fleet,
+      0,
+      "refuses the third",
+      says("three refused 503"),
+    )
+    .await;
+  // The service beside it has no limit, and the open ones go on.
+  server.opens_socket(&mut fleet, 0, "admin", "other").await;
+  server.echoes(&mut fleet, 0, "one", "still here").await;
+
+  // On a connection of its own the count starts where it was: the sockets on
+  // the old connection are the same service's.
+  for spec in &mut specs {
+    spec.token = "apr_rotated".to_string();
+  }
+  fleet.apply(specs, None);
+  server
+    .hears(&mut fleet, 0, "takes nothing new", |h| {
+      *h == Heard::Draining
+    })
+    .await;
+  asks_for_socket(&server, 1, "game", "four");
+  server
+    .hears(
+      &mut fleet,
+      1,
+      "refuses it here too",
+      says("four refused 503"),
+    )
+    .await;
+  server.closes_socket(0, "one");
+  server.passes(&mut fleet, Duration::from_millis(300)).await;
+  server.opens_socket(&mut fleet, 1, "game", "five").await;
 }

@@ -11,8 +11,9 @@ settings:
   modules:
     enabled: [quotas]
   limits:
-    # Base defaults are generous (1000 concurrent requests, 100MB request body).
-    # Adjust these ceilings to match your host capacity.
+    # Requests and WebSockets at once have no limit unless one is written.
+    # Set these to match your host capacity.
     concurrent_requests: 1500
+    websockets: 5000
     request_body: 100MB
     connections_per_service: 8

@@ -380,10 +380,30 @@ pub(crate) async fn send_upgrade_error(
   tunnel_tx: &mpsc::Sender<Message>,
   status: u16,
 ) {
+  refuse_upgrade(stream_id, tunnel_tx, status, Vec::new()).await;
+}
+
+/// Refuses a WebSocket because the service has as many as it may, and says so,
+/// which tells the server's log and the visitor that no backend failed.
+pub(crate) async fn refuse_over_limit(stream_id: &str, tunnel_tx: &mpsc::Sender<Message>) {
+  let limit = (
+    aperio_config::LIMIT_HEADER.to_string(),
+    aperio_config::SERVICE_WEBSOCKETS_LIMIT.to_string(),
+  );
+  refuse_upgrade(stream_id, tunnel_tx, 503, vec![limit]).await;
+}
+
+async fn refuse_upgrade(
+  stream_id: &str,
+  tunnel_tx: &mpsc::Sender<Message>,
+  status: u16,
+  mut headers: Vec<(String, String)>,
+) {
+  headers.push(("content-type".to_string(), "text/plain".to_string()));
   let resp = TunnelMessage::UpgradeResponse {
     id: stream_id.to_string(),
     status,
-    headers: vec![("content-type".to_string(), "text/plain".to_string())],
+    headers,
   };
   if let Ok(json) = serde_json::to_string(&resp) {
     let _ = tunnel_tx.send(Message::Text(json.into())).await;

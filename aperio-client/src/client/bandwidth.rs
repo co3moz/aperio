@@ -257,6 +257,9 @@ pub(crate) fn log_spec(spec: &ServiceSpec) {
   if let Some(n) = spec.max_concurrent {
     info!("- Max Concurrent Requests: {}", n);
   }
+  if let Some(n) = spec.max_websockets {
+    info!("- Max Open WebSockets: {}", n);
+  }
   if spec.priority > 0 {
     info!(
       "- Load Balancing Priority: {} (standby tier)",

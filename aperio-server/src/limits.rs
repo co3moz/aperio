@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The header every refusal carries. `curl -i` answers the question that used
 /// to need a log: `x-aperio-limit: ip; setting=ip_limit_max`.
-pub(crate) const LIMIT_HEADER: &str = "x-aperio-limit";
+pub(crate) use aperio_config::LIMIT_HEADER;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Limit {

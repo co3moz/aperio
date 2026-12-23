@@ -150,7 +150,7 @@ export const zh: Record<string, string> = {
   'I have a token': '我有 Token',
   'IP Address': 'IP 地址',
   'In-flight failover': '进行中请求的故障转移',
-  'In-flight proxied requests; beyond it visitors get 429': '并发 Proxy 请求上限；超过后访客收到 429',
+  'In-flight proxied requests; beyond it visitors get 429; 0 = no limit': '并发 Proxy 请求上限；超过后访客收到 429；0 = 不限制',
   'Invalid credentials. Please try again.': '凭据无效。请重试。',
   'It stays connected but receives no new requests; in-flight requests complete.':
     '它保持连接但不再接收新请求；进行中的请求会完成。',
@@ -1102,6 +1102,7 @@ export const zh: Record<string, string> = {
   'Token quota': '令牌配额',
   'Organization quota': '组织配额',
   'Streams per visitor': '每访客流数',
+  'the server sets no limit on how many requests it handles at once': '服务器不限制同时处理的请求数量',
   'the server admits {max} requests at once across every service; one arriving with no slot free is refused rather than queued': '服务器在所有服务上合计同时接受 {max} 个请求；在没有空闲槽位时到达的请求会被拒绝而不是排队',
   'Could not load the tunnels; retrying.': '无法加载隧道；正在重试。',
   '1. Mint a token': '1. 创建令牌',

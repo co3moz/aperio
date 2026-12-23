@@ -43,7 +43,7 @@ export const GROUPS: GroupSpec[] = [
     description: 'How many clients may connect, how much runs at once, and when a client counts as down.',
     fields: [
       { key: 'limits.tunnels', label: 'Max tunnel clients', hint: 'Connection attempts beyond this are refused' },
-      { key: 'limits.concurrent_requests', label: 'Max concurrent requests', hint: 'In-flight proxied requests; beyond it visitors get 429' },
+      { key: 'limits.concurrent_requests', label: 'Max concurrent requests', hint: 'In-flight proxied requests; beyond it visitors get 429; 0 = no limit' },
       { key: 'gateway.client_down_threshold', label: 'Client down threshold', hint: 'Missed-heartbeat window before a client leaves routing' },
     ],
   },

@@ -88,7 +88,7 @@ impl Work {
   /// out of the configuration and its time to finish runs out first.
   async fn serve(self, request: ForwardRequest, body: Option<crate::upload::UploadBody>) {
     let id = request.id.clone();
-    let ended = self.carried.runtime.ends.service.clone();
+    let ended = self.carried.runtime.lineage.service.clone();
     let tx = self.carried.ctx.tunnel_tx.clone();
     let answer = async {
       // Local concurrency guard: even a misbehaving server cannot push more
@@ -161,7 +161,7 @@ async fn until_ended(
   }
 }
 
-/// Ends a WebSocket: a close to the backend through its relay, and one to the
+/// Lineage a WebSocket: a close to the backend through its relay, and one to the
 /// visitor. One the backend has not accepted yet is refused instead.
 async fn end_ws(
   id: &str,
@@ -182,7 +182,7 @@ async fn end_ws(
   true
 }
 
-/// Ends a TCP stream on both sides.
+/// Lineage a TCP stream on both sides.
 async fn end_tcp(
   id: &str,
   streams: &Mutex<HashMap<String, TcpStreamHandle>>,
@@ -198,7 +198,7 @@ async fn end_tcp(
   true
 }
 
-/// Ends a UDP relay, which tells the server itself as it winds up.
+/// Lineage a UDP relay, which tells the server itself as it winds up.
 async fn end_udp(id: &str, streams: &Mutex<HashMap<String, UdpStreamHandle>>) -> bool {
   if let Some(handle) = streams.lock().await.remove(id) {
     let _ = handle.abort_tx.send(()).await;
@@ -412,6 +412,19 @@ impl Dispatch<'_> {
                                           crate::proxy::ws::send_upgrade_error(&id, tx_write, 502).await;
                                           continue;
                                       };
+                                      let most = carried.runtime.spec.max_websockets;
+                                      let sockets = &carried.runtime.lineage.sockets;
+                                      let Some(seat) = sockets.take(most) else {
+                                          if sockets.is_news() {
+                                              warn!(
+                                                  "[{}] {} WebSockets are open, which is this service's limits.websockets; another one is refused until one of them closes",
+                                                  carried.runtime.spec.label(),
+                                                  most.unwrap_or_default()
+                                              );
+                                          }
+                                          crate::proxy::ws::refuse_over_limit(&id, tx_write).await;
+                                          continue;
+                                      };
                                       shared.mark_request_activity();
                                       let tx = tx_write.clone();
                                       let streams = active_ws_streams.clone();
@@ -434,9 +447,9 @@ impl Dispatch<'_> {
                                               activity,
                                               pauses,
                                           );
-                                          let ended = carried.runtime.ends.service.clone();
+                                          let ended = carried.runtime.lineage.service.clone();
                                           until_ended(relay, ended, end_ws(&id, &streams, &tx)).await;
-                                          drop(guard);
+                                          drop((guard, seat));
                                       });
                                   }
                                   TunnelMessage::WsData {
@@ -487,7 +500,7 @@ impl Dispatch<'_> {
                                       // tcp_target.
                                       let resolved = carried.and_then(|carried| {
                                           let spec = &carried.runtime.spec;
-                                          let ended = carried.runtime.ends.for_target(target.as_deref());
+                                          let ended = carried.runtime.lineage.for_target(target.as_deref());
                                           match &target {
                                               Some(t) => spec
                                                   .tunnels
@@ -545,7 +558,7 @@ impl Dispatch<'_> {
                                       // SSRF guard: only declared protocol: udp targets
                                       // are ever dialed, mirroring TcpOpen.
                                       let resolved = carried.and_then(|carried| {
-                                          let ended = carried.runtime.ends.for_target(Some(&target));
+                                          let ended = carried.runtime.lineage.for_target(Some(&target));
                                           carried
                                               .runtime
                                               .spec

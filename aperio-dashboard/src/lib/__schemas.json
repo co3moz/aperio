@@ -2798,6 +2798,18 @@
             "examples": [
               "10MB"
             ]
+          },
+          "websockets": {
+            "description": "Most WebSockets visitors may have open on this service at once; one more\nis answered `503` until one of them closes. A WebSocket is not one of the\n`concurrent_requests`, so without this nothing of the service's limits\nit. Each client counts its own, over all of the service's connections.\nUnset, or `0`: no limit.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "examples": [
+              100
+            ],
+            "minimum": 0
           }
         },
         "additionalProperties": false
@@ -3852,7 +3864,7 @@
         "description": "Ceilings that protect the server: body size, concurrency, tunnels.",
         "$ref": "#/$defs/Limits",
         "default": {
-          "concurrent_requests": 1000,
+          "concurrent_requests": 0,
           "connections_per_service": 16,
           "ip_rate": {
             "burst": 500,
@@ -3861,7 +3873,7 @@
           "request_body": "100MB",
           "streams_per_ip": 0,
           "tunnels": 256,
-          "websockets": 10000
+          "websockets": 0
         }
       },
       "logging": {
@@ -5293,10 +5305,10 @@
         "type": "object",
         "properties": {
           "concurrent_requests": {
-            "description": "Proxied requests in flight across every tunnel; beyond it a request is\nanswered `429`. Default `1000`.",
+            "description": "Proxied requests in flight across every tunnel; beyond it a request is\nanswered `429`. `0` = no limit. Default `0`.",
             "type": "integer",
             "format": "uint32",
-            "default": 1000,
+            "default": 0,
             "minimum": 0
           },
           "connections_per_service": {
@@ -5348,10 +5360,10 @@
             "minimum": 0
           },
           "websockets": {
-            "description": "Proxied WebSockets open at once; beyond it an upgrade is answered `503`.\n`0` = no cap. Default `10000`.",
+            "description": "Proxied WebSockets open at once, over every service; beyond it an\nupgrade is answered `503`. `0` = no limit. Default `0`. A client can\nlimit one of its services with its own `limits.websockets`.",
             "type": "integer",
             "format": "uint32",
-            "default": 10000,
+            "default": 0,
             "minimum": 0
           }
         },

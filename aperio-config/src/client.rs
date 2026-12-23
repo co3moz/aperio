@@ -360,6 +360,13 @@ pub struct ServiceLimits {
   /// rest. Unset: no limit of its own.
   #[schemars(extend("examples" = [8]))]
   pub concurrent_requests: Option<u32>,
+  /// Most WebSockets visitors may have open on this service at once; one more
+  /// is answered `503` until one of them closes. A WebSocket is not one of the
+  /// `concurrent_requests`, so without this nothing of the service's limits
+  /// it. Each client counts its own, over all of the service's connections.
+  /// Unset, or `0`: no limit.
+  #[schemars(extend("examples" = [100]))]
+  pub websockets: Option<u32>,
   /// Lower the announced `concurrent_requests` while requests queue up
   /// waiting for a local permit, and climb back when they stop. The server
   /// already queues rather than dispatching past the announced number, so

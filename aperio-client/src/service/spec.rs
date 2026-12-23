@@ -168,6 +168,9 @@ pub(crate) struct ServiceSpec {
   pub(crate) response_timeout: Option<u64>,
   pub(crate) timeout_secs: u64,
   pub(crate) max_concurrent: Option<u32>,
+  /// Most WebSockets visitors may have open on this service at once. This
+  /// client counts them itself (None = no limit).
+  pub(crate) max_websockets: Option<u32>,
   /// Move the announced concurrency with backend pressure (#65).
   pub(crate) adaptive_concurrency: bool,
   /// Most parallel tunnel connections for this service. The supervisor spawns

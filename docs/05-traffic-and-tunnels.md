@@ -44,14 +44,35 @@ With the [`cache`](modules/traffic-and-cache.md#cache) module enabled, `aperio-s
 
 ### Limits and Backpressure
 
-Base defaults are generous: `limits.request_body: 100MB`, `limits.concurrent_requests: 1000`, `limits.tunnels: 256`, `limits.ip_rate: { burst: 500, per_second: 50 }`.
+How much runs at once is unlimited until you write a number. A server-wide cap goes into the server settings, and a cap for one service into its `aperio.yaml`:
 
-Every `429` names its trigger in the `x-aperio-limit` header:
+| What is counted | Server-wide (settings) | One service (`aperio.yaml`) | Past it |
+| --- | --- | --- | --- |
+| HTTP requests in flight, server-sent events included | `limits.concurrent_requests` | `limits.concurrent_requests` | Server-wide `429`; for a service they queue, then `429` |
+| Open WebSockets | `limits.websockets` | `limits.websockets` | `503` |
+
+```yaml
+services:
+  game:
+    target: http://localhost:3000
+    hostname: game.example.com
+    limits:
+      websockets: 100          # the 101st gets a 503 until one of them closes
+```
+
+- WebSockets and requests are counted apart: 100 open sockets take nothing from `concurrent_requests`.
+- The client counts a service's WebSockets, over all of its connections. Two clients serving the same hostname each allow the number they were given.
+- With no cap, the machine's own ceiling is the limit. The server warns at startup when it may open too few files (`ulimit -n`).
+
+These have a default: `limits.request_body: 100MB`, `limits.tunnels: 256`, `limits.connections_per_service: 16`, `limits.ip_rate: { burst: 500, per_second: 50 }`.
+
+Every `429`, and the `503` of a service at its WebSocket limit, names its trigger in the `x-aperio-limit` header:
 
 | `x-aperio-limit` | Trigger |
 | --- | --- |
 | `ip` / `route` / `streams-per-ip` | Per-IP rate limit, site `rate_limit`, or open stream cap ([`rate-limit`](modules/traffic-and-cache.md#rate-limit)) |
 | `server-concurrency` / `client-concurrency` | Server or client in-flight cap |
+| `service-websockets` | The service's own `limits.websockets` |
 | `token-rate` / `token-quota` / `org-quota` | Per-token or per-org caps ([`quotas`](modules/traffic-and-cache.md#quotas)) |
 
 Slow visitors trigger automatic per-stream flow control (`advanced.stream.pause_at`: 2 MB / `resume_at`: 512 KB) so backpressure reaches your backend cleanly.

@@ -16,6 +16,13 @@ pub const MODULES_HEADER: &str = "x-aperio-modules";
 /// WebSocket upgrade request header listing modules a client requires (`id` or `id?`).
 pub const REQUIRE_MODULES_HEADER: &str = "x-aperio-require-modules";
 
+/// Header a refusal carries when a limit caused it, as `<limit>; setting=<key>`.
+pub const LIMIT_HEADER: &str = "x-aperio-limit";
+
+/// What a client answers a WebSocket upgrade with, under [`LIMIT_HEADER`],
+/// when the service has as many open as its `limits.websockets` allows.
+pub const SERVICE_WEBSOCKETS_LIMIT: &str = "service-websockets; setting=service.limits.websockets";
+
 /// Activation tier of an official module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
