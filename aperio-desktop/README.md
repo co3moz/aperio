@@ -6,7 +6,8 @@ to something here, such as a database or a game, or connect to
 [theirs](../docs/05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels). What
 is shared can have a [public port](../docs/05-traffic-and-tunnels.md#public-listeners)
 too, for people without Aperio. It takes over an `aperio.yaml` that is there
-already. **A first try, not released yet.** Windows is the first target.
+already. The installer for Windows is with every
+[release](https://github.com/co3moz/aperio/releases/latest).
 
 It does not tunnel anything itself. `aperio-client` comes with it and runs
 beside it, for every server three of them: one for the websites, one for the
@@ -17,7 +18,8 @@ read them again and shows what they report
 
 | Where | What |
 | --- | --- |
-| `src/` | The page in the window: React, English and Turkish. `moves.tsx` is how things move, `busy.tsx` the screen for what takes a while |
+| `src/` | The page in the window: React. `moves.tsx` is how things move, `busy.tsx` the screen for what takes a while |
+| `src/languages/` | What it says in the languages of the dashboard. The key is the English sentence, and tests on both sides keep the list the same |
 | `src-tauri/src/lib.rs` | The window and the icon beside the clock |
 | `src-tauri/src/commands.rs` | What the page may ask for |
 | `src-tauri/src/app.rs` | What is set up, for every server |
@@ -68,8 +70,9 @@ that is run from its folder takes one as its argument:
 
 - Nothing is signed. Windows warns before the installer runs, and security
   software may hold a program it has never seen for a while at its first start.
-- It is not built or tested in CI, and has not been run on a Mac.
+- Only a release builds it: CI neither compiles nor tests it on a push. It has
+  not been run on a Mac.
 - It asks GitHub for the newest release that fits the server and offers to
-  download it, but no release has the app yet, so it finds none.
+  download it, and does not install it by itself.
 - Of an `aperio.yaml` it takes `services:`, `tunnels:`, `binds:`, `defaults:`,
   `serve_spa` and `serve_404`. It names the other keys it leaves out.

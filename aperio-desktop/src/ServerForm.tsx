@@ -1,22 +1,26 @@
 // Signing in to a server, or changing how one is signed in to.
 
+import { LanguagesIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, hostOf, refusalOf, type Account, type Refusal } from './api.ts'
 import { useBusy } from './busy.tsx'
 import { t } from './i18n.ts'
 import { DrawnLogo } from './Logo.tsx'
 import { Accordion, Cascade, Press, Step } from './moves.tsx'
-import { Back, Field, Problem } from './parts.tsx'
+import { Back, Field, LanguageSelect, Problem } from './parts.tsx'
 
 interface ServerFormProps {
   /** The one being changed, or null for a new one. */
   account: Account | null
   /** null when there is no other screen to go back to. */
   onBack: (() => void) | null
+  language: string | null
+  onLanguage: () => void
   onDone: (account: string) => void
 }
 
-export function ServerForm({ account, onBack, onDone }: ServerFormProps) {
+export function ServerForm(props: ServerFormProps) {
+  const { account, onBack, onDone } = props
   const [url, setUrl] = useState(account ? hostOf(account.url) : '')
   const [token, setToken] = useState('')
   const [proxy, setProxy] = useState(account?.proxy ?? '')
@@ -105,6 +109,18 @@ export function ServerForm({ account, onBack, onDone }: ServerFormProps) {
             )}
           </form>
         </Step>
+        {/* The preferences have it too, and there is no way to them yet. */}
+        {!onBack && (
+          <Step className="speaks">
+            <LanguagesIcon size={16} aria-hidden="true" />
+            <LanguageSelect
+              chosen={props.language}
+              onChoose={(language) => {
+                api.setLanguage(language).then(props.onLanguage, (e) => setRefusal(refusalOf(e)))
+              }}
+            />
+          </Step>
+        )}
       </Cascade>
     </main>
   )

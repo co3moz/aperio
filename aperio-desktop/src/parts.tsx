@@ -4,7 +4,7 @@ import { motion } from 'motion/react'
 import { ArrowLeftIcon, RefreshCwIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { Refusal } from './api.ts'
-import { t } from './i18n.ts'
+import { LANGUAGES, systemLanguage, t } from './i18n.ts'
 import { BOUNCE, Press, Reveal, STEP } from './moves.tsx'
 import { explain } from './reasons.ts'
 
@@ -139,6 +139,27 @@ export function Toggle(props: {
       </span>
       <Switch label={props.label} on={props.on} onChange={props.onChange} />
     </div>
+  )
+}
+
+/** Which language the window speaks. */
+export function LanguageSelect(props: {
+  chosen: string | null
+  onChoose: (language: string | null) => void
+}) {
+  return (
+    <select
+      aria-label={t('Language')}
+      value={props.chosen ?? ''}
+      onChange={(e) => props.onChoose(e.target.value || null)}
+    >
+      <option value="">{t('As the computer ({language})', { language: systemLanguage() })}</option>
+      {LANGUAGES.map((l) => (
+        <option key={l.code} value={l.code} lang={l.code}>
+          {l.label}
+        </option>
+      ))}
+    </select>
   )
 }
 

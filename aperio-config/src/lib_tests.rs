@@ -1,4 +1,5 @@
-//! Tests for config parsing helpers and schema generation.
+//! Tests for config parsing helpers and schema generation, and for the one
+//! version every crate of a release has.
 
 use super::*;
 
@@ -604,4 +605,25 @@ fn the_server_settings_examples_are_valid_settings() {
   if let Err(e) = crate::server_settings::ServerSettings::from_yaml(&yaml) {
     panic!("a document built from the settings' own examples does not parse: {e}\n\n{yaml}");
   }
+}
+
+#[test]
+fn a_release_bumps_the_desktop_app_too() {
+  // Aperio Desktop is a workspace of its own, so `cargo test --workspace` does
+  // not build it, and a version bump of the other crates says nothing about
+  // it. The release workflow looks for the installer under the release's own
+  // version and goes out without the app when there is none.
+  let manifest =
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../aperio-desktop/src-tauri/Cargo.toml");
+  let text = std::fs::read_to_string(&manifest).unwrap();
+  let version = text
+    .lines()
+    .find_map(|line| line.strip_prefix("version = "))
+    .expect("the app's manifest has a version");
+  assert_eq!(
+    version.trim_matches('"'),
+    env!("CARGO_PKG_VERSION"),
+    "set the version in {} to the one of the other crates",
+    manifest.display()
+  );
 }

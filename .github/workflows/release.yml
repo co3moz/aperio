@@ -4,7 +4,8 @@ name: Release
 # builds prebuilt binaries for every supported platform, attaches them to a
 # GitHub Release, and publishes the multi-arch Docker images. Asset names are
 # versionless so install.sh can always use the stable
-# `releases/latest/download/...` URLs. The Docker images reuse the Linux
+# `releases/latest/download/...` URLs, except for the installer of Aperio
+# Desktop: that one is for people, who look at what they downloaded. The Docker images reuse the Linux
 # binaries this same run already built (see the `docker` job) instead of
 # recompiling the Rust code a second time.
 #
@@ -213,6 +214,75 @@ jobs:
           # Only needed for the release job in this same run, keep storage low.
           retention-days: 1
 
+  # Aperio Desktop, the client with a window around it. After the binaries and
+  # not beside them: it brings the client that was just built for Windows, so
+  # that the most expensive runner does not compile it a second time, and so
+  # that both are the same file.
+  desktop:
+    name: Build Aperio Desktop (Windows)
+    runs-on: windows-latest
+    needs: [build]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # As in the build job.
+      - name: Exclude build dirs from Defender
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath "${{ github.workspace }}" -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo" -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionProcess "link.exe","rustc.exe","cargo.exe" -ErrorAction SilentlyContinue
+
+      - name: Download the client for Windows
+        uses: actions/download-artifact@v4
+        with:
+          name: pkg-x86_64-pc-windows-msvc
+          path: pkg
+
+      # What scripts/stage-client.mjs does on a developer's machine, with the
+      # client that is there already.
+      - name: Put the client where the app takes it from
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force aperio-desktop/src-tauri/binaries | Out-Null
+          Expand-Archive pkg/aperio-client-x86_64-pc-windows-msvc.zip -DestinationPath pkg/client
+          Copy-Item pkg/client/aperio-client.exe aperio-desktop/src-tauri/binaries/aperio-client-x86_64-pc-windows-msvc.exe
+
+      # The peer dependencies of vitest are more than npm can sort out.
+      - name: Build the installer
+        shell: bash
+        working-directory: aperio-desktop
+        run: |
+          npm ci --legacy-peer-deps
+          npm test
+          npx tauri build
+
+      # An installed app downloads its next release by this very name, so a
+      # version that was not bumped in aperio-desktop fails here.
+      - name: Package (installer)
+        shell: bash
+        run: |
+          installer="Aperio_${RELEASE_TAG#v}_x64-setup.exe"
+          mkdir -p dist-pkg
+          cp "aperio-desktop/src-tauri/target/release/bundle/nsis/${installer}" dist-pkg/
+          (cd dist-pkg && sha256sum "${installer}" > "${installer}.sha256")
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-desktop-x86_64-pc-windows-msvc
+          path: dist-pkg/*
+          retention-days: 1
+
   schema:
     name: Generate config schema
     runs-on: ubuntu-24.04
@@ -357,7 +427,11 @@ jobs:
   release:
     name: Publish GitHub Release
     runs-on: ubuntu-24.04
-    needs: [build, schema]
+    needs: [build, schema, desktop]
+    # Waited for, so that the installer is under the same checksums and the
+    # same signature as the rest, and done without when its build fails: that
+    # is no reason to hold back the server and the client.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.schema.result == 'success' }}
     permissions:
       contents: write
       # Both the Sigstore signature and the provenance attestation are keyless:
@@ -488,6 +562,7 @@ jobs:
           subject-path: |
             dist-pkg/**/*.tar.gz
             dist-pkg/**/*.zip
+            dist-pkg/**/*.exe
             dist-pkg/**/*.deb
             dist-pkg/**/*.rpm
             dist-pkg/SHA256SUMS

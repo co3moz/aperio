@@ -5,11 +5,12 @@ import { api, hostOf, refusalOf, type About, type Account, type Refusal } from '
 import { useBusy } from './busy.tsx'
 import { t } from './i18n.ts'
 import { Cascade, Press, Reveal, Sheet, Step } from './moves.tsx'
-import { Back, Confirm, Problem, Toggle } from './parts.tsx'
+import { Back, Confirm, Field, LanguageSelect, Problem, Toggle } from './parts.tsx'
 
 interface PreferencesProps {
   accounts: Account[]
   notifications: boolean
+  language: string | null
   onEditAccount: (account: Account) => void
   onChanged: () => void
   onClose: () => void
@@ -48,6 +49,12 @@ export function Preferences(props: PreferencesProps) {
             on={props.notifications}
             onChange={(on) => run(api.setNotifications(on)).then(props.onChanged)}
           />
+          <Field label={t('Language')}>
+            <LanguageSelect
+              chosen={props.language}
+              onChoose={(language) => void run(api.setLanguage(language)).then(props.onChanged)}
+            />
+          </Field>
           <Problem refusal={refusal} />
         </Step>
 

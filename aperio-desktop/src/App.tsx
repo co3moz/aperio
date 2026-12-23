@@ -17,7 +17,7 @@ import {
 import { BusyScreen, useBusy } from './busy.tsx'
 import { Editor, pickFolder, type Picked } from './Editor.tsx'
 import { Home } from './Home.tsx'
-import { t } from './i18n.ts'
+import { speak, t } from './i18n.ts'
 import { Orbit, Press, Screens, Sheet } from './moves.tsx'
 import { news, type Memory, type News } from './notify.ts'
 import { OfferEditor } from './Offer.tsx'
@@ -56,17 +56,25 @@ function Window() {
   const [open, setOpen] = useState<Open | null>(null)
 
   const refresh = useCallback(() => {
-    api.view().then(setView, console.error)
+    api.view().then((view) => {
+      // First, so that everything is drawn in it.
+      speak(view.language)
+      setView(view)
+    }, console.error)
   }, [])
 
   useEffect(() => {
     refresh()
-    api.nameTray(t('Open Aperio'), t('Quit')).catch(console.error)
     const listening = api.onChange(refresh)
     return () => {
       listening.then((stop) => stop(), console.error)
     }
   }, [refresh])
+  const language = view?.language
+  useEffect(() => {
+    if (language === undefined) return
+    api.nameTray(t('Open Aperio'), t('Quit')).catch(console.error)
+  }, [language])
   useNews(view)
 
   const account = view?.accounts.find((a) => a.id === chosen) ?? view?.accounts[0]
@@ -90,9 +98,10 @@ function Window() {
     setChosen(account)
     close()
   }
+  const speaking = { language: view.language, onLanguage: refresh }
   const [name, screen] = (() => {
     if (!account) {
-      return ['connect', <ServerForm key="new" account={null} onBack={null} onDone={goTo} />]
+      return ['connect', <ServerForm key="new" account={null} onBack={null} {...speaking} onDone={goTo} />]
     }
     switch (open?.what) {
       case 'service':
@@ -112,7 +121,12 @@ function Window() {
       case 'server':
         return [
           'server',
-          <ServerForm account={open.account} onBack={() => setOpen(open.from)} onDone={goTo} />,
+          <ServerForm
+            account={open.account}
+            onBack={() => setOpen(open.from)}
+            {...speaking}
+            onDone={goTo}
+          />,
         ]
       case 'preferences':
         return [
@@ -120,6 +134,7 @@ function Window() {
           <Preferences
             accounts={view.accounts}
             notifications={view.notifications}
+            language={view.language}
             onEditAccount={(a) => setOpen({ what: 'server', account: a, from: open })}
             onChanged={refresh}
             onClose={close}

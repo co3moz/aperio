@@ -22,6 +22,16 @@
   background: var(--bg);
 }
 
+/* Roboto has neither, and what the browser takes instead may be of another
+   weight. These are what Windows and a Mac write their own windows in. */
+:root:lang(zh) {
+  font-family: 'Roboto Variable', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+}
+
+:root:lang(ja) {
+  font-family: 'Roboto Variable', 'Yu Gothic UI', 'Hiragino Sans', system-ui, sans-serif;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -588,6 +598,25 @@ legend {
 
 .aside {
   text-align: center;
+}
+
+.speaks {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+/* Quiet, for the few who need it. */
+.speaks select {
+  width: auto;
+  field-sizing: content;
+  min-height: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+  background: none;
+  border-color: transparent;
 }
 
 /* Home */

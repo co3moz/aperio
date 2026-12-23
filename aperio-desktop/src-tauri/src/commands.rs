@@ -423,6 +423,11 @@ pub fn set_notifications(app: State<'_, App>, on: bool) -> Answer<()> {
   Ok(app.prefer(|settings| settings.notifications = on)?)
 }
 
+#[tauri::command(async)]
+pub fn set_language(app: State<'_, App>, language: Option<String>) -> Answer<()> {
+  Ok(app.prefer(|settings| settings.language = language)?)
+}
+
 /// The window knows the language; the icon beside the clock is told.
 #[tauri::command(async)]
 pub fn name_tray(menu: State<'_, TrayMenu>, open: String, quit: String) {

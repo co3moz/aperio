@@ -181,6 +181,7 @@ pub fn run() {
       commands::about,
       commands::set_autostart,
       commands::set_notifications,
+      commands::set_language,
       commands::name_tray,
     ])
     .setup(|app| set_up(app.handle()))

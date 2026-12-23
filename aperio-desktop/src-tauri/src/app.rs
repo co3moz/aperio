@@ -286,6 +286,7 @@ impl App {
         .map(|account| self.session(&account).view(account))
         .collect(),
       notifications: settings.notifications,
+      language: settings.language,
     }
   }
 }
@@ -320,6 +321,7 @@ fn keep_port(account: &mut Account, news: &PortNews) {
 pub struct View {
   accounts: Vec<AccountView>,
   notifications: bool,
+  language: Option<String>,
 }
 
 #[cfg(test)]
