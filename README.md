@@ -24,6 +24,10 @@ curl -sSf https://raw.githubusercontent.com/co3moz/aperio/master/install.sh | sh
 brew install --formula https://github.com/co3moz/aperio/releases/latest/download/aperio-client.rb
 ```
 
+### Aperio Desktop (Windows, no terminal)
+
+Download `Aperio_<version>_x64-setup.exe` from the [latest release](https://github.com/co3moz/aperio/releases/latest). It is a window for the client: sign in to a server, pick a running program or a folder, and share it. The installer is not signed yet, so Windows asks before it runs.
+
 ### Scoop (Windows)
 
 ```powershell
