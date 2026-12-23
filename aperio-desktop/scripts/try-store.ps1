@@ -103,9 +103,11 @@ Use-Page 'autostart'
 $state = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($installed.PackageFamilyName)\aperio"
 if ((Get-ItemProperty $state).State -ne 2) { throw 'Windows does not start it with the computer' }
 Write-Host 'ok: Windows starts it with the computer'
-# Something else in front, for it says nothing to somebody who is looking.
-Start-Process notepad
-Start-Sleep 3
+# Its window out of sight, for it says nothing to somebody who is looking.
+Add-Type -Namespace Trial -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);'
+$minimize = 6
+[Trial.Window]::ShowWindow((Get-Process aperio-desktop).MainWindowHandle, $minimize) | Out-Null
+Start-Sleep 1
 Use-Page 'notify'
 Start-Sleep 2
 Save-Screen '3-notification'

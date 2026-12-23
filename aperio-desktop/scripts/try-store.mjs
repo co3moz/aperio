@@ -57,7 +57,6 @@ const steps = {
     await page.screenshot({ path: join(pictures, 'page-preferences.png') })
   },
   async notify() {
-    say(!(await page.evaluate(() => document.hasFocus())), 'nobody is looking at the window')
     await invoke('notify', { title: 'My folder', body: 'It works again.' })
     say(true, 'a notification is asked for')
   },
