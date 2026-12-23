@@ -309,7 +309,12 @@ pub(crate) async fn redeem_code(
         }
       }
     }
-    _ => {
+    Ok(res) => {
+      warn!("OIDC userinfo endpoint returned {}", res.status());
+      return Err((StatusCode::BAD_GATEWAY, "OIDC userinfo failed").into_response());
+    }
+    Err(e) => {
+      error!("OIDC userinfo request failed: {}", e);
       return Err((StatusCode::BAD_GATEWAY, "OIDC userinfo failed").into_response());
     }
   };

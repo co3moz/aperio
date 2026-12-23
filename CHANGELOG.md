@@ -13,6 +13,7 @@ project follows semantic versioning per release tag.
 ### Fixed
 
 - **`brew install` works again, from a tap.** Homebrew no longer installs a formula from an address, which is what the documentation told you to do: Homebrew 7 answers that there is no such formula. `brew install co3moz/tap/aperio-client` and `co3moz/tap/aperio-server` take its place, on macOS and Linux.
+- **The server's log says why an OIDC sign-in failed at the userinfo endpoint.** The browser was told `OIDC userinfo failed` and the log said nothing, whether the provider had refused or could not be reached.
 
 ## [0.14.6] - 2026-12-23
 
