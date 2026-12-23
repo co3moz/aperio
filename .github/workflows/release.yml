@@ -5,9 +5,9 @@ name: Release
 # GitHub Release, and publishes the multi-arch Docker images. Asset names are
 # versionless so install.sh can always use the stable
 # `releases/latest/download/...` URLs, except for the installer of Aperio
-# Desktop: that one is for people, who look at what they downloaded. The Docker images reuse the Linux
-# binaries this same run already built (see the `docker` job) instead of
-# recompiling the Rust code a second time.
+# Desktop: that one is for people, who look at what they downloaded. The Docker
+# images reuse the Linux binaries this same run already built (see the `docker`
+# job) instead of recompiling the Rust code a second time.
 #
 # It can also be **rehearsed** from the Run button, with the tag it is about to
 # be given. A rehearsal does everything a release does, builds, packages,

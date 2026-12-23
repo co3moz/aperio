@@ -1,6 +1,6 @@
 [package]
 name = "aperio-desktop"
-version = "0.14.5"
+version = "0.14.6"
 edition = "2024"
 description = "Aperio for people who do not use a terminal: a window around aperio-client"
 license = "MIT"

@@ -2,6 +2,8 @@ import { Test, timeout } from 'nole'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp } from 'node:fs/promises'
 import { AperioServerBase } from '../../lib/server.js'
 import { CLIENT_BIN, SERVER_BIN } from '../../lib/env.js'
 import { StandardBackendBase } from '../../lib/backend.js'
@@ -29,6 +31,8 @@ export const BUDGET_MS = 300
 const HOST = 'budget.e2e.local'
 /** How often the fixtures look while waiting on a budgeted step. */
 const TIGHT_POLL_MS = 5
+/** Linux's file system in memory, which is what CI runs on. */
+const MEMORY = '/dev/shm'
 
 class BudgetBackend extends StandardBackendBase() {}
 
@@ -47,6 +51,15 @@ class BudgetServer extends AperioServerBase() {
     this._token = `e2e-master-${randomUUID()}`
     this._dataDir = await this._makeDataDir()
     await warm(SERVER_BIN)
+  }
+  /** In memory, where the system has a place for that. A first start waits for
+   *  the disk ten times while it creates its database, and a CI runner's disk
+   *  now and then holds one of them for the better part of a second: 13 of 640
+   *  server starts in fourteen runs, and none of the 528 client starts, which
+   *  write nothing. Like the first launch of a binary, that is the machine's
+   *  cost and not the product's. */
+  async _makeDataDir() {
+    return existsSync(MEMORY) ? mkdtemp(`${MEMORY}/aperio-e2e-`) : super._makeDataDir()
   }
   _pollMs() {
     return TIGHT_POLL_MS
