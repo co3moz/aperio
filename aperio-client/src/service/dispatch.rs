@@ -43,6 +43,8 @@ pub(crate) struct Dispatch<'a> {
   pub(crate) active_udp_streams: Arc<Mutex<HashMap<String, UdpStreamHandle>>>,
   /// What is open on this connection, which its closing waits on.
   pub(crate) open: Arc<OpenWork>,
+  /// The requests being answered here, for the server to call one off.
+  pub(crate) answering: Arc<Answering>,
 }
 
 /// Why the read loop ended, in the only two terms the reconnect loop acts on.
@@ -60,6 +62,7 @@ pub(crate) struct Ended {
 /// of the service it was accepted under, which it keeps to the end.
 struct Work {
   carried: Arc<Carried>,
+  called_off: CalledOff,
   _inflight: InflightGuard,
   _pool: InPool,
 }
@@ -74,36 +77,45 @@ impl Drop for InPool {
 }
 
 impl Work {
-  fn begin(shared: &Shared, open: &Arc<OpenWork>, carried: &Arc<Carried>) -> Work {
+  fn begin(
+    shared: &Shared,
+    open: &Arc<OpenWork>,
+    called_off: CalledOff,
+    carried: &Arc<Carried>,
+  ) -> Work {
     let pool = carried.runtime.spec.pool_load.clone();
     pool.enter();
     Work {
       carried: carried.clone(),
+      called_off,
       _inflight: InflightGuard::enter(shared.inflight_requests.clone(), open.clone()),
       _pool: InPool(pool),
     }
   }
 
-  /// Forwards the request and sends its answer, unless the service is taken
-  /// out of the configuration and its time to finish runs out first.
-  async fn serve(self, request: ForwardRequest, body: Option<crate::upload::UploadBody>) {
+  /// Forwards the request and sends its answer, unless the server calls it
+  /// off, or the service is taken out of the configuration and its time to
+  /// finish runs out first. Either way the backend is let go of here: its
+  /// connection closes with the answer that is dropped.
+  async fn serve(mut self, request: ForwardRequest, body: Option<crate::upload::UploadBody>) {
     let id = request.id.clone();
     let ended = self.carried.runtime.lineage.service.clone();
-    let tx = self.carried.ctx.tunnel_tx.clone();
+    let carried = self.carried.clone();
+    let tx = carried.ctx.tunnel_tx.clone();
     let answer = async {
       // Local concurrency guard: even a misbehaving server cannot push more
       // parallel work onto the backend. How long this waits is the evidence
       // adaptive concurrency reads: a queue here means the backend is behind,
       // whatever the host's CPU says.
       let waiting = Instant::now();
-      let _permit = match self.carried.runtime.limiter.clone() {
+      let _permit = match carried.runtime.limiter.clone() {
         Some(sem) => sem.acquire_owned().await.ok(),
         None => None,
       };
-      if let Some(a) = &self.carried.runtime.adaptive {
+      if let Some(a) = &carried.runtime.adaptive {
         a.record_wait(waiting.elapsed());
       }
-      let response = handle_incoming_request(&self.carried.ctx, request, body).await;
+      let response = handle_incoming_request(&carried.ctx, request, body).await;
       // None = the response was streamed through the tunnel already.
       if let Some(response) = response {
         send(&tx, &response).await;
@@ -111,6 +123,11 @@ impl Work {
     };
     tokio::select! {
       _ = answer => {}
+      () = self.called_off.wait() => {
+        debug!("The server called request {id} off: nobody is reading the answer");
+        // The server forgets the stream on this.
+        send(&tx, &TunnelMessage::ResponseAbort { id }).await;
+      }
       _ = ended.fired() => {
         // One of the two applies, and the server ignores the other: the
         // visitor is still waiting for an answer, or is in the middle of one.
@@ -230,6 +247,7 @@ impl Dispatch<'_> {
       active_tcp_streams,
       active_udp_streams,
       open,
+      answering,
     } = self;
     // Read when a line is logged rather than once: the set can change.
     let label = || set.borrow().label();
@@ -344,7 +362,7 @@ impl Dispatch<'_> {
                                           continue;
                                       };
                                       shared.mark_request_activity();
-                                      let work = Work::begin(shared, open, &carried);
+                                      let work = Work::begin(shared, open, answering.begin(&id), &carried);
                                       // Handle incoming request concurrently
                                       tokio::spawn(work.serve(
                                           ForwardRequest { id, method, uri, headers, body, raw_body },
@@ -369,7 +387,7 @@ impl Dispatch<'_> {
                                       // as RequestChunk frames arrive.
                                       let (body_tx, body_rx) = crate::upload::upload();
                                       active_request_streams.lock().await.insert(id.clone(), body_tx);
-                                      let work = Work::begin(shared, open, &carried);
+                                      let work = Work::begin(shared, open, answering.begin(&id), &carried);
                                       let streams = active_request_streams.clone();
                                       tokio::spawn(async move {
                                           let request = ForwardRequest {
@@ -685,6 +703,10 @@ impl Dispatch<'_> {
                                           Err(e) => warn!("Undecodable message payload on '{}': {}", topic, e),
                                       }
                                   }
+                                  TunnelMessage::ResponseAbort { id } => {
+                                      // The visitor left in the middle of this answer.
+                                      answering.call_off(&id);
+                                  }
                                   TunnelMessage::StreamPause { id } => {
                                       // Server flow control (v3): the visitor of this
                                       // stream reads slower than we produce. An unknown
@@ -792,3 +814,7 @@ impl Dispatch<'_> {
     ended
   }
 }
+
+#[cfg(test)]
+#[path = "dispatch_tests.rs"]
+mod tests;

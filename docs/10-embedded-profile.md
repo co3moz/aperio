@@ -36,7 +36,7 @@ Parse and discard, or skip entirely. Compression is an offer: never sending `Com
 | `ResponseStart` | client to server | only produced by a client that chooses to stream a response; a device that always buffers never sends one |
 | `ResponseChunk` | client to server | a piece of such a response |
 | `ResponseEnd` | client to server | the end of one |
-| `ResponseAbort` | client to server | a streamed response given up on; a device that does not stream never sends one |
+| `ResponseAbort` | both ways | a streamed response given up on, by the client when its backend failed and by the server when the visitor left; a device that does not stream has nothing to stop |
 | `HostnameAssigned` | server to client | the random subdomain the server picked, for logging |
 | `Notice` | server to client | a sentence about the client's own configuration the server acted on, for its log |
 | `Draining` | client to server | the client is going and wants nothing new; a device that just closes the socket never sends it |

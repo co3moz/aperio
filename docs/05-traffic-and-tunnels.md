@@ -61,7 +61,7 @@ services:
 ```
 
 - WebSockets and requests are counted apart: 100 open sockets take nothing from `concurrent_requests`.
-- A streamed response (server-sent events, a large download) counts server-wide until it begins, and for its service until it ends. A service with `concurrent_requests: 100` and 100 event streams open has no place left, and the next request waits until its `504`. Give such a service a number that covers its streams, or none.
+- A streamed response (server-sent events, a large download) counts server-wide until it begins, and for its service until it ends or its visitor leaves. A service with `concurrent_requests: 100` and 100 event streams open has no place left, and the next request waits until its `504`. Give such a service a number that covers its streams, or none.
 - A service's `concurrent_requests` is per tunnel connection. With `connections: 3` and `concurrent_requests: 8`, its backend can get 24 at once.
 - The client counts a service's WebSockets, over all of its connections. Two clients serving the same hostname each allow the number they were given.
 - With no cap, the machine's own ceiling is the limit. The server warns at startup when it may open too few files (`ulimit -n`).

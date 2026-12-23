@@ -358,8 +358,8 @@ pub struct ServiceLimits {
   pub response_body: Option<ByteSize>,
   /// Most requests each of this service's tunnel connections handles at once
   /// before the server queues the rest; `connections: 3` with `8` here is 24.
-  /// A streamed response counts until it ends, so leave room for server-sent
-  /// events. Unset, or `0`: no limit of its own.
+  /// A streamed response counts until it ends or its visitor leaves, so leave
+  /// room for server-sent events. Unset, or `0`: no limit of its own.
   #[schemars(extend("examples" = [8]))]
   pub concurrent_requests: Option<u32>,
   /// Most WebSockets visitors may have open on this service at once; one more

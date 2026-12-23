@@ -100,9 +100,10 @@ pub(crate) fn reach(message: &TunnelMessage) -> (Reach, Direction, &'static str)
     TunnelMessage::ResponseEnd { .. } => (MayIgnore, ToServer, "the end of one"),
     TunnelMessage::ResponseAbort { .. } => (
       MayIgnore,
-      ToServer,
-      "a streamed response given up on; a device that does not stream never \
-       sends one",
+      BothWays,
+      "a streamed response given up on, by the client when its backend failed \
+       and by the server when the visitor left; a device that does not stream \
+       has nothing to stop",
     ),
     TunnelMessage::StreamPause { .. } => (
       MustHandle,

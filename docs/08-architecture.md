@@ -12,6 +12,7 @@ One WebSocket carries tagged JSON control envelopes (`TunnelMessage`) alongside 
 | **Buffered vs Streamed HTTP** | Small payloads ride in binary envelopes; larger ones (responses over 32 KB, uploads over 256 KB) and responses without a declared length stream as `[tag][id_len][id][payload]` chunks, so neither side holds a whole body; `limits.response_body` caps what a service relays, and is unset by default |
 | **WebSockets, TCP, UDP** | Relayed end to end as raw binary frames; half-closed public TCP sends `TcpEof`; UDP is best effort |
 | **Flow Control** | `StreamPause` at `advanced.stream.pause_at` (2 MB) and `StreamResume` below `resume_at` (512 KB) backpressure slow streams without blocking sibling streams or heartbeats. A client resumes by itself 30 s after the last pause, which the server repeats while the visitor is still behind; a stream past `backlog_limit` is cut |
+| **A visitor leaving** | The server sends `ResponseAbort` for a response nobody reads any more, and the client closes its request to the backend. A download the cache is finishing by itself goes on |
 | **Extensions** | Bounded zlib JSON compression (`CompressionStart`/`Ack`), pub/sub frames, `AuthAsk`/`AuthVerdict` for `forward` (`via: client`), `OtlpExport`, `Notice`, `Draining`, `ServerShutdown` |
 
 The frame decoder, JSON parser, and zlib paths are continuously fuzzed ([`tools/fuzz/`](../tools/fuzz)). For constrained microcontrollers implementing the protocol by hand, see [10. The Embedded Profile](10-embedded-profile.md).

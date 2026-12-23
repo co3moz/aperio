@@ -62,7 +62,6 @@ The client compares the edited file with what is running, and logs what it found
 - Clearing a service's `path` or its last `hostname`, or changing or removing its `limits.concurrent_requests`, moves that one service to a new connection. So does going from one service to several, or back, because a single service has a connection pool of its own.
 - A tighter `access` or `allowed_ips` applies to new visitors. It does not close WebSockets that are already open; to do that, remove the service or restart the client.
 - `reload_drain`, when written, also limits how long a replaced connection may stay open. Without it the connection stays as long as something is open on it, and counts towards the server's `limits.tunnels`.
-- A WebSocket or TCP session ends when its visitor leaves. A streamed response (server-sent events, a download) ends when the *backend* ends it: the client is not told that the visitor left. A service whose event streams never end by themselves keeps a replaced connection open for good, so write `reload_drain` for it.
 - `client_id`, the device key, `log_level`, `log_format`, `pid_file`, `otel_bridge` and the `server` keys `ip_family`, `proxy`, `min_tls_version` and `tls_cipher_suites` are read once at startup; the log names the ones an edit changed.
 
 ### One Name, Three Spellings

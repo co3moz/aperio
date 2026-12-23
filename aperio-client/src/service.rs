@@ -461,6 +461,7 @@ pub(crate) async fn run_service(connection: Connection) {
               active_tcp_streams: active_tcp_streams.clone(),
               active_udp_streams: active_udp_streams.clone(),
               open: open.clone(),
+              answering: Arc::default(),
             };
             let dispatch::Ended {
               closed_on_request,

@@ -280,7 +280,16 @@ pub(crate) struct StreamFlow {
   /// When it was sent, in milliseconds since `created`.
   paused_at: AtomicU64,
   created: tokio::time::Instant,
+  /// A streamed response, whose producer is told when nobody is left to read
+  /// it. The other streams have a close message of their own, which the side
+  /// that lost its visitor sends.
+  is_response: bool,
 }
+
+/// How long a response whose reader has let go may take to end by itself.
+/// With a known length the reader lets go at the last byte, and the frame that
+/// says the response is over is right behind it.
+const LAST_BYTE_GRACE: Duration = Duration::from_millis(250);
 
 impl StreamFlow {
   /// The floor this stream's consumer is held to, in bytes per second.
@@ -305,7 +314,34 @@ impl StreamFlow {
       paused: AtomicBool::new(false),
       paused_at: AtomicU64::new(0),
       created: tokio::time::Instant::now(),
+      is_response: false,
     }
+  }
+
+  /// This flow, for a streamed response.
+  pub(crate) fn of_response(mut self) -> Self {
+    self.is_response = true;
+    self
+  }
+
+  /// Tells the client to stop producing a response nobody reads any more,
+  /// unless what is left in `feed` is only its end. Without it the client
+  /// reads the backend to the end, which an event stream does not have: the
+  /// backend goes on serving a visitor who left, and the request keeps its
+  /// place in the service's `concurrent_requests`.
+  async fn reader_left<T: PumpCost>(&self, feed: &mut mpsc::UnboundedReceiver<T>) {
+    if !self.is_response {
+      return;
+    }
+    loop {
+      match tokio::time::timeout(LAST_BYTE_GRACE, feed.recv()).await {
+        Ok(None) => return,
+        // Trailers come between the last byte and the end.
+        Ok(Some(item)) if item.cost() == 0 => {}
+        Ok(Some(_)) | Err(_) => break,
+      }
+    }
+    call_off_response(&self.client_tx, &self.stream_id).await;
   }
 
   /// Sends `msg` on the client's tunnel without blocking; used from contexts
@@ -358,6 +394,14 @@ impl StreamFlow {
 
   fn over_limit(&self, cost: usize) -> bool {
     self.backlog.load(Ordering::SeqCst) + cost > self.limits.backlog_limit
+  }
+}
+
+/// Asks a client to give up on the response to `id`. A client that is done
+/// with it, or older than the asking, ignores it.
+pub(crate) async fn call_off_response(client_tx: &mpsc::Sender<Message>, id: &str) {
+  if let Ok(json) = serde_json::to_string(&TunnelMessage::ResponseAbort { id: id.to_string() }) {
+    let _ = client_tx.send(Message::Text(json.into())).await;
   }
 }
 
@@ -533,7 +577,18 @@ pub(crate) fn spawn_consumer_pump<T: PumpCost + Send + 'static>(
   let stream_id = flow.stream_id().to_string();
   tokio::spawn(async move {
     let mut guard = ThroughputGuard::new(floor);
-    while let Some(item) = feed_rx.recv().await {
+    loop {
+      let item = tokio::select! {
+        biased;
+        item = feed_rx.recv() => match item {
+          Some(item) => item,
+          // The producer is done.
+          None => return,
+        },
+        // Noticed here and not at the next item, which a quiet event stream
+        // may never have.
+        () = out.closed(), if pump_flow.is_response => break,
+      };
       let cost = item.cost();
       // A stalled or vanished consumer ends the pump; dropping `feed_rx`
       // closes the queue, so the read loop's next push reports the stream
@@ -558,6 +613,7 @@ pub(crate) fn spawn_consumer_pump<T: PumpCost + Send + 'static>(
         break;
       }
     }
+    pump_flow.reader_left(&mut feed_rx).await;
   });
   PumpedSender {
     feed: feed_tx,

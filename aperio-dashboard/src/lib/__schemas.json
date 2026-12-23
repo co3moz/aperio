@@ -2717,7 +2717,7 @@
             ]
           },
           "concurrent_requests": {
-            "description": "Most requests each of this service's tunnel connections handles at once\nbefore the server queues the rest; `connections: 3` with `8` here is 24.\nA streamed response counts until it ends, so leave room for server-sent\nevents. Unset, or `0`: no limit of its own.",
+            "description": "Most requests each of this service's tunnel connections handles at once\nbefore the server queues the rest; `connections: 3` with `8` here is 24.\nA streamed response counts until it ends or its visitor leaves, so leave\nroom for server-sent events. Unset, or `0`: no limit of its own.",
             "type": [
               "integer",
               "null"

@@ -100,6 +100,61 @@ impl Drop for InflightGuard {
   }
 }
 
+/// The requests one connection is answering, by id, so the server can call one
+/// off: its visitor left, and nobody reads what the backend goes on sending.
+#[derive(Debug, Default)]
+pub(crate) struct Answering(std::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>);
+
+impl Answering {
+  /// Enters `id`, until the answer is dropped.
+  pub(crate) fn begin(self: &Arc<Self>, id: &str) -> CalledOff {
+    let (tx, asked) = tokio::sync::oneshot::channel();
+    self.entries().insert(id.to_string(), tx);
+    CalledOff {
+      asked,
+      id: id.to_string(),
+      among: self.clone(),
+    }
+  }
+
+  /// Calls `id` off. One that is not being answered (any more) is none of
+  /// anybody's business.
+  pub(crate) fn call_off(&self, id: &str) {
+    if let Some(asked) = self.entries().remove(id) {
+      let _ = asked.send(());
+    }
+  }
+
+  fn entries(
+    &self,
+  ) -> std::sync::MutexGuard<'_, HashMap<String, tokio::sync::oneshot::Sender<()>>> {
+    self.0.lock().unwrap_or_else(|e| e.into_inner())
+  }
+}
+
+/// One request's end of [`Answering`].
+#[derive(Debug)]
+pub(crate) struct CalledOff {
+  asked: tokio::sync::oneshot::Receiver<()>,
+  id: String,
+  among: Arc<Answering>,
+}
+
+impl CalledOff {
+  /// Resolves when the server calls the request off.
+  pub(crate) async fn wait(&mut self) {
+    if (&mut self.asked).await.is_err() {
+      std::future::pending::<()>().await;
+    }
+  }
+}
+
+impl Drop for CalledOff {
+  fn drop(&mut self) {
+    self.among.entries().remove(&self.id);
+  }
+}
+
 /// The WebSockets open on one service, over every connection that carries it.
 /// The limit on them is the service's, so neither a second connection nor a
 /// changed configuration starts the count again.
