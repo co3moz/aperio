@@ -74,10 +74,30 @@ helm install aperio ./tools/charts/aperio-server --set existingSecret=aperio-tok
 Never expose the plain HTTP `PORT` directly to the internet. Pick one of two options:
 
 1. **Built-in HTTPS ([`tls`](modules/transport-and-routing.md#tls) module):** Aperio terminates TLS on port 443 with PEM hot-reload and automatic Let's Encrypt ACME TLS-ALPN-01 certificates (including on-demand certificates for connected client hostnames). Point clients at `https://`.
-2. **Reverse proxy or CDN (Nginx, Caddy, Traefik, Cloudflare):** Configure `proxy.trusted` (proxy/CDN CIDRs) or `proxy.real_ip_header` (e.g. `CF-Connecting-IP`) so visitor IPs resolve safely. For dynamic hostnames with Caddy/Traefik, enable [`edge`](modules/observability-and-automation.md#edge).
+2. **Reverse proxy or CDN (Nginx, Caddy, Traefik, Cloudflare):** Say who may name the visitor's address, see [Real Visitor Addresses](#real-visitor-addresses). For dynamic hostnames with Caddy/Traefik, enable [`edge`](modules/observability-and-automation.md#edge).
+
+### Real Visitor Addresses
+
+Rate limits, `allowed_ips`, the login lockout, the audit log and the new-address alerts for tokens all work with the address the server resolves, for visitors and for tunnel clients alike:
+
+```yaml
+settings:
+  proxy:
+    trusted: [172.16.0.0/12]            # the proxies that connect to this server
+    real_ip_header: CF-Connecting-IP    # behind Cloudflare
+```
+
+- **`proxy.trusted`** lists the proxies in front. The server reads `X-Forwarded-For` from the last hop back and takes the first address that is not one of them.
+- **`proxy.real_ip_header`** is needed as well when a CDN sits in front of your own proxy. Traefik, for one, replaces the `X-Forwarded-For` of a sender it does not know, so all that arrives is the CDN's address. The header is only believed when a trusted proxy sends it.
+
+Accept connections to your own proxy from the CDN alone: whoever reaches it directly can write that header too.
 
 > [!WARNING]
 > Never trust `X-Forwarded-For` unless `aperio-server` is reachable **only** through your trusted proxy; otherwise visitors can spoof their IP.
+
+| Symptom | Fix |
+| --- | --- |
+| Clients or visitors show up with a Cloudflare address (`172.64.0.0/13`, `104.16.0.0/13`, ...), and tokens keep "connecting from a new IP" | Set `proxy.real_ip_header: CF-Connecting-IP` |
 
 ## Before Going Live
 
