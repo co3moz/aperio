@@ -523,11 +523,30 @@ legend {
 }
 
 .orbit {
-  position: relative;
   display: inline-grid;
   place-items: center;
+}
+
+/* A light behind something. Drawn, and not a drop-shadow: the webview of a Mac
+   cuts the shadow of an element that moves off at the element's own edge, and
+   what was round came out square. */
+.orbit,
+.mark,
+.logo {
+  position: relative;
+  isolation: isolate;
   color: var(--green);
-  filter: drop-shadow(0 0 18px var(--glow));
+}
+
+.orbit::before,
+.mark::before,
+.logo::before {
+  content: '';
+  position: absolute;
+  inset: -55%;
+  z-index: -1;
+  background: radial-gradient(closest-side, var(--glow), transparent);
+  pointer-events: none;
 }
 
 .ring {
@@ -588,8 +607,9 @@ legend {
 }
 
 .mark {
-  color: var(--green);
-  filter: drop-shadow(0 0 22px var(--glow));
+  /* As wide as the logo in it, for the light to be round. */
+  justify-self: start;
+  display: inline-flex;
 }
 
 .connect form {
@@ -636,13 +656,22 @@ legend {
 
 .logo {
   display: inline-flex;
-  color: var(--green);
-  filter: drop-shadow(0 0 8px var(--glow));
-  transition: filter 0.35s;
 }
 
-.logo:hover {
-  filter: drop-shadow(0 0 7px var(--green)) drop-shadow(0 0 20px var(--green));
+.logo::before {
+  inset: -80%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--green), transparent 25%),
+    color-mix(in oklab, var(--green), transparent 78%) 55%,
+    transparent
+  );
+  opacity: 0.3;
+  transition: opacity 0.35s;
+}
+
+.logo:hover::before {
+  opacity: 1;
 }
 
 .server {

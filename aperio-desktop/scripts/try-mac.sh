@@ -47,15 +47,27 @@ shared() { [ "$(curl -s -m 2 -H 'Host: mac.lab.test' "http://127.0.0.1:$port/")"
 not_shared() { ! shared; }
 no_client() { ! pgrep -f "$app/Contents/MacOS/aperio-client" >/dev/null; }
 
-# How many windows of the app are on the screen. The system tells anybody
-# whose they are, and only their titles take a permission.
-cat >"$work/windows.swift" <<'SWIFT'
+# How many windows of the app are on the screen, and where the first one is.
+# The system tells anybody whose they are, and only their titles take a
+# permission. Given a place in that window, the mouse goes there.
+cat >"$work/look.swift" <<'SWIFT'
 import CoreGraphics
+import Foundation
 let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
-print(all.filter { $0["kCGWindowOwnerName"] as? String == "Aperio" && $0["kCGWindowLayer"] as? Int == 0 }.count)
+let own = all.filter { $0["kCGWindowOwnerName"] as? String == "Aperio" && $0["kCGWindowLayer"] as? Int == 0 }
+let at = own.first.flatMap { CGRect(dictionaryRepresentation: $0["kCGWindowBounds"] as! CFDictionary) } ?? .zero
+print(own.count, Int(at.minX), Int(at.minY))
+if CommandLine.arguments.count == 3, let x = Double(CommandLine.arguments[1]), let y = Double(CommandLine.arguments[2]) {
+  // There in a few steps, for a mouse that is suddenly somewhere entered nothing.
+  for step in stride(from: 30.0, through: 0.0, by: -5.0) {
+    let to = CGPoint(x: at.minX + x + step, y: at.minY + y + step)
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)?.post(tap: .cghidEventTap)
+    usleep(40_000)
+  }
+}
 SWIFT
-swiftc -o "$work/windows" "$work/windows.swift"
-windows() { [ "$("$work/windows")" = "$1" ]; }
+swiftc -o "$work/look" "$work/look.swift"
+windows() { [ "$("$work/look" | cut -d' ' -f1)" = "$1" ]; }
 
 say 'Installing it'
 hdiutil attach -quiet -nobrowse -mountpoint "$work/mount" "$dmg"
@@ -72,9 +84,22 @@ for program in aperio-desktop aperio-client; do
 done
 codesign --verify --deep --strict "$app" || fail 'the signature does not hold'
 "$app/Contents/MacOS/aperio-client" --version
-# What a Mac says to somebody who downloaded it. Nothing is notarized yet, so
-# this refuses, and people have to allow the app once.
-spctl --assess --verbose "$app" || true
+
+say 'What a Mac says to somebody who downloaded it'
+# Nothing is notarized yet, so it refuses. The picture is of the words it has
+# for that, which are what the documentation has to prepare people for.
+spctl --status || true
+spctl --assess --verbose=4 --type execute "$app" || true
+codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|flags|Identifier' || true
+xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
+open "$app" || true
+sleep 8
+picture 0-downloaded
+echo "windows of the app: $("$work/look")"
+killall CoreServicesUIAgent 2>/dev/null || true
+pkill -f "$app/Contents/MacOS/aperio-desktop" || true
+xattr -cr "$app"
+wait_for 'nothing of it is left' no_client
 
 say 'A server, and something to share'
 printf 'from the mac' >"$work/site/index.html"
@@ -108,6 +133,9 @@ open -a "$app"
 wait_for 'the window is there' windows 1
 sleep 3
 picture 2-window
+"$work/look" 35 70
+sleep 1
+picture 2-window-with-the-mouse-on-the-logo
 
 say 'A link of the dashboard'
 open "aperio://connect?server=http%3A%2F%2F127.0.0.1%3A$port&token=$token"

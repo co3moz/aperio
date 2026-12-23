@@ -75,8 +75,9 @@ that is run from its folder takes one as its argument:
 - No release has it for the Mac yet. The `Chore` workflow builds a `.dmg` from
   its Run button (`desktop_mac`), installs it and uses it with
   `scripts/try-mac.sh`, and keeps the `.dmg` and pictures of the screen. The
-  signature is an empty one, so macOS refuses the app at first: System Settings,
-  Privacy & Security, Open Anyway.
+  signature is an empty one, so macOS refuses an app that was downloaded.
+  `xattr -cr Aperio.app` takes the mark of the download off, which is what
+  worked on the first Mac somebody tried it on.
 - It asks GitHub for the newest release that fits the server and offers to
   download it, and does not install it by itself.
 - Of an `aperio.yaml` it takes `services:`, `tunnels:`, `binds:`, `defaults:`,
