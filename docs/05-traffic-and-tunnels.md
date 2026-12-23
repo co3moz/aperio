@@ -40,7 +40,7 @@ For weighted/header traffic splits, see the [`canary`](modules/transport-and-rou
 
 ### Response Caching
 
-With the [`cache`](modules/traffic-and-cache.md#cache) module enabled, `aperio-server` answers repeated `GET`/`HEAD` requests from a fast **memory tier** (`64MB` default) and an optional **persistent disk tier** (`<data_dir>/cache/`, survives restarts) using path-keyed `cache.rules:`, conditional origin `304` revalidation, aligned range-slice caching, and `cache.offline: true` stale serving.
+With [`cache.enabled`](modules/traffic-and-cache.md#cache) set, `aperio-server` answers repeated `GET`/`HEAD` requests from a fast **memory tier** (`64MB` default) and an optional **persistent disk tier** (`<data_dir>/cache/`, survives restarts) using path-keyed `cache.rules:`, conditional origin `304` revalidation, aligned range-slice caching, and `cache.offline: true` stale serving.
 
 ### Limits and Backpressure
 
@@ -48,7 +48,7 @@ How much runs at once is unlimited until you write a number. A server-wide cap g
 
 | What is counted | Server-wide (settings) | One service (`aperio.yaml`) | Past it |
 | --- | --- | --- | --- |
-| HTTP requests in flight, server-sent events included | `limits.concurrent_requests` | `limits.concurrent_requests` | Server-wide `429`; for a service they queue, then `429` |
+| HTTP requests | `limits.concurrent_requests` | `limits.concurrent_requests` | Server-wide: `429`. One service: they queue, and get a `429` after `gateway.timeout` |
 | Open WebSockets | `limits.websockets` | `limits.websockets` | `503` |
 
 ```yaml
@@ -61,6 +61,8 @@ services:
 ```
 
 - WebSockets and requests are counted apart: 100 open sockets take nothing from `concurrent_requests`.
+- A streamed response (server-sent events, a large download) counts server-wide until it begins, and for its service until it ends or its visitor leaves. A service with `concurrent_requests: 100` and 100 event streams open has no place left, and the next request waits until its `504`. Give such a service a number that covers its streams, or none.
+- A service's `concurrent_requests` is per tunnel connection. With `connections: 3` and `concurrent_requests: 8`, its backend can get 24 at once.
 - The client counts a service's WebSockets, over all of its connections. Two clients serving the same hostname each allow the number they were given.
 - With no cap, the machine's own ceiling is the limit. The server warns at startup when it may open too few files (`ulimit -n`).
 
@@ -70,16 +72,26 @@ Every `429`, and the `503` of a service at its WebSocket limit, names its trigge
 
 | `x-aperio-limit` | Trigger |
 | --- | --- |
-| `ip` / `route` / `streams-per-ip` | Per-IP rate limit, site `rate_limit`, or open stream cap ([`rate-limit`](modules/traffic-and-cache.md#rate-limit)) |
+| `ip` / `streams-per-ip` | The server's own per-visitor limits, `limits.ip_rate` and `limits.streams_per_ip` |
+| `route` | A site's `rate_limit` ([`rate-limit`](modules/traffic-and-cache.md#rate-limit)) |
 | `server-concurrency` / `client-concurrency` | Server or client in-flight cap |
 | `service-websockets` | The service's own `limits.websockets` |
-| `token-rate` / `token-quota` / `org-quota` | Per-token or per-org caps ([`quotas`](modules/traffic-and-cache.md#quotas)) |
+| `token-rate` / `token-quota` / `org-quota` | [Per-token or per-org caps](modules/traffic-and-cache.md#token-and-organization-limits) |
 
 Slow visitors trigger automatic per-stream flow control (`advanced.stream.pause_at`: 2 MB / `resume_at`: 512 KB) so backpressure reaches your backend cleanly.
 
+### Timeouts
+
+A service's `timeout` (default `30s`) is how long its backend may take to *answer*, and the server waits as long as you write there. It is not a limit on how long a transfer takes:
+
+- An upload may take as long as it needs while it keeps moving. The time to answer counts from its end.
+- A download may take as long as it needs, but a file whose length the backend declared may not stall for longer than `timeout`.
+- A response without a length, such as server-sent events, may stay quiet for ten minutes, or for `timeout` when that is longer.
+- `response_timeout` changes only how long the *server* waits. You need it when that should differ from `timeout`.
+
 ## Part 2: Private TCP/UDP Tunnels
 
-Reach private services (databases, SSH, DNS) without publishing them to the web. Enabled by default via the [`tunnels`](modules/starter.md#tunnels) starter module.
+Reach private services (databases, SSH, DNS) without publishing them to the web. [Built in](modules/starter.md#tunnels), with nothing to enable.
 
 1. **Declare on the machine next to the service (`aperio.yaml`):**
    ```yaml
@@ -107,7 +119,7 @@ Reach private services (databases, SSH, DNS) without publishing them to the web.
 
 ### Public Listeners
 
-To open a public TCP or UDP port directly on `aperio-server` (no binder client needed), enable [`exposes`](modules/transport-and-routing.md#exposes) (and [`exposes-policy`](modules/transport-and-routing.md#exposes-policy) for org port allocations). Remember to publish the TCP/UDP port through your host firewall or Docker.
+To open a public TCP or UDP port directly on `aperio-server` (no binder client needed), create an [expose](modules/transport-and-routing.md#exposes); an [allocation](modules/transport-and-routing.md#exposes-policy) says which ports an organization may use. Both are built in. Remember to publish the TCP/UDP port through your host firewall or Docker.
 
 ### Preview Environments
 

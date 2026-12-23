@@ -17,8 +17,9 @@ use crate::units::{ByteSize, Span};
 pub struct Limits {
   /// Largest request body a visitor may send. Default `100MB`.
   pub request_body: ByteSize,
-  /// Proxied requests in flight across every tunnel; beyond it a request is
-  /// answered `429`. `0` = no limit. Default `0`.
+  /// Proxied requests waiting for an answer across every tunnel; beyond it a
+  /// request is answered `429`. A streamed response counts until it begins.
+  /// `0` = no limit. Default `0`.
   pub concurrent_requests: u32,
   /// Proxied WebSockets open at once, over every service; beyond it an
   /// upgrade is answered `503`. `0` = no limit. Default `0`. A client can

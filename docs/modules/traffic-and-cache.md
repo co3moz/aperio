@@ -1,6 +1,6 @@
 # Traffic and Cache Modules
 
-Optional modules for rate limiting, tenant quotas, and two-tier HTTP response caching.
+The `rate-limit` and `quotas` modules, and two built-in features: token and organization limits, and the two-tier response cache.
 
 ---
 
@@ -29,11 +29,30 @@ settings:
 
 ## `quotas`
 
-**What it does:** Enforces per-token RPS/daily byte quotas, per-organization monthly quotas (`clients`, `tokens`, `users`, `monthly_bytes`), `org_usage` billing webhooks, and client bandwidth pacing.
+**What it does:** Answers `429` once a hostname has been asked for more requests than its number in `modules.config.quotas.host_request_limits`. The counts live in the module's memory: they start again when it is loaded, or with `POST /aperio/api/modules/quotas/reset`.
 
 **Enable:** `aperio-server module enable quotas`
 
-**Example (CLI + `aperio.yaml`):**
+**Example (`server-init.yaml`):**
+
+```yaml
+settings:
+  modules:
+    enabled: [quotas]
+    config:
+      quotas:
+        host_request_limits: { trial.example.com: 100000 }
+```
+
+---
+
+## Token and Organization Limits
+
+**What it does:** Limits a tunnel token to requests per second and bytes per day, and an organization to a number of clients, tokens and users and bytes per month. Traffic over a token's or an organization's limit gets a `429` whose `x-aperio-limit` is `token-rate`, `token-quota` or `org-quota`.
+
+**Built in:** part of the server; none of it needs the `quotas` module.
+
+**Example (CLI):**
 
 ```bash
 # Set an organization's monthly cap:
@@ -42,12 +61,13 @@ curl -X PUT https://tunnel.example.com/aperio/api/orgs/acme/quota \
   -d '{"max_clients":10,"max_tokens":20,"monthly_bytes":107374182400}'
 ```
 
+**`bandwidth`** on a service paces what the server sends down to the client, which is what visitors *upload*. It keeps a slow link from being flooded; what visitors download is not paced.
+
 ```yaml
-# Client-side bandwidth cap:
 services:
-  media:
+  uploads:
     target: http://localhost:6000
-    hostname: media.example.com
+    hostname: uploads.example.com
     bandwidth: 8mbit
 ```
 

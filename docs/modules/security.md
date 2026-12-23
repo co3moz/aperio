@@ -99,7 +99,7 @@ settings:
 settings:
   security:
     admin_allowed_ips: ["10.0.0.0/8", "203.0.113.7"]
-    login_lockout: true
+    login_lockout: { threshold: 5, duration: 60s }   # the default
 ```
 
 ---

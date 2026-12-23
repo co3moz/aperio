@@ -356,8 +356,10 @@ pub struct ServiceLimits {
   /// there. Unset, or `0`: no limit.
   #[schemars(extend("examples" = ["10MB"]))]
   pub response_body: Option<ByteSize>,
-  /// Most requests this service handles at once before the server queues the
-  /// rest. Unset: no limit of its own.
+  /// Most requests each of this service's tunnel connections handles at once
+  /// before the server queues the rest; `connections: 3` with `8` here is 24.
+  /// A streamed response counts until it ends or its visitor leaves, so leave
+  /// room for server-sent events. Unset, or `0`: no limit of its own.
   #[schemars(extend("examples" = [8]))]
   pub concurrent_requests: Option<u32>,
   /// Most WebSockets visitors may have open on this service at once; one more
@@ -816,9 +818,9 @@ pub struct ServiceEntry {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = [["api"]]))]
   pub depends_on: Option<Vec<String>>,
-  /// The service's share of the link: the server never pushes it faster
-  /// than this, and the share is split across its `connections`. Settled
-  /// against the top-level `bandwidth` budget when there is one. Bit
+  /// The service's share of the link towards this client: the server never
+  /// pushes what visitors upload faster than this. What they download is not
+  /// paced. The share is split across its `connections`, and settled against the top-level `bandwidth` budget when there is one. Bit
   /// suffixes (`kbit`/`mbit`/`gbit`) count as /8, byte suffixes
   /// (`kb`/`mb`/`gb`, or bare `k`/`m`/`g`) as x1000.
   #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -571,3 +571,26 @@ fn init_takes_the_target_and_the_flags_of_a_one_liner() {
   assert_eq!(args.target.as_deref(), Some("http://localhost:3000"));
   assert_eq!(args.opts.hostname.as_deref(), Some("app.example.com"));
 }
+
+#[test]
+fn every_command_the_pages_show_is_one() {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+  let commands = aperio_config::docs::documented_commands(&root, "aperio-client");
+  let problems: Vec<String> = commands
+    .iter()
+    .filter_map(|(page, command)| {
+      let error = Cli::try_parse_from(command).err()?;
+      Some(format!(
+        "{}: {}\n{error}",
+        page.display(),
+        command.join(" ")
+      ))
+    })
+    .collect();
+  assert!(problems.is_empty(), "{}", problems.join("\n"));
+  assert!(
+    commands.len() >= 40,
+    "only {} commands found",
+    commands.len()
+  );
+}

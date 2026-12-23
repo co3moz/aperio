@@ -16,7 +16,7 @@
         ]
       },
       "bandwidth": {
-        "description": "Total link capacity of this client: a budget divided across every\nservice and every parallel connection, so the sum the server is allowed\nto push never exceeds it. Bit suffixes (`kbit`/`mbit`/`gbit`) count as\n/8, byte suffixes (`kb`/`mb`/`gb`, or bare `k`/`m`/`g`) as x1000.",
+        "description": "Capacity of the link towards this client: a budget divided across every\nservice and every parallel connection, so the sum the server is allowed\nto push, which is what visitors upload, never exceeds it. What they\ndownload is not paced. Bit suffixes (`kbit`/`mbit`/`gbit`) count as\n/8, byte suffixes (`kb`/`mb`/`gb`, or bare `k`/`m`/`g`) as x1000.",
         "type": [
           "string",
           "null"
@@ -2188,7 +2188,7 @@
             }
           },
           "bandwidth": {
-            "description": "The service's share of the link: the server never pushes it faster\nthan this, and the share is split across its `connections`. Settled\nagainst the top-level `bandwidth` budget when there is one. Bit\nsuffixes (`kbit`/`mbit`/`gbit`) count as /8, byte suffixes\n(`kb`/`mb`/`gb`, or bare `k`/`m`/`g`) as x1000.",
+            "description": "The service's share of the link towards this client: the server never\npushes what visitors upload faster than this. What they download is not\npaced. The share is split across its `connections`, and settled against the top-level `bandwidth` budget when there is one. Bit\nsuffixes (`kbit`/`mbit`/`gbit`) count as /8, byte suffixes\n(`kb`/`mb`/`gb`, or bare `k`/`m`/`g`) as x1000.",
             "type": [
               "string",
               "null"
@@ -2717,7 +2717,7 @@
             ]
           },
           "concurrent_requests": {
-            "description": "Most requests this service handles at once before the server queues the\nrest. Unset: no limit of its own.",
+            "description": "Most requests each of this service's tunnel connections handles at once\nbefore the server queues the rest; `connections: 3` with `8` here is 24.\nA streamed response counts until it ends or its visitor leaves, so leave\nroom for server-sent events. Unset, or `0`: no limit of its own.",
             "type": [
               "integer",
               "null"
@@ -5305,7 +5305,7 @@
         "type": "object",
         "properties": {
           "concurrent_requests": {
-            "description": "Proxied requests in flight across every tunnel; beyond it a request is\nanswered `429`. `0` = no limit. Default `0`.",
+            "description": "Proxied requests waiting for an answer across every tunnel; beyond it a\nrequest is answered `429`. A streamed response counts until it begins.\n`0` = no limit. Default `0`.",
             "type": "integer",
             "format": "uint32",
             "default": 0,

@@ -9,8 +9,6 @@ services:
     access: public
     target: http://localhost:3000
     hostname: www.example.com
-    limits:
-      response_body: 1GB
     cache:
       enabled: false
       offline: true

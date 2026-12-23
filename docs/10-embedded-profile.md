@@ -36,11 +36,11 @@ Parse and discard, or skip entirely. Compression is an offer: never sending `Com
 | `ResponseStart` | client to server | only produced by a client that chooses to stream a response; a device that always buffers never sends one |
 | `ResponseChunk` | client to server | a piece of such a response |
 | `ResponseEnd` | client to server | the end of one |
-| `ResponseAbort` | both ways | a streamed response given up on; a device that does not stream neither sends nor receives it |
+| `ResponseAbort` | both ways | a streamed response given up on, by the client when its backend failed and by the server when the visitor left; a device that does not stream has nothing to stop |
 | `HostnameAssigned` | server to client | the random subdomain the server picked, for logging |
 | `Notice` | server to client | a sentence about the client's own configuration the server acted on, for its log |
-| `Draining` | server to client | the server is going away; reconnecting on close covers it |
-| `ServerShutdown` | server to client | the same, at the end; the socket closing says it too |
+| `Draining` | client to server | the client is going and wants nothing new; a device that just closes the socket never sends it |
+| `ServerShutdown` | server to client | the server is restarting; the socket closing says it too |
 | `CompressionStart` | server to client | an offer, and a device that never answers it is never compressed to |
 | `CompressionAck` | client to server | the acceptance a device simply never sends |
 
@@ -68,7 +68,7 @@ These belong to optional client-declared features. A device serving a plain HTTP
 | `Unsubscribe` | client to server | messaging |
 | `SubscribeRefused` | server to client | messaging |
 | `Publish` | both ways | messaging |
-| `PublishAck` | server to client | messaging |
+| `PublishAck` | client to server | messaging |
 | `PublishRefused` | server to client | messaging |
 
 ## Design Notes

@@ -54,6 +54,7 @@ pub use cache::*;
 pub use client::*;
 pub use file::*;
 pub use modules::*;
+pub mod docs;
 pub use resilience::*;
 pub use rules::*;
 pub use sites::*;

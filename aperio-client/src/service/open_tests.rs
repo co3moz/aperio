@@ -60,3 +60,23 @@ fn a_service_at_its_limit_says_so_once_and_not_for_every_visitor() {
   assert!(sockets.is_news());
   assert!(!sockets.is_news());
 }
+
+#[tokio::test]
+async fn a_request_is_called_off_while_it_is_answered_and_not_after() {
+  let answering = Arc::new(Answering::default());
+  let mut one = answering.begin("one");
+  let mut two = answering.begin("two");
+  answering.call_off("one");
+  tokio::time::timeout(Duration::from_secs(2), one.wait())
+    .await
+    .expect("called off");
+  assert!(
+    tokio::time::timeout(Duration::from_millis(50), two.wait())
+      .await
+      .is_err(),
+    "the other one goes on"
+  );
+  drop((one, two));
+  assert!(answering.entries().is_empty());
+  answering.call_off("two");
+}

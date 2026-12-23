@@ -74,14 +74,34 @@ helm install aperio ./tools/charts/aperio-server --set existingSecret=aperio-tok
 Never expose the plain HTTP `PORT` directly to the internet. Pick one of two options:
 
 1. **Built-in HTTPS ([`tls`](modules/transport-and-routing.md#tls) module):** Aperio terminates TLS on port 443 with PEM hot-reload and automatic Let's Encrypt ACME TLS-ALPN-01 certificates (including on-demand certificates for connected client hostnames). Point clients at `https://`.
-2. **Reverse proxy or CDN (Nginx, Caddy, Traefik, Cloudflare):** Configure `proxy.trusted` (proxy/CDN CIDRs) or `proxy.real_ip_header` (e.g. `CF-Connecting-IP`) so visitor IPs resolve safely. For dynamic hostnames with Caddy/Traefik, enable [`edge`](modules/observability-and-automation.md#edge).
+2. **Reverse proxy or CDN (Nginx, Caddy, Traefik, Cloudflare):** Say who may name the visitor's address, see [Real Visitor Addresses](#real-visitor-addresses). For dynamic hostnames with Caddy/Traefik, enable [`edge`](modules/observability-and-automation.md#edge).
+
+### Real Visitor Addresses
+
+Rate limits, `allowed_ips`, the login lockout, the audit log and the new-address alerts for tokens all work with the address the server resolves, for visitors and for tunnel clients alike:
+
+```yaml
+settings:
+  proxy:
+    trusted: [172.16.0.0/12]            # the proxies that connect to this server
+    real_ip_header: CF-Connecting-IP    # behind Cloudflare
+```
+
+- **`proxy.trusted`** lists the proxies in front. The server reads `X-Forwarded-For` from the last hop back and takes the first address that is not one of them.
+- **`proxy.real_ip_header`** is needed as well when a CDN sits in front of your own proxy. Traefik, for one, replaces the `X-Forwarded-For` of a sender it does not know, so all that arrives is the CDN's address. The header is only believed when a trusted proxy sends it.
+
+Accept connections to your own proxy from the CDN alone: whoever reaches it directly can write that header too.
 
 > [!WARNING]
 > Never trust `X-Forwarded-For` unless `aperio-server` is reachable **only** through your trusted proxy; otherwise visitors can spoof their IP.
 
+| Symptom | Fix |
+| --- | --- |
+| Clients or visitors show up with a Cloudflare address (`172.64.0.0/13`, `104.16.0.0/13`, ...), and tokens keep "connecting from a new IP" | Set `proxy.real_ip_header: CF-Connecting-IP` |
+
 ## Before Going Live
 
-- [ ] Choose which modules to enable (`waf`, `rate-limit`, `logging-audit`, and consider disabling `inspector` on busy edge nodes).
+- [ ] Choose which modules to enable (`waf`, `rate-limit`, `alerts`, ...), and consider `inspector.enabled: false` on a busy server.
 - [ ] Use a 32-byte random `APERIO_SERVER_TOKEN`, scoped client tokens, named users with MFA, and seeded canary tokens ([`guard-canary`](modules/security.md#guard-canary)).
 - [ ] Terminate HTTPS and restrict `security.admin_allowed_ips` to your operator network.
 - [ ] Decide between default `access: aperio` and strict `access: deny`; review `limits.*`.
@@ -120,6 +140,16 @@ Never expose the plain HTTP `PORT` directly to the internet. Pick one of two opt
   ```bash
   aperio-server module enable webhooks alerts maintenance inbox analytics waf rate-limit
   ```
+
+### Upgrading Within 0.14
+
+Patches pair with each other and need no configuration change, but these defaults moved. Write the old value to keep the old behavior:
+
+| Since | Changed default | Old behavior |
+| --- | --- | --- |
+| 0.14.4 | A client relays responses of any size | `limits.response_body: 50MB` in `aperio.yaml` |
+| 0.14.5 | The server does not limit requests or WebSockets at once | `limits: {concurrent_requests: 1000, websockets: 10000}` in the server settings |
+| 0.14.5 | A connection that a reload replaces stays until what is open on it has finished | `reload_drain: 10s` in `aperio.yaml` |
 
 ### Upgrading from 0.12
 

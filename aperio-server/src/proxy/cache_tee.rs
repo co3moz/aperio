@@ -33,6 +33,11 @@ pub(crate) struct StreamTeeCommit {
 /// slice rule.
 static FINISHING_ALONE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
 
+/// How long a body that is not to be finished alone may take to end once its
+/// visitor has let go: one that has every byte does so just before the end is
+/// seen here, and one that left is not coming back.
+const LAST_BYTE_GRACE: Duration = Duration::from_millis(250);
+
 /// How a streamed body reaches the visitor while it is stored.
 #[derive(Default)]
 pub(crate) struct Delivery {
@@ -205,10 +210,10 @@ pub(crate) fn deliver(
     let mut complete = false;
 
     loop {
-      let item = match (&visitor, delivery.finish_alone) {
+      let item = match &visitor {
         // Noticed here and not at the next chunk, which an origin that went
         // quiet never sends.
-        (Some(tx), Some(_)) => tokio::select! {
+        Some(tx) => tokio::select! {
           biased;
           item = chunk_rx.recv() => item,
           () = tx.closed() => {
@@ -217,13 +222,13 @@ pub(crate) fn deliver(
           }
         },
         // Nobody is left to hang up on that origin.
-        (None, Some(idle)) => match tokio::time::timeout(idle, chunk_rx.recv()).await {
-          Ok(item) => item,
-          Err(_) => break,
-        },
-        // A visitor with every byte hangs up too, before the end of the
-        // stream is seen here, so it does not count as leaving.
-        _ => chunk_rx.recv().await,
+        None => {
+          let patience = delivery.finish_alone.unwrap_or(LAST_BYTE_GRACE);
+          match tokio::time::timeout(patience, chunk_rx.recv()).await {
+            Ok(item) => item,
+            Err(_) => break,
+          }
+        }
       };
       match item {
         None => {
@@ -383,3 +388,7 @@ pub(crate) fn passthrough_stream(
   });
   Body::new(http_body_util::StreamBody::new(stream))
 }
+
+#[cfg(test)]
+#[path = "cache_tee_tests.rs"]
+mod tests;

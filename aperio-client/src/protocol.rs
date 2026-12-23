@@ -548,6 +548,9 @@ pub(crate) enum TunnelMessage {
   /// `ResponseEnd` this must NOT look successful: the server drops the visitor's
   /// body stream with an error so the visitor sees an incomplete/aborted
   /// response instead of a silently truncated 200.
+  ///
+  /// The server sends it as well, when nobody is reading the response any
+  /// more: the client lets go of the backend and answers with the same.
   ResponseAbort { id: String },
   /// Server instructs the client to open a WebSocket connection to the local backend.
   UpgradeRequest {

@@ -27,7 +27,7 @@ settings:
     client_id: ${OIDC_CLIENT_ID}
     client_secret: ${OIDC_CLIENT_SECRET}
     groups_claim: groups
-    group_grants: { admins: "*:admin", devs: "master:operator" }
+    group_grants: ["admins=*:admin", "devs=master:operator"]
 ```
 
 ---

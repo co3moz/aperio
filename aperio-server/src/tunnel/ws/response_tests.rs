@@ -708,3 +708,119 @@ async fn a_producer_that_carries_on_while_the_visitor_is_behind_is_paused_again(
     assert_eq!(pauses(), 1, "round {round}");
   }
 }
+
+// --- a response whose reader left -------------------------------------------
+
+type Item = Result<BodyFrame, std::io::Error>;
+type BeingRead = (
+  PumpedSender<Item>,
+  mpsc::Receiver<Item>,
+  mpsc::Receiver<Message>,
+);
+
+/// A pumped response, the reader's end of it and the client's.
+fn a_response_being_read() -> BeingRead {
+  let (client_tx, client_rx) = mpsc::channel::<Message>(8);
+  let (out, reader) = mpsc::channel(8);
+  let flow = StreamFlow::new("r1".into(), client_tx, StreamLimits::default()).of_response();
+  let pumped = spawn_consumer_pump(out, Duration::from_secs(30), flow);
+  (pumped, reader, client_rx)
+}
+
+/// What the client is told within `time`, if anything.
+async fn told(client: &mut mpsc::Receiver<Message>, time: Duration) -> Option<TunnelMessage> {
+  match tokio::time::timeout(time, client.recv()).await.ok()?? {
+    Message::Text(json) => serde_json::from_str(&json).ok(),
+    other => panic!("expected a text frame, got {other:?}"),
+  }
+}
+
+#[tokio::test]
+async fn a_visitor_leaving_a_quiet_stream_calls_it_off() {
+  // An event stream between two events. Nothing arrives that would find out
+  // that the visitor is gone, so it has to be noticed.
+  let (pumped, mut reader, mut client) = a_response_being_read();
+  pumped
+    .push(Ok(BodyFrame::Data(vec![1].into())))
+    .expect("the stream is open");
+  assert!(reader.recv().await.is_some());
+  assert!(
+    told(&mut client, Duration::from_millis(100))
+      .await
+      .is_none()
+  );
+
+  drop(reader);
+  match told(&mut client, Duration::from_secs(2)).await {
+    Some(TunnelMessage::ResponseAbort { id }) => assert_eq!(id, "r1"),
+    other => panic!("the client was told {other:?}"),
+  }
+}
+
+#[tokio::test]
+async fn a_reader_with_every_byte_is_not_a_visitor_leaving() {
+  // With a known length the reader lets go at the last byte, before the frame
+  // that ends the response has been read.
+  let (pumped, reader, mut client) = a_response_being_read();
+  drop(reader);
+  tokio::time::sleep(Duration::from_millis(20)).await;
+  let _ = pumped.push(Ok(BodyFrame::Trailers(vec![])));
+  drop(pumped);
+  assert!(
+    told(&mut client, Duration::from_millis(600))
+      .await
+      .is_none()
+  );
+}
+
+#[tokio::test]
+async fn only_a_response_is_called_off() {
+  // A WebSocket and a TCP stream say goodbye with a message of their own.
+  let (client_tx, mut client) = mpsc::channel::<Message>(8);
+  let (out, reader) = mpsc::channel::<Result<BodyFrame, std::io::Error>>(8);
+  let flow = StreamFlow::new("s1".into(), client_tx, StreamLimits::default());
+  let _pumped = spawn_consumer_pump(out, Duration::from_secs(30), flow);
+  drop(reader);
+  assert!(
+    told(&mut client, Duration::from_millis(600))
+      .await
+      .is_none()
+  );
+}
+
+#[tokio::test]
+async fn an_answer_that_begins_after_its_visitor_left_is_called_off() {
+  let state = Arc::new(test_state());
+  let (tx_write, mut client) = mpsc::channel::<Message>(8);
+  let ctx = ConnCtx {
+    tx_write,
+    ..test_ctx(&state, "owner")
+  };
+  let start = |id: &str| TunnelMessage::ResponseStart {
+    id: id.into(),
+    status: 200,
+    headers: vec![],
+    timings: None,
+  };
+  ctx.on_response_start(start("gone")).await;
+  match told(&mut client, Duration::from_secs(2)).await {
+    Some(TunnelMessage::ResponseAbort { id }) => assert_eq!(id, "gone"),
+    other => panic!("the client was told {other:?}"),
+  }
+
+  // Another client's request is not this one's to have called off.
+  let (tx, _answer) = oneshot::channel();
+  state.pending_requests.lock().await.insert(
+    "theirs".into(),
+    PendingRequest {
+      tx,
+      client_id: "somebody".into(),
+    },
+  );
+  ctx.on_response_start(start("theirs")).await;
+  assert!(
+    told(&mut client, Duration::from_millis(200))
+      .await
+      .is_none()
+  );
+}

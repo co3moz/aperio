@@ -83,10 +83,15 @@ impl ConnCtx {
             "Dropping streamed response {} (consumer gone or stalled)",
             id
           ),
-          crate::state::PumpPushError::BacklogFull => warn!(
-            "Dropping streamed response {}: backlog cap hit and the producing client honors no pause",
-            id
-          ),
+          crate::state::PumpPushError::BacklogFull => {
+            warn!(
+              "Dropping streamed response {}: backlog cap hit and the producing client honors no pause",
+              id
+            );
+            // The pump has not seen anybody leave, so it says nothing.
+            let (tx, id) = (self.tx_write.clone(), id.to_string());
+            tokio::spawn(async move { crate::state::call_off_response(&tx, &id).await });
+          }
         }
         self.state.response_streams.lock().await.remove(id);
         self.finish_stream_accounting(id).await;
@@ -342,6 +347,11 @@ impl ConnCtx {
           "ResponseStart for request ID {} rejected: sent by client {} but owned by a different client",
           id, client_id
         );
+      } else {
+        // The visitor left, or was answered with a timeout, before this
+        // began. Off the read loop, which must not wait for the writer.
+        let tx = tx_write.clone();
+        tokio::spawn(async move { crate::state::call_off_response(&tx, &id).await });
       }
     } else if let Some(req) = pending.remove(&id) {
       // Register the chunk channel before resolving the head so no
@@ -352,7 +362,8 @@ impl ConnCtx {
       // directly, so a visitor that stops reading cannot stall the
       // other streams sharing this tunnel; past the byte watermark
       // the client is asked to pause producing this stream.
-      let flow = crate::state::StreamFlow::new(id.clone(), tx_write.clone(), state.stream_limits());
+      let flow = crate::state::StreamFlow::new(id.clone(), tx_write.clone(), state.stream_limits())
+        .of_response();
       let chunk_tx = spawn_consumer_pump(chunk_tx, state.config().gateway_response_timeout, flow);
       state.response_streams.lock().await.insert(
         id.clone(),

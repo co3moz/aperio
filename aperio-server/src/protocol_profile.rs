@@ -101,16 +101,17 @@ pub(crate) fn reach(message: &TunnelMessage) -> (Reach, Direction, &'static str)
     TunnelMessage::ResponseAbort { .. } => (
       MayIgnore,
       BothWays,
-      "a streamed response given up on; a device that does not stream neither \
-       sends nor receives it",
+      "a streamed response given up on, by the client when its backend failed \
+       and by the server when the visitor left; a device that does not stream \
+       has nothing to stop",
     ),
     TunnelMessage::StreamPause { .. } => (
       MustHandle,
-      BothWays,
+      ToClient,
       "flow control, and the one thing a device cannot ignore if it streams: \
        ignoring a pause is how a 300 KB device meets a backlog it cannot hold",
     ),
-    TunnelMessage::StreamResume { .. } => (MustHandle, BothWays, "the other half of it"),
+    TunnelMessage::StreamResume { .. } => (MustHandle, ToClient, "the other half of it"),
 
     // --- Informational. ---
     TunnelMessage::HostnameAssigned { .. } => (
@@ -125,13 +126,14 @@ pub(crate) fn reach(message: &TunnelMessage) -> (Reach, Direction, &'static str)
     ),
     TunnelMessage::Draining { .. } => (
       MayIgnore,
-      ToClient,
-      "the server is going away; reconnecting on close covers it",
+      ToServer,
+      "the client is going and wants nothing new; a device that just closes \
+       the socket never sends it",
     ),
     TunnelMessage::ServerShutdown { .. } => (
       MayIgnore,
       ToClient,
-      "the same, at the end; the socket closing says it too",
+      "the server is restarting; the socket closing says it too",
     ),
 
     // --- Negotiated, and declinable by never accepting. ---
@@ -177,7 +179,7 @@ pub(crate) fn reach(message: &TunnelMessage) -> (Reach, Direction, &'static str)
     TunnelMessage::Unsubscribe { .. } => (NeverSent, ToServer, "messaging"),
     TunnelMessage::SubscribeRefused { .. } => (NeverSent, ToClient, "messaging"),
     TunnelMessage::Publish { .. } => (NeverSent, BothWays, "messaging"),
-    TunnelMessage::PublishAck { .. } => (NeverSent, ToClient, "messaging"),
+    TunnelMessage::PublishAck { .. } => (NeverSent, ToServer, "messaging"),
     TunnelMessage::PublishRefused { .. } => (NeverSent, ToClient, "messaging"),
   }
 }

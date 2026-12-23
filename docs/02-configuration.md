@@ -52,16 +52,16 @@ The client compares the edited file with what is running, and logs what it found
 | The edit | What happens |
 | :--- | :--- |
 | A comment, spacing, the order of services | Nothing. |
-| A service is added | It joins the connection that is up. |
+| A service is added | It joins the connection that is up, or gets one of its own when it [does not share](05-traffic-and-tunnels.md#connections-and-pooling). |
 | A service is changed | New requests and sockets use the new settings. What is already open carries on as it was opened. |
 | A service or tunnel is removed | Its traffic stops at once, and what is open on it has `reload_drain` (default `10s`) to finish. |
 | Something a connection is opened with: `server.url`, `server.token`, `max_message_size`, `connections`, a newly required module | A new connection is opened. The old one serves until the new one is up, then takes nothing new and closes when what is open on it has finished. |
 | The file does not parse, or a setting is not valid | The previous configuration keeps running, and the log says what is wrong. |
 | The server refuses the new connection (a wrong token, a missing module) | The previous configuration keeps serving, and the client goes on trying. |
 
-- Clearing a service's `path` or its last `hostname`, or changing its `limits.concurrent_requests`, moves that one service to a new connection. So does going from one service to several, or back, because a single service has a connection pool of its own.
+- Clearing a service's `path` or its last `hostname`, or changing or removing its `limits.concurrent_requests`, moves that one service to a new connection. So does going from one service to several, or back, because a single service has a connection pool of its own.
 - A tighter `access` or `allowed_ips` applies to new visitors. It does not close WebSockets that are already open; to do that, remove the service or restart the client.
-- `reload_drain`, when written, also limits how long a replaced connection may stay open. Without it the connection stays as long as somebody is on it, and counts towards the server's `limits.tunnels`.
+- `reload_drain`, when written, also limits how long a replaced connection may stay open. Without it the connection stays as long as something is open on it, and counts towards the server's `limits.tunnels`.
 - `client_id`, the device key, `log_level`, `log_format`, `pid_file`, `otel_bridge` and the `server` keys `ip_family`, `proxy`, `min_tls_version` and `tls_cipher_suites` are read once at startup; the log names the ones an edit changed.
 
 ### One Name, Three Spellings
@@ -94,7 +94,7 @@ Lists use commas (`APERIO_ALLOWED_IPS=10.0.0.0/8,203.0.113.7`), string maps use 
 
 #### Reaching the Target from the Server (`server_side:`)
 
-Set `server_side: true` on a service when `aperio-server` can dial the target directly instead of routing through the client. Requires enabling the [`server-side`](modules/transport-and-routing.md#server-side) module, listing the target in `security.server_side_targets`, and granting `allow_server_side` on the token.
+Set `server_side: true` on a service when `aperio-server` can dial the target directly instead of routing through the client. [Built in](modules/transport-and-routing.md#server-side): it takes the target listed in `security.server_side_targets` and `allow_server_side` on the token.
 
 #### Start Order
 
@@ -119,7 +119,7 @@ Explicit `headers:` rules win over `security_headers`.
 ```bash
 aperio-client check                    # Validate config layers, server version, modules, token, targets
 aperio-client init 3000 --hostname app.example.com --access public
-aperio-client completions bash|zsh|fish|elvish|powershell
+aperio-client completions bash          # or zsh, fish, elvish, powershell
 ```
 
 Whenever the server ignores or overrides a client request (unclaimed hostname, missing token permission, policy mismatch), the client logs `The server says, about <service>: ...` once per connection.
@@ -129,11 +129,12 @@ Attach editor autocomplete in `.vscode/settings.json`:
 ```jsonc
 {
   "yaml.schemas": {
-    "https://github.com/co3moz/aperio/releases/latest/download/aperio-client.schema.json": ["aperio.yaml"],
-    "https://github.com/co3moz/aperio/releases/latest/download/aperio-server.schema.json": ["server-init.yaml"]
+    "https://github.com/co3moz/aperio/releases/latest/download/aperio-client.schema.json": ["aperio.yaml"]
   }
 }
 ```
+
+`aperio-server.schema.json` describes the settings themselves, which is what sits *under* `settings:` in a `server-init.yaml`. Attached to that file, an editor marks `settings:` as unknown, so validate it with `aperio-server check server-init.yaml` instead.
 
 ## Server Configuration
 
@@ -171,14 +172,16 @@ APERIO_SERVER_TOKEN=apr_change_me APERIO_INIT_FILE=server-init.yaml aperio-serve
 ### Server CLI
 
 ```bash
-aperio-server settings show [--full] [--json]
-aperio-server settings reset [path]         # Escape hatch if locked out (stopped server)
-aperio-server apply FILE                    # Apply settings offline
-aperio-server check FILE                    # Validate a settings document
-aperio-server schema                        # Print server JSON Schema
-aperio-server module list|packs|enable|disable|on-demand
-aperio-server admin create-key|list-keys|revoke-key
+aperio-server settings show                 # What differs from the defaults; --full for all, --json
+aperio-server settings reset security       # One setting, a section, or all of them
+aperio-server apply server-init.yaml        # Replace the settings with a document's
+aperio-server check server-init.yaml        # Validate a document
+aperio-server schema                        # Print the settings' JSON Schema
+aperio-server module list                   # Also enable, disable, on-demand, install, remove
+aperio-server admin list-keys               # Also create-key, revoke-key
 ```
+
+These work on the database in `APERIO_DATA_DIR`. A running server reads settings and modules changed this way at its next start, and admin keys within a second. `settings reset` is the way back in when a setting has locked you out.
 
 ### Sites
 
