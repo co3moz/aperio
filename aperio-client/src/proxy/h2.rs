@@ -338,6 +338,7 @@ pub(crate) async fn handle_incoming_request_h2(
   ctx.resilience.record_success();
 
   let status = res.status().as_u16();
+  crate::requests::answered(status);
   let declared = hyper::body::Body::size_hint(res.body()).exact();
   if declared_oversize(&method_str, status, declared, ctx.max_response_body_size) {
     return Some(oversize_response(id, ctx.max_response_body_size));

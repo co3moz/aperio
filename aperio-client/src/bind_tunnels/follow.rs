@@ -67,6 +67,8 @@ fn take_commands() -> watch::Receiver<()> {
         Command::Reload => {
           reload.send_replace(());
         }
+        // These are for a client that is asked by visitors.
+        Command::Requests => {}
         Command::Stop => {
           info!("Asked to stop.");
           std::process::exit(0);

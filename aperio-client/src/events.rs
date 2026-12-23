@@ -56,6 +56,10 @@ pub(crate) enum Event {
     service: Option<String>,
     message: String,
   },
+  /// The answer to `requests`: the last ones, oldest first.
+  Requests {
+    requests: Vec<crate::requests::Request>,
+  },
   /// The answer to `--events check` when the server takes the token. The
   /// other answer is [`Event::Refused`], with no services.
   Accepted { server_version: Option<String> },
@@ -147,6 +151,8 @@ pub(crate) enum Command {
   Reload,
   /// Finish what is open and exit.
   Stop,
+  /// Say what the last requests were.
+  Requests,
 }
 
 static WANTED: AtomicBool = AtomicBool::new(false);
@@ -192,6 +198,7 @@ fn read_commands(input: impl BufRead, mut take: impl FnMut(Command) -> bool) {
     let command = match line.trim() {
       "reload" => Command::Reload,
       "stop" => Command::Stop,
+      "requests" => Command::Requests,
       // From a later release; this one cannot do it and says nothing.
       _ => continue,
     };

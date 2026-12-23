@@ -26,6 +26,7 @@ mod protocol;
 mod proxy;
 mod proxy_protocol;
 mod pubsub;
+mod requests;
 mod serve;
 mod service;
 mod tcp;
@@ -570,6 +571,7 @@ pub async fn run() {
     .unwrap_or_else(|| "aperio.yaml".to_string());
   let (reload_tx, mut reload_rx) = watch::channel(0u64);
   if events_mode {
+    requests::keep();
     let mut commands = events::commands();
     let reload_tx = reload_tx.clone();
     let shutting_down = shared.shutting_down.clone();
@@ -578,6 +580,9 @@ pub async fn run() {
       while let Some(command) = commands.recv().await {
         match command {
           events::Command::Reload => reload_tx.send_modify(|generation| *generation += 1),
+          events::Command::Requests => events::emit(|| events::Event::Requests {
+            requests: requests::recent(),
+          }),
           events::Command::Stop => {
             shutting_down.store(true, Ordering::SeqCst);
             shutdown_notify.notify_waiters();

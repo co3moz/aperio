@@ -123,10 +123,10 @@ fn the_desktop_app_has_this_release() {
 #[test]
 fn commands_are_read_a_line_at_a_time() {
   assert_eq!(
-    read("reload\r\n  reload \nstop\n"),
+    read("reload\r\n  requests \nstop\n"),
     [
       Command::Reload,
-      Command::Reload,
+      Command::Requests,
       Command::Stop,
       // The end of the input.
       Command::Stop

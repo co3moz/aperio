@@ -18,6 +18,7 @@ use tokio::sync::{Mutex, mpsc, watch};
 use tracing::{debug, error, info, warn};
 
 use super::*;
+use crate::requests;
 
 /// One established connection's live state, as its read loop needs it.
 ///
@@ -102,6 +103,13 @@ impl Work {
     let ended = self.carried.runtime.lineage.service.clone();
     let carried = self.carried.clone();
     let tx = carried.ctx.tunnel_tx.clone();
+    let kept = requests::Asked {
+      service: &carried.runtime.spec.label(),
+      method: &request.method,
+      uri: &request.uri,
+      headers: &request.headers,
+    }
+    .keep();
     let answer = async {
       // Local concurrency guard: even a misbehaving server cannot push more
       // parallel work onto the backend. How long this waits is the evidence
@@ -118,11 +126,14 @@ impl Work {
       let response = handle_incoming_request(&carried.ctx, request, body).await;
       // None = the response was streamed through the tunnel already.
       if let Some(response) = response {
+        if let TunnelMessage::Response { status, .. } = &response {
+          requests::answered(*status);
+        }
         send(&tx, &response).await;
       }
     };
     tokio::select! {
-      _ = answer => {}
+      _ = requests::watch(kept, answer) => {}
       () = self.called_off.wait() => {
         debug!("The server called request {id} off: nobody is reading the answer");
         // The server forgets the stream on this.
@@ -451,6 +462,13 @@ impl Dispatch<'_> {
                                       let guard = open.stream();
                                       tokio::spawn(async move {
                                           let spec = &carried.runtime.spec;
+                                          let kept = requests::Asked {
+                                              service: &spec.label(),
+                                              method: "WS",
+                                              uri: &uri,
+                                              headers: &headers,
+                                          }
+                                          .keep();
                                           let relay = handle_upgrade_request(
                                               id.clone(),
                                               method,
@@ -465,6 +483,7 @@ impl Dispatch<'_> {
                                               activity,
                                               pauses,
                                           );
+                                          let relay = requests::watch(kept, relay);
                                           let ended = carried.runtime.lineage.service.clone();
                                           until_ended(relay, ended, end_ws(&id, &streams, &tx)).await;
                                           drop((guard, seat));

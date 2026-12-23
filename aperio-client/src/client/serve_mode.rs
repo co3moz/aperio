@@ -11,8 +11,8 @@ pub(crate) type ServeListeners =
   std::collections::HashMap<ServeKey, (u16, tokio::task::JoinHandle<()>)>;
 
 /// Static file mode: rewrites every service's `serve:` directory into a
-/// loopback static server target. One server runs per distinct directory,
-/// shared across services and config reloads. Errors on conflicting backend
+/// loopback static server target. One server runs per distinct directory and
+/// set of options, shared across services and config reloads. Errors on conflicting backend
 /// settings.
 pub(crate) async fn apply_serve_mode(
   settings: &mut ClientSettings,
@@ -23,9 +23,7 @@ pub(crate) async fn apply_serve_mode(
   // that config has been fully validated and adopted, since until then the
   // services still running are the old ones, pointing at these very ports.
   let mut needed: std::collections::HashSet<ServeKey> = std::collections::HashSet::new();
-  // Resolved once per (re)load and shared by every served directory: the two
-  // options are process-wide, not per service.
-  let serve_opts = serve::options(settings.serve_spa, settings.serve_404.as_deref());
+  let (spa, not_found) = (settings.serve_spa, settings.serve_404.clone());
   for service in settings.services.iter_mut() {
     let entry = &mut service.entry;
     let Some(dir) = entry
@@ -45,8 +43,12 @@ pub(crate) async fn apply_serve_mode(
         None => "CRITICAL ERROR: serve and target/tcp_target are mutually exclusive, the serve directory IS the backend".to_string(),
       });
     }
+    let serve_opts = serve::options(
+      entry.serve_spa.unwrap_or(spa),
+      entry.serve_404.as_deref().or(not_found.as_deref()),
+    );
     let port = serve_port(&dir, &serve_opts, started).await?;
-    needed.insert((dir.clone(), serve_opts.clone()));
+    needed.insert((dir.clone(), serve_opts));
     entry.target = Some(format!("http://127.0.0.1:{}", port));
   }
   Ok(needed)
