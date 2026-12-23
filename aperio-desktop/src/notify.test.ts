@@ -12,6 +12,7 @@ const service = (id: string, status: Status | null, asleep = false) =>
 
 const view = (services: ServiceView[], more: Partial<Account> = {}): View => ({
   notifications: true,
+  language: null,
   accounts: [
     { id: 'home', url: 'https://a.example.com', proxy: null, services, offers: [], connections: [], ...more },
   ],

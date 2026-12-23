@@ -111,6 +111,8 @@ export interface Account {
 export interface View {
   accounts: Account[]
   notifications: boolean
+  /** The one somebody chose, or null for the system's. */
+  language: string | null
 }
 
 /** A request a visitor made. */
@@ -205,6 +207,7 @@ export const api = {
   about: () => invoke<About>('about'),
   setAutostart: (on: boolean) => invoke<void>('set_autostart', { on }),
   setNotifications: (on: boolean) => invoke<void>('set_notifications', { on }),
+  setLanguage: (language: string | null) => invoke<void>('set_language', { language }),
   nameTray: (open: string, quit: string) => invoke<void>('name_tray', { open, quit }),
   onChange: (tell: () => void) => listen('changed', tell),
   onLink: (tell: () => void) => listen('link', tell),

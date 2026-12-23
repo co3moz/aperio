@@ -18,7 +18,8 @@ read them again and shows what they report
 
 | Where | What |
 | --- | --- |
-| `src/` | The page in the window: React, English and Turkish. `moves.tsx` is how things move, `busy.tsx` the screen for what takes a while |
+| `src/` | The page in the window: React. `moves.tsx` is how things move, `busy.tsx` the screen for what takes a while |
+| `src/languages/` | What it says in the languages of the dashboard. The key is the English sentence, and tests on both sides keep the list the same |
 | `src-tauri/src/lib.rs` | The window and the icon beside the clock |
 | `src-tauri/src/commands.rs` | What the page may ask for |
 | `src-tauri/src/app.rs` | What is set up, for every server |

@@ -28,6 +28,10 @@ pub struct Settings {
   /// Whether the system says when something stops working.
   #[serde(default = "yes")]
   pub notifications: bool,
+  /// The language of the window, when somebody chose one: `None` is the
+  /// system's. Which ones there are is for the page to know.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub language: Option<String>,
 }
 
 fn yes() -> bool {
@@ -39,6 +43,7 @@ impl Default for Settings {
     Settings {
       accounts: Vec::new(),
       notifications: true,
+      language: None,
     }
   }
 }

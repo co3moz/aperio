@@ -323,6 +323,7 @@ fn a_file_that_makes_no_sense_is_moved_aside_not_lost() {
   let account = settings.account_mut(&id).unwrap();
   account.save_service(service("Shop")).unwrap();
   settings.notifications = false;
+  settings.language = Some("tr".into());
   settings.write(&file).unwrap();
   assert_eq!(Settings::read(&file), settings);
 
@@ -357,6 +358,7 @@ fn a_file_of_one_server_is_read() {
   assert_eq!(account.server.token, "t");
   assert_eq!(account.services[0].title, "Shop");
   assert!(settings.notifications);
+  assert_eq!(settings.language, None);
 
   std::fs::write(&file, r#"{ "server": null, "services": [] }"#).unwrap();
   assert_eq!(Settings::read(&file), Settings::default());

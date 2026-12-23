@@ -36,6 +36,8 @@ export const tr: Record<string, string> = {
     'Aperio {version} çıktı ve sunucuna uyuyor.',
   Download: 'İndir',
   // Preferences
+  Language: 'Dil',
+  'As the computer ({language})': 'Bilgisayarın dili ({language})',
   Preferences: 'Ayarlar',
   'Start with the computer': 'Bilgisayarla birlikte başla',
   'Without the window. What is on is shared from then on':
