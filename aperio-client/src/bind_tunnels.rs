@@ -59,10 +59,20 @@ pub(crate) struct TunnelView {
   pub(crate) discovered_with: Option<String>,
 }
 
+impl TunnelView {
+  /// The tunnel's name with its organization, which is what makes it the name
+  /// of one tunnel: `acme@pg_main`, `master@pg_main`.
+  pub(crate) fn address(&self) -> String {
+    format!("{}@{}", self.org.as_deref().unwrap_or("master"), self.name)
+  }
+}
+
 /// One resolved binding: a tunnel, where it will listen, and what it needs.
 #[derive(Debug)]
 struct Binding {
-  /// Name the server relays by.
+  /// `<org>@<name>`, which the server relays by. Always with the
+  /// organization: a bare name is looked for in every organization the token
+  /// reaches, so it would go to whichever of two tunnels came up first.
   name: String,
   /// Declaration, for protocol, encryption and the UDP idle timeout.
   decl: TunnelDecl,
@@ -278,10 +288,7 @@ fn resolve_name(
   // back first would put the local port on someone else's database without
   // saying so.
   if by_name.len() > 1 {
-    let options: Vec<String> = by_name
-      .iter()
-      .map(|v| format!("{}@{}", v.org.as_deref().unwrap_or("master"), v.name))
-      .collect();
+    let options: Vec<String> = by_name.iter().map(|v| v.address()).collect();
     return Err(format!(
       "`{key}` names a tunnel in more than one organization; write one of {}.",
       options.join(", ")
@@ -329,7 +336,7 @@ fn binding_for_view(
     );
   }
   Ok(Binding {
-    name: view.name.clone(),
+    name: view.address(),
     decl: TunnelDecl {
       name: Some(view.name.clone()),
       custom_name: view.custom_name.clone(),
@@ -343,7 +350,10 @@ fn binding_for_view(
       idle_timeout: view.idle_timeout,
     },
     port: local_port(view, entry.port),
-    label: format!("tunnel {}", view.name),
+    label: match view.org {
+      Some(_) => format!("tunnel {}", view.address()),
+      None => format!("tunnel {}", view.name),
+    },
     address,
     token,
     psk: entry.psk.clone(),
@@ -500,7 +510,7 @@ async fn discover(server: &str, tokens: &[String]) -> Vec<TunnelView> {
     let mut seen: Vec<TunnelView> = Vec::new();
     for token in tokens {
       for mut view in list_for(&http, &url, token).await {
-        if seen.iter().any(|v| v.name == view.name) {
+        if seen.iter().any(|v| v.address() == view.address()) {
           continue;
         }
         view.discovered_with = Some(token.clone());

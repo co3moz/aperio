@@ -13,6 +13,7 @@ project follows semantic versioning per release tag.
 ### Fixed
 
 - **`aperio-client check` no longer blames the server's release for a wrong token.** A server tells its release only to a token it knows, so with a mistyped one the check also reported a server from before 0.13.0 and advised upgrading it. It now says that the release was not reported, and leaves the verdict to the token check.
+- **`aperio-client bind` reaches the organization's tunnel it was asked for.** With a token that sees several organizations, such as the master token, and a tunnel of the same name in two of them, `bind billing@postgres` could say there was no such tunnel, or open the local port and connect it to the other organization's `postgres`. It now tells the two apart, refuses a bare name that means both, and names the organization in every connection it opens. The server's log and the Topology page show the tunnel that way too, such as `master@pg_main`.
 
 ## [0.14.5] - 2026-12-23
 

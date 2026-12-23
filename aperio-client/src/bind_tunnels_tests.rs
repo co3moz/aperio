@@ -62,7 +62,7 @@ fn a_name_resolves_against_what_the_server_lists() {
   .unwrap();
   assert_eq!(planned.len(), 1);
   assert_eq!(planned[0].port, 15432);
-  assert_eq!(planned[0].name, "pg_main");
+  assert_eq!(planned[0].name, "master@pg_main");
 }
 
 #[test]
@@ -279,6 +279,26 @@ async fn discovery_reads_the_listing() {
   assert_eq!(got.len(), 1);
   assert_eq!(got[0].name, "pg_main");
   assert!(got[0].available);
+}
+
+#[tokio::test]
+async fn discovery_keeps_the_same_name_of_two_organizations_apart() {
+  init_tracing();
+  let one = |org: &str| {
+    serde_json::json!({
+      "name": "postgres",
+      "protocol": "tcp",
+      "target": "127.0.0.1:5432",
+      "available": true,
+      "org": org
+    })
+  };
+  let body = serde_json::json!([one("billing"), one("payments")]).to_string();
+  let server = spawn_http(move |_| (200, body.clone())).await;
+  // Two tokens see the same two tunnels, which are still two.
+  let got = discover(&server, &["a".to_string(), "b".to_string()]).await;
+  let names: Vec<String> = got.iter().map(TunnelView::address).collect();
+  assert_eq!(names, ["billing@postgres", "payments@postgres"]);
 }
 
 #[tokio::test]
@@ -525,6 +545,9 @@ fn an_org_qualified_key_binds_that_organizations_tunnel() {
   )
   .expect("the qualified key resolves");
   assert_eq!(planned.len(), 1);
+  // And it is asked for that way: the server looks for a bare name in every
+  // organization the token reaches.
+  assert_eq!(planned[0].name, "billing@postgres");
   assert_eq!(planned[0].decl.target, "127.0.0.1:5433");
   assert_eq!(planned[0].port, 15433);
 }
