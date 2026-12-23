@@ -79,6 +79,12 @@ export const tr: Record<string, string> = {
   'The server refused the connection.': 'Sunucu bağlantıyı reddetti.',
   'The server cannot be reached. Check its address and your internet connection.':
     'Sunucuya ulaşılamıyor. Adresini ve internet bağlantını kontrol et.',
+  'Nobody is sharing this right now, or your token may not use it.':
+    'Bunu şu an kimse paylaşmıyor veya token’ının buna izni yok.',
+  'The computer sharing this is not connected right now.':
+    'Bunu paylaşan bilgisayar şu an bağlı değil.',
+  'Another program on this computer is using this port. Choose another one.':
+    'Bu bilgisayarda başka bir program bu portu kullanıyor. Başka bir port seç.',
   'Aperio stopped unexpectedly and is starting again.':
     'Aperio beklenmedik şekilde durdu, yeniden başlıyor.',
   'Part of this app is missing. Installing it again should fix it.':

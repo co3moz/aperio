@@ -154,11 +154,20 @@ aperio-client --events --config aperio.yaml
 | `refused` | It could not connect, and tries again | `services`, `reason`, `message` |
 | `notice` | Something the server says about this configuration | `service`, `message` |
 
-`reason` is one of `token`, `full`, `release`, `modules`, `access`, `answer` (another HTTP answer) and `unreachable`. Ignore events and fields you do not know; later releases may add some.
+With `aperio-client --events bind` the events are about [tunnels bound on this computer](05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels). It looks for them every ten seconds, so a tunnel whose client connects later is bound then.
 
-- **Commands** go to stdin, one a line: `reload` reads the configuration file now instead of within five seconds, `stop` finishes what is open and exits.
+| `event` | Meaning | Fields |
+| --- | --- | --- |
+| `binding` | The tunnels to bind, at the start and after a reload | `version`, `tunnels` |
+| `bound` | Programs on this computer reach the tunnel at this address | `tunnel`, `address`, `port` |
+| `unbound` | They do not, and it is tried again | `tunnel`, `reason`, `message` |
+
+`reason` is one of `token`, `full`, `release`, `modules`, `access`, `answer` (another HTTP answer) and `unreachable`. For a tunnel it can also be `missing` (none of that name that the token may bind), `offline` (no client to serve it) and `port` (the local port is taken). Ignore events and fields you do not know; later releases may add some.
+
+- **Commands** go to stdin, one a line: `reload` reads the configuration file now instead of within five seconds, `stop` finishes what is open and exits (with `bind`, it exits at once).
 - **The end of stdin stops the client too**, so it is gone when the program that started it is.
 - **`aperio-client --events check`** tries the server and the token once. It prints `accepted` (with `server_version`) or `refused`, and exits with `0` or `1`.
+- **`aperio-client --events bind --list`** prints what the token may bind as one `tunnels` event, or `refused`, and exits the same way.
 
 ## Server Configuration
 

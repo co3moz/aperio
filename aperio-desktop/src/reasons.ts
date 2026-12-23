@@ -17,6 +17,9 @@ export const REASONS: Record<string, string> = {
   access: 'This token may not decide who gets in. Ask whoever runs the server for one that may.',
   answer: 'The server refused the connection.',
   unreachable: 'The server cannot be reached. Check its address and your internet connection.',
+  missing: 'Nobody is sharing this right now, or your token may not use it.',
+  offline: 'The computer sharing this is not connected right now.',
+  port: 'Another program on this computer is using this port. Choose another one.',
   // From the app.
   client_ended: 'Aperio stopped unexpectedly and is starting again.',
   client_broken: 'Part of this app is missing. Installing it again should fix it.',

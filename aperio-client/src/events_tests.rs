@@ -78,6 +78,9 @@ fn the_desktop_app_has_a_sentence_for_every_reason() {
     Reason::Access,
     Reason::Answer,
     Reason::Unreachable,
+    Reason::Missing,
+    Reason::Offline,
+    Reason::Port,
   ];
   for reason in all {
     // A reason that is not in the list above does not compile here.
@@ -88,7 +91,10 @@ fn the_desktop_app_has_a_sentence_for_every_reason() {
       | Reason::Modules
       | Reason::Access
       | Reason::Answer
-      | Reason::Unreachable => {}
+      | Reason::Unreachable
+      | Reason::Missing
+      | Reason::Offline
+      | Reason::Port => {}
     }
     let word = serde_json::to_value(reason).unwrap();
     let entry = format!("  {}: '", word.as_str().unwrap());

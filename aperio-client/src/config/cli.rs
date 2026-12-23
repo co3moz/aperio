@@ -25,8 +25,8 @@ pub(crate) struct Cli {
 
   /// For a program that runs this client: report what changes as JSON lines on
   /// stdout, log to stderr, and take `reload` and `stop` on stdin, whose end
-  /// stops the client too. `--events check` answers in one line whether the
-  /// server takes the token
+  /// stops the client too. Works with `bind` as well. `--events check` answers
+  /// in one line whether the server takes the token
   #[arg(long)]
   events: bool,
 
@@ -69,6 +69,9 @@ pub(crate) enum Command {
   Bind {
     /// Tunnel names (`pg_main`, or `acme@pg_main` for one organization's)
     names: Vec<String>,
+    /// Print the tunnels the token may bind, and bind nothing
+    #[arg(long, conflicts_with = "names")]
+    list: bool,
   },
   /// Print a shell completion script (bash, zsh, fish, elvish, powershell)
   Completions {
@@ -200,8 +203,8 @@ pub(crate) enum CliMode {
   Profile(crate::api::ProfileCmd),
   /// `aperio-client bind [name...]`: bind tunnels a peer client declares as
   /// local listeners. Empty when no name was given (the `binds:` section
-  /// drives it).
-  Bind(Vec<String>),
+  /// drives it). With `list`, print what could be bound instead.
+  Bind { names: Vec<String>, list: bool },
 }
 
 /// Interprets a target: a bare port number becomes a localhost URL, a bare
@@ -254,14 +257,15 @@ pub(crate) fn cli_to_args(cli: Cli) -> CliArgs {
         None,
       )
     }
-    Some(Command::Bind { names }) => (
-      CliMode::Bind(
-        names
+    Some(Command::Bind { names, list }) => (
+      CliMode::Bind {
+        names: names
           .into_iter()
           .map(|n| n.trim().to_string())
           .filter(|n| !n.is_empty())
           .collect(),
-      ),
+        list,
+      },
       None,
     ),
     Some(Command::Completions { shell }) => (CliMode::Completions(shell), None),

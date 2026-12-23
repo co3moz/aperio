@@ -259,14 +259,18 @@ fn bind_takes_tunnel_names() {
   let cli = Cli::try_parse_from(["aperio-client", "bind", "pg_main", "acme@redis"]).unwrap();
   let args = cli_to_args(cli);
   assert!(
-    matches!(args.mode, CliMode::Bind(ref names) if names == &["pg_main".to_string(), "acme@redis".to_string()])
+    matches!(args.mode, CliMode::Bind { ref names, list: false } if names == &["pg_main".to_string(), "acme@redis".to_string()])
   );
 
   // With no name the `binds:` section drives it.
   let cli = Cli::try_parse_from(["aperio-client", "bind", "--config", "x.yaml"]).unwrap();
   let args = cli_to_args(cli);
-  assert!(matches!(args.mode, CliMode::Bind(ref names) if names.is_empty()));
+  assert!(matches!(args.mode, CliMode::Bind { ref names, list: false } if names.is_empty()));
   assert_eq!(args.opts.config.as_deref(), Some("x.yaml"));
+
+  let args = cli_to_args(Cli::try_parse_from(["aperio-client", "bind", "--list"]).unwrap());
+  assert!(matches!(args.mode, CliMode::Bind { list: true, .. }));
+  assert!(Cli::try_parse_from(["aperio-client", "bind", "--list", "pg_main"]).is_err());
 }
 
 #[test]

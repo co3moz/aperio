@@ -24,6 +24,7 @@ fn view(name: &str, target: &str, protocol: &str) -> TunnelView {
     available: true,
     encrypt: false,
     idle_timeout: None,
+    client_name: None,
     org: None,
     discovered_with: None,
   }
@@ -61,7 +62,7 @@ fn a_name_resolves_against_what_the_server_lists() {
   )
   .unwrap();
   assert_eq!(planned.len(), 1);
-  assert_eq!(planned[0].port, 15432);
+  assert_eq!(planned[0].ports(), [15432]);
   assert_eq!(planned[0].name, "master@pg_main");
 }
 
@@ -77,7 +78,7 @@ fn a_short_form_entry_is_just_the_local_port() {
     &Some("apr_t".to_string()),
   )
   .unwrap();
-  assert_eq!(planned[0].port, 5300);
+  assert_eq!(planned[0].ports(), [5300]);
 }
 
 #[test]
@@ -148,25 +149,38 @@ fn a_binding_without_any_token_is_an_error() {
 // local port policy
 // ---------------------------------------------------------------------------
 
+/// The ports tried for a tunnel with this target.
+fn ports(name: &str, target: &str, configured: Option<u16>) -> Vec<u16> {
+  let entry = BindEntry {
+    port: configured,
+    ..BindEntry::default()
+  };
+  binding_for_view(&view(name, target, "tcp"), &entry, &Some("t".to_string()))
+    .unwrap()
+    .ports()
+}
+
 #[test]
-fn the_configured_port_wins() {
-  assert_eq!(local_port(&view("t", "10.0.0.1:5432", "tcp"), Some(1)), 1);
+fn a_port_that_was_written_is_the_only_one_tried() {
+  assert_eq!(ports("t", "10.0.0.1:5432", Some(1)), [1]);
 }
 
 #[test]
 fn the_declared_port_is_the_default() {
   // Unchanged from before named tunnels: binders in the field depend on it.
-  assert_eq!(local_port(&view("t", "10.0.0.1:5432", "tcp"), None), 5432);
+  // The other one is for a machine that has something on it already.
+  assert_eq!(ports("t", "10.0.0.1:5432", None), [5432, derived_port("t")]);
 }
 
 #[test]
 fn a_privileged_or_missing_port_falls_back_to_a_derived_one() {
   // Port 53 cannot be bound without privileges, and a target with no port at
   // all used to be skipped outright.
-  let dns = local_port(&view("dns", "192.168.3.100:53", "udp"), None);
-  assert!((DERIVED_PORT_BASE..DERIVED_PORT_BASE + DERIVED_PORT_SPAN).contains(&dns));
-  let portless = local_port(&view("odd", "no-port-here", "tcp"), None);
-  assert!((DERIVED_PORT_BASE..DERIVED_PORT_BASE + DERIVED_PORT_SPAN).contains(&portless));
+  for (name, target) in [("dns", "192.168.3.100:53"), ("odd", "no-port-here")] {
+    let derived = derived_port(name);
+    assert_eq!(ports(name, target, None), [derived]);
+    assert!((DERIVED_PORT_BASE..DERIVED_PORT_BASE + DERIVED_PORT_SPAN).contains(&derived));
+  }
 }
 
 #[test]
@@ -175,29 +189,6 @@ fn a_derived_port_is_stable_and_name_dependent() {
   // connects to it needs reconfiguring every time.
   assert_eq!(derived_port("pg_main"), derived_port("pg_main"));
   assert_ne!(derived_port("pg_main"), derived_port("redis"));
-}
-
-// ---------------------------------------------------------------------------
-// URL building
-// ---------------------------------------------------------------------------
-
-#[test]
-fn a_binding_addresses_the_tunnel_by_name() {
-  // Every binding resolves to a name, including one keyed by a client id, so
-  // there is a single address form on the wire.
-  let url = tunnel_ws_url("https://tunnel.example.com", "/aperio/tcp", "pg_main").unwrap();
-  assert!(
-    url.starts_with("wss://tunnel.example.com/aperio/tcp?"),
-    "{url}"
-  );
-  assert!(url.contains("tunnel=pg_main"), "{url}");
-  assert!(!url.contains("client="), "{url}");
-}
-
-#[test]
-fn an_unusable_server_url_is_reported() {
-  let err = tunnel_ws_url("not a url", "/aperio/tcp", "x");
-  assert!(err.is_err());
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +266,12 @@ async fn discovery_reads_the_listing() {
     (200, body.clone())
   })
   .await;
-  let got = discover(&server, &["apr_test".to_string()]).await;
+  let got = discover(
+    &crate::test_http_client(),
+    &server,
+    &["apr_test".to_string()],
+  )
+  .await;
   assert_eq!(got.len(), 1);
   assert_eq!(got[0].name, "pg_main");
   assert!(got[0].available);
@@ -296,7 +292,12 @@ async fn discovery_keeps_the_same_name_of_two_organizations_apart() {
   let body = serde_json::json!([one("billing"), one("payments")]).to_string();
   let server = spawn_http(move |_| (200, body.clone())).await;
   // Two tokens see the same two tunnels, which are still two.
-  let got = discover(&server, &["a".to_string(), "b".to_string()]).await;
+  let got = discover(
+    &crate::test_http_client(),
+    &server,
+    &["a".to_string(), "b".to_string()],
+  )
+  .await;
   let names: Vec<String> = got.iter().map(TunnelView::address).collect();
   assert_eq!(names, ["billing@postgres", "payments@postgres"]);
 }
@@ -309,7 +310,7 @@ async fn discovery_retries_while_the_listing_is_empty() {
   let server = spawn_http(|_| (200, "[]".to_string())).await;
   let waited = tokio::time::timeout(
     Duration::from_millis(300),
-    discover(&server, &["t".to_string()]),
+    discover(&crate::test_http_client(), &server, &["t".to_string()]),
   )
   .await;
   assert!(waited.is_err(), "an empty listing must keep retrying");
@@ -443,6 +444,7 @@ async fn discovery_asks_every_configured_credential() {
   });
 
   let found = discover(
+    &crate::test_http_client(),
     &format!("http://127.0.0.1:{port}"),
     &["apr_layered".to_string(), "apr_entry".to_string()],
   )
@@ -548,8 +550,8 @@ fn an_org_qualified_key_binds_that_organizations_tunnel() {
   // And it is asked for that way: the server looks for a bare name in every
   // organization the token reaches.
   assert_eq!(planned[0].name, "billing@postgres");
-  assert_eq!(planned[0].decl.target, "127.0.0.1:5433");
-  assert_eq!(planned[0].port, 15433);
+  assert_eq!(planned[0].target, "127.0.0.1:5433");
+  assert_eq!(planned[0].ports(), [15433]);
 }
 
 #[test]
@@ -618,47 +620,54 @@ fn a_bare_name_that_two_organizations_carry_is_refused_rather_than_guessed() {
 }
 
 #[tokio::test]
-async fn discovery_error_answers_are_nothing_not_a_crash() {
+async fn a_server_that_does_not_list_says_why() {
   init_tracing();
   let http = crate::test_http_client();
-  // A rejected token, a garbage body, and a plain server error: each is
-  // "nothing from this token", never a panic. (404 is deliberately absent
-  // here: it exits the process by design, a server predating discovery.)
-  let unauthorized = spawn_http(|_| (401, String::new())).await;
-  assert!(
-    list_for(&http, &format!("{unauthorized}/aperio/tunnels"), "t")
-      .await
-      .is_empty()
-  );
-  let garbage = spawn_http(|_| (200, "not json".to_string())).await;
-  assert!(
-    list_for(&http, &format!("{garbage}/aperio/tunnels"), "t")
-      .await
-      .is_empty()
-  );
-  let flaky = spawn_http(|_| (500, String::new())).await;
-  assert!(
-    list_for(&http, &format!("{flaky}/aperio/tunnels"), "t")
-      .await
-      .is_empty()
-  );
-  // A server that is not there at all.
-  assert!(
-    list_for(&http, "http://127.0.0.1:9/aperio/tunnels", "t")
-      .await
-      .is_empty()
-  );
+  let ask = async |server: String| {
+    let (seen, why) = look(&http, &server, &["t".to_string()]).await;
+    assert!(seen.is_empty());
+    why.expect("a reason").reason()
+  };
+  let answering = |status: u16, body: &'static str| spawn_http(move |_| (status, body.to_string()));
+  assert_eq!(ask(answering(401, "").await).await, Reason::Token);
+  assert_eq!(ask(answering(500, "").await).await, Reason::Answer);
+  assert_eq!(ask(answering(200, "not json").await).await, Reason::Answer);
+  let gone = "http://127.0.0.1:9".to_string();
+  assert_eq!(ask(gone).await, Reason::Unreachable);
+}
+
+#[tokio::test]
+async fn one_token_that_is_refused_does_not_hide_what_another_sees() {
+  init_tracing();
+  let answers = std::sync::atomic::AtomicUsize::new(0);
+  let server =
+    spawn_http(
+      move |_| match answers.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+        0 => (401, String::new()),
+        _ => (
+          200,
+          r#"[{"name":"pg_main","protocol":"tcp","target":"127.0.0.1:5432"}]"#.to_string(),
+        ),
+      },
+    )
+    .await;
+  let tokens = ["old".to_string(), "new".to_string()];
+  let (seen, why) = look(&crate::test_http_client(), &server, &tokens).await;
+  assert_eq!(seen.len(), 1);
+  assert_eq!(why, Some(NoList::Answered(401)));
 }
 
 #[test]
-fn the_ws_url_carries_the_tunnel_name() {
-  let url = tunnel_ws_url(
-    "https://tunnel.example.com",
-    "/aperio/tunnel-stream",
-    "pg_main",
-  )
-  .unwrap();
-  assert!(url.starts_with("wss://tunnel.example.com"), "{url}");
-  assert!(url.contains("tunnel=pg_main"), "{url}");
-  assert!(tunnel_ws_url("not a url", "/x", "pg").is_err());
+fn the_list_says_what_to_bind_and_whose_it_is() {
+  let mut pg = view("pg_main", "127.0.0.1:5432", "tcp");
+  pg.custom_name = Some("Primary Postgres".to_string());
+  pg.client_name = Some("office".to_string());
+  let mut dns = view_in("acme", "dns", "10.0.0.1:53");
+  dns.available = false;
+  assert_eq!(
+    table(&[pg, dns]),
+    "pg_main   tcp      127.0.0.1:5432, Primary Postgres, from office\n\
+     acme@dns  tcp      10.0.0.1:53, offline\n"
+  );
+  assert!(table(&[]).contains("allow_bind"));
 }

@@ -144,28 +144,19 @@ pub(crate) async fn handle_udp_open(
   info!("UDP relay {} closed", stream_id);
 }
 
-/// Consumer-side UDP binder: listens on 127.0.0.1:`port` and gives every
-/// distinct local peer its own relay stream to the server's `/aperio/udp`
+/// Consumer-side UDP binder: gives every distinct local peer of `socket` its
+/// own relay stream to the server's `/aperio/udp`
 /// endpoint (one WebSocket per peer, one binary frame per datagram), so
 /// responses find their way back to the right peer. Sessions expire after
-/// `idle_timeout` without traffic.
+/// `idle_timeout` without traffic, and all at once when this is dropped.
 pub(crate) async fn run_udp_bind(
-  address: String,
-  port: u16,
+  socket: tokio::net::UdpSocket,
   ws_url: String,
   token: String,
   idle_timeout: Duration,
 ) {
-  let socket = match tokio::net::UdpSocket::bind((address.as_str(), port)).await {
-    Ok(s) => Arc::new(s),
-    Err(e) => {
-      error!(
-        "Failed to bind UDP {}:{}: {}, not binding",
-        address, port, e
-      );
-      return;
-    }
-  };
+  let socket = Arc::new(socket);
+  let mut relays = tokio::task::JoinSet::new();
 
   // peer address → sender feeding that peer's relay stream.
   let sessions: Arc<Mutex<HashMap<SocketAddr, mpsc::Sender<Vec<u8>>>>> =
@@ -173,10 +164,14 @@ pub(crate) async fn run_udp_bind(
 
   let mut buf = vec![0u8; UDP_MAX_DATAGRAM];
   loop {
-    let (n, peer) = match socket.recv_from(&mut buf).await {
+    let received = tokio::select! {
+      Some(_) = relays.join_next() => continue,
+      received = socket.recv_from(&mut buf) => received,
+    };
+    let (n, peer) = match received {
       Ok(x) => x,
       Err(e) => {
-        error!("UDP accept error on port {}: {}", port, e);
+        error!("UDP accept error for {}: {}", ws_url, e);
         tokio::time::sleep(Duration::from_secs(1)).await;
         continue;
       }
@@ -193,7 +188,7 @@ pub(crate) async fn run_udp_bind(
           info!("UDP session from {} -> {}", peer, ws_url);
           let (socket, sessions) = (socket.clone(), sessions.clone());
           let (ws_url, token) = (ws_url.clone(), token.clone());
-          tokio::spawn(async move {
+          relays.spawn(async move {
             bridge_udp_session(&ws_url, &token, socket, peer, rx, idle_timeout).await;
             sessions.lock().await.remove(&peer);
             debug!("UDP session from {} ended", peer);

@@ -185,7 +185,11 @@ pub async fn run() {
   // emit nothing but the response document.
   let api_mode = matches!(
     cli.mode,
-    CliMode::Api(_) | CliMode::Login(_) | CliMode::Logout(_) | CliMode::Profile(_)
+    CliMode::Api(_)
+      | CliMode::Login(_)
+      | CliMode::Logout(_)
+      | CliMode::Profile(_)
+      | CliMode::Bind { list: true, .. }
   );
   // Logging has to be up before the config files are loaded (their own load
   // messages go through it), so the two logging keys are read from the files
@@ -206,8 +210,12 @@ pub async fn run() {
     }
   };
   // Events are for a client that serves, and for asking whether it could.
-  let events_mode = cli.events && matches!(cli.mode, CliMode::Run | CliMode::Check);
-  if api_mode {
+  let events_mode = cli.events
+    && matches!(
+      cli.mode,
+      CliMode::Run | CliMode::Check | CliMode::Bind { .. }
+    );
+  if api_mode && !events_mode {
     tracing_subscriber::fmt()
       .compact()
       .with_target(false)
@@ -327,11 +335,19 @@ pub async fn run() {
 
   // Bind mode: run local listeners for tunnels a peer client declares
   // instead of exposing anything.
-  if let CliMode::Bind(ref names) = cli.mode {
+  if let CliMode::Bind { ref names, list } = cli.mode {
     let server = settings.server.clone().unwrap_or_else(|| {
       error!("CRITICAL ERROR: the server URL is required (--server-url, APERIO_SERVER_URL, or yaml: server.url)!");
       std::process::exit(1);
     });
+    if list {
+      let listed = bind_tunnels::list(&settings, &server, events_mode).await;
+      std::process::exit(i32::from(!listed));
+    }
+    if events_mode {
+      let config = cli.opts.config.as_deref().unwrap_or("aperio.yaml");
+      bind_tunnels::follow::run(&cli, config, settings, names).await;
+    }
     bind_tunnels::run_bind_tunnels(&settings, &server, names).await;
   }
 
@@ -635,36 +651,17 @@ pub async fn run() {
         continue;
       }
     }
-    // Includes are followed on reload exactly as on the first load: a
-    // configuration split across files has to reload as the same
-    // configuration, not as its root fragment.
-    let reloaded =
-      config::parse_config_tree(std::path::Path::new(&config_path)).map(|(cfg, _)| cfg);
-    match reloaded {
-      Ok(new_file_cfg) => {
-        let rejected = |e: &dyn std::fmt::Display| {
-          warn!(
-            "Config reload from {} produced an invalid configuration ({}); keeping previous",
-            config_path, e
-          );
-          events::emit(|| events::Event::ConfigRejected {
-            message: e.to_string(),
-          });
-        };
-        let home = match load_home_config() {
-          Ok(home) => home,
-          Err(e) => {
-            rejected(&e);
-            continue;
-          }
-        };
-        let mut s = match resolve_settings(&cli, &home, &new_file_cfg) {
-          Ok(s) => s,
-          Err(e) => {
-            rejected(&e);
-            continue;
-          }
-        };
+    let rejected = |e: &dyn std::fmt::Display| {
+      warn!(
+        "Config reload from {} produced an invalid configuration ({}); keeping previous",
+        config_path, e
+      );
+      events::emit(|| events::Event::ConfigRejected {
+        message: e.to_string(),
+      });
+    };
+    match config::reread_settings(&cli, &config_path) {
+      Ok(mut s) => {
         let serve_needed = match apply_serve_mode(&mut s, &mut serve_started).await {
           Ok(needed) => needed,
           Err(e) => {
@@ -716,15 +713,7 @@ pub async fn run() {
           Err(e) => rejected(&e),
         }
       }
-      Err(e) => {
-        warn!(
-          "Config reload from {} failed ({}); keeping previous configuration",
-          config_path, e
-        );
-        events::emit(|| events::Event::ConfigRejected {
-          message: e.to_string(),
-        });
-      }
+      Err(e) => rejected(&e),
     }
   }
   fleet.wait().await;

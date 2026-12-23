@@ -55,6 +55,39 @@ pub(crate) enum Event {
   /// The answer to `--events check` when the server takes the token. The
   /// other answer is [`Event::Refused`], with no services.
   Accepted { server_version: Option<String> },
+  /// `bind`: the tunnels to listen for, at the start and after every reload.
+  Binding {
+    version: &'static str,
+    tunnels: Vec<String>,
+  },
+  /// Programs of this computer reach the tunnel at this address.
+  Bound {
+    tunnel: String,
+    address: String,
+    port: u16,
+  },
+  /// They do not. It is tried again until it works.
+  Unbound {
+    tunnel: String,
+    reason: Reason,
+    message: String,
+  },
+  /// The answer to `bind --list`. The other answer is [`Event::Refused`],
+  /// with no services.
+  Tunnels { tunnels: Vec<Tunnel> },
+}
+
+/// One tunnel the token may bind, as [`Event::Tunnels`] lists it.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub(crate) struct Tunnel {
+  /// What to write in `binds:`, with the organization.
+  pub(crate) name: String,
+  pub(crate) custom_name: Option<String>,
+  pub(crate) client_name: Option<String>,
+  pub(crate) protocol: String,
+  pub(crate) target: String,
+  pub(crate) encrypt: bool,
+  pub(crate) available: bool,
 }
 
 /// One service of the configuration, as [`Event::Configured`] lists it.
@@ -82,6 +115,12 @@ pub(crate) enum Reason {
   Answer,
   /// No answer at all.
   Unreachable,
+  /// No tunnel of that name that the token may bind.
+  Missing,
+  /// The tunnel is there, and no client to serve it.
+  Offline,
+  /// The local port cannot be listened on.
+  Port,
 }
 
 impl Reason {

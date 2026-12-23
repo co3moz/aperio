@@ -109,6 +109,7 @@ Reach private services (databases, SSH, DNS) without publishing them to the web.
    aperio-client bind mongo --server-url https://tunnel.example.com --server-token apr_xxxxxxxx
    # -> Listening on 127.0.0.1:27017 -> tunnel 'mongo'
    ```
+   `aperio-client bind --list` prints the tunnels your token may bind. The local port is the tunnel's own, or another one when a program on your computer already uses it; `binds:` in `aperio.yaml` sets it (`mongo: 37017`).
 
 ![The Tunnels page: declared tunnels with the client that declared each one](images/dashboard-tunnels.png)
 
