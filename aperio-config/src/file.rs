@@ -146,9 +146,10 @@ pub struct FileConfig {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["10s"]))]
   pub reload_drain: Option<Span>,
-  /// Total link capacity of this client: a budget divided across every
+  /// Capacity of the link towards this client: a budget divided across every
   /// service and every parallel connection, so the sum the server is allowed
-  /// to push never exceeds it. Bit suffixes (`kbit`/`mbit`/`gbit`) count as
+  /// to push, which is what visitors upload, never exceeds it. What they
+  /// download is not paced. Bit suffixes (`kbit`/`mbit`/`gbit`) count as
   /// /8, byte suffixes (`kb`/`mb`/`gb`, or bare `k`/`m`/`g`) as x1000.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["8mbit", "500kbit", "2MB"]))]

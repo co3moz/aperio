@@ -81,7 +81,7 @@ Never expose the plain HTTP `PORT` directly to the internet. Pick one of two opt
 
 ## Before Going Live
 
-- [ ] Choose which modules to enable (`waf`, `rate-limit`, `logging-audit`, and consider disabling `inspector` on busy edge nodes).
+- [ ] Choose which modules to enable (`waf`, `rate-limit`, `alerts`, ...), and consider `inspector.enabled: false` on a busy server.
 - [ ] Use a 32-byte random `APERIO_SERVER_TOKEN`, scoped client tokens, named users with MFA, and seeded canary tokens ([`guard-canary`](modules/security.md#guard-canary)).
 - [ ] Terminate HTTPS and restrict `security.admin_allowed_ips` to your operator network.
 - [ ] Decide between default `access: aperio` and strict `access: deny`; review `limits.*`.
@@ -120,6 +120,16 @@ Never expose the plain HTTP `PORT` directly to the internet. Pick one of two opt
   ```bash
   aperio-server module enable webhooks alerts maintenance inbox analytics waf rate-limit
   ```
+
+### Upgrading Within 0.14
+
+Patches pair with each other and need no configuration change, but these defaults moved. Write the old value to keep the old behavior:
+
+| Since | Changed default | Old behavior |
+| --- | --- | --- |
+| 0.14.4 | A client relays responses of any size | `limits.response_body: 50MB` in `aperio.yaml` |
+| 0.14.5 | The server does not limit requests or WebSockets at once | `limits: {concurrent_requests: 1000, websockets: 10000}` in the server settings |
+| 0.14.5 | A connection that a reload replaces stays until what is open on it has finished | `reload_drain: 10s` in `aperio.yaml` |
 
 ### Upgrading from 0.12
 

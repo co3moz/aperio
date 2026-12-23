@@ -7,9 +7,7 @@ Control three separate boundaries in Aperio: who may **visit** a proxied site (`
 Write `access` in one grammar across client services, server `sites`, and the server default:
 
 ```yaml
-access: aperio                                     # Aperio dashboard login (server default)
 access: public                                     # Anyone
-access: deny                                       # Stealth 504 on undeclared routes
 access: { method: basic, users: "admin:s3cret" }   # Single method
 access:                                            # Any-of list: first match admits
   - method: basic
@@ -18,10 +16,20 @@ access:                                            # Any-of list: first match ad
     secret: ${API_KEY}
 ```
 
+The server default takes two more words:
+
+```yaml
+settings:
+  access: aperio     # Aperio dashboard login (the default)
+  # access: deny     # Stealth 504 on undeclared routes
+```
+
+On a service or a site the Aperio login is written `access: { method: aperio }`. `deny` is for the server default alone.
+
 ### Who Has the Last Word
 
 1. **Server site `access`** wins over anything clients declare for that hostname.
-2. **Client service `access:`** applies to that service (under strict security mode, requires the token's `allow_public` permission).
+2. **Client service `access:`** applies to that service when its token has the `allow_public` permission. Without it `access: public` is ignored, and a service that declares a login is not served.
 3. **Server default `access`** applies when neither above is set.
 
 - **Default is `access: aperio`:** Live undeclared routes require an Aperio dashboard session reaching that organization (browsers redirect to `/aperio/auth`; scripts get `401`). Unclaimed or offline hostnames still return `504`.
@@ -34,7 +42,7 @@ access:                                            # Any-of list: first match ad
 | --- | --- | --- |
 | `aperio` | Built-in (default) | Internal tools for your existing Aperio dashboard users |
 | `public` / `none` | Built-in | Public websites and open webhooks |
-| `deny` | Built-in | Strict closed-by-default server posture |
+| `deny` | Built-in (server default only) | Strict closed-by-default server posture |
 | `basic` | Built-in | Simple username/password login form |
 | `bearer` | Built-in | Scripts and APIs (`Authorization: Bearer`, list for rotation, optional `query: true`) |
 | `jwt` | [`auth-jwt`](modules/identity.md#auth-jwt) | Cloudflare Access, AWS ALB OIDC, or JWKS/HS256 tokens |
@@ -69,7 +77,7 @@ aperio-client api token create \
 | **Allowed IPs** | Restricts which client IPs may authenticate with this token |
 | **Lifetime / Rotation** | Sliding refresh (`POST /aperio/api/tokens/refresh`) and zero-downtime rotation (`POST /aperio/api/tokens/{id}/rotate` with `grace_seconds`) |
 | **Permissions** | `allow_public`, `allow_bind` (peer tunnels), `allow_server_side`, `allow_otel`, `topics` (pub/sub) |
-| **Quotas / Pinning** | Rate/daily limits ([`quotas`](modules/traffic-and-cache.md#quotas)) and device pinning ([`guard-pinning`](modules/security.md#guard-pinning)) |
+| **Quotas / Pinning** | Rate/daily limits ([built in](modules/traffic-and-cache.md#token-and-organization-limits)) and device pinning ([`guard-pinning`](modules/security.md#guard-pinning)) |
 
 Revoking a token drops its live connections immediately; editing keeps its secret intact.
 
@@ -120,7 +128,7 @@ aperio-client api user create --username carol --password - \
   aperio-client api org hostnames <acme-id> --hostname "acme.com,*.acme.example.com"
   ```
 - **Org panel & per-org OIDC:** Give a tenant its own dashboard hostname (`aperio-client api org panel`) and IdP (`aperio-client api org oidc`) via [`auth-oidc`](modules/identity.md#auth-oidc).
-- **Org quotas:** Cap clients, tokens, users, and monthly bytes via [`quotas`](modules/traffic-and-cache.md#quotas).
+- **Org quotas:** Cap clients, tokens, users, and monthly bytes (`aperio-client api org quota`). Built in, see [Token and organization limits](modules/traffic-and-cache.md#token-and-organization-limits).
 
 ## Troubleshooting
 

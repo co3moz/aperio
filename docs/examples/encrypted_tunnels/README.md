@@ -2,7 +2,7 @@
 
 Encrypt a private TCP tunnel with X25519 + ChaCha20-Poly1305 and a shared `psk` so the server relays only ciphertext.
 
-- **Modules:** [`tunnels`](../../modules/starter.md#tunnels) (enabled by default)
+- **Modules:** None ([`tunnels`](../../modules/starter.md#tunnels) are built in)
 - **Guide:** [05. Traffic and Tunnels](../../05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels)
 
 ## Run

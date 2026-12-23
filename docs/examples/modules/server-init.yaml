@@ -16,9 +16,11 @@ settings:
       - rate-limit
       - inbox
 
-    # Allow authorized clients to trigger lazy activation via `requires:`.
-    # Opt out of default-enabled modules you do not need in production.
-    # Per-module JSON configuration forwarded to dynamic modules via `on_settings`.
+    # Modules an authorized client may start by asking for them in `requires:`.
+    on_demand:
+      - maintenance
+
+    # Each module's own configuration, by its id.
     config:
       waf:
         blocked_paths:

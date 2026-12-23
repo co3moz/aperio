@@ -82,7 +82,7 @@ Everything persists in `APERIO_DATA_DIR`: `aperio.db` (settings, tokens, users, 
 ## Part 3: Metrics, Logs, Traces, Alerts, and Webhooks
 
 - **Prometheus metrics (built-in):** Enable `metrics.enabled: true` (restart required) to scrape `/aperio/metrics?token=<metrics-token>`. Key families: `aperio_requests_*`, `aperio_request_duration_seconds`, `aperio_connected_clients`, `aperio_token_*`, `aperio_hostname_*`, `aperio_rate_limited_total{limit}`, `aperio_messages_*`, `aperio_expose_*`. Add up to 8 static labels per service with `metrics_labels: { env: prod }`.
-- **Access logs:** Structured `aperio_access` events on stdout (plus recent 100 via `GET /aperio/api/logs`). For JSONL file logging, see [`logging-audit`](modules/observability-and-automation.md#logging-audit).
+- **Access logs:** Structured `aperio_access` events on stdout (plus recent 100 via `GET /aperio/api/logs`). For JSONL file logging (built in), see [`logging-audit`](modules/observability-and-automation.md#logging-audit).
 - **OpenTelemetry traces & client bridge:** See [`otel`](modules/observability-and-automation.md#otel).
 - **Threshold alerts and custom rules:** See [`alerts`](modules/observability-and-automation.md#alerts) ([Your own rules](#your-own-rules)).
 - **Outbound webhooks (JSON, Slack, Discord, Teams, HMAC signing):** See [`webhooks`](modules/observability-and-automation.md#webhooks).
@@ -123,7 +123,7 @@ Hash-chained in `audit.jsonl` (verify with `aperio-server audit verify`, search 
 
 ## Part 4: Integrations
 
-Three optional modules connect Aperio to external workflows:
+Three features connect Aperio to external workflows. Messages and autoscaling are built in, and `edge` is a module:
 
 - **Messages between clients (`pubsub`):** MQTT-style topic pub/sub over the tunnel with `run:` hooks, local HTTP SSE/POST, and local MQTT translator. See [`pubsub`](modules/observability-and-automation.md#pubsub).
 - **Autoscaling (`scaling`):** Cold-start and scale-out/in webhooks paired with client `idle_timeout`. See [`scaling`](modules/observability-and-automation.md#scaling).

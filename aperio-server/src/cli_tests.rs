@@ -96,3 +96,26 @@ fn a_key_scope_is_star_master_or_an_organization_by_handle_or_id() {
   assert!(key_scope(&dir, "nope").is_err());
   let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn every_command_the_pages_show_is_one() {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+  let commands = aperio_config::docs::documented_commands(&root, "aperio-server");
+  let problems: Vec<String> = commands
+    .iter()
+    .filter_map(|(page, command)| {
+      let error = Cli::try_parse_from(command).err()?;
+      Some(format!(
+        "{}: {}\n{error}",
+        page.display(),
+        command.join(" ")
+      ))
+    })
+    .collect();
+  assert!(problems.is_empty(), "{}", problems.join("\n"));
+  assert!(
+    commands.len() >= 25,
+    "only {} commands found",
+    commands.len()
+  );
+}

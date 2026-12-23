@@ -7,6 +7,10 @@
 //! breaks silently: nothing reads a page's links but a person who has already
 //! clicked one. The dashboard's half matters most, since a released dashboard
 //! keeps its links for as long as it runs.
+//!
+//! And that every configuration the pages show is one: the example *files*
+//! were always parsed (`topics_tests`), while the snippets in the pages, which
+//! are what people copy, were not.
 
 use std::path::{Path, PathBuf};
 
@@ -251,4 +255,103 @@ fn an_anchor_is_spelled_the_way_github_spells_it() {
     heading_text("See [Sites](x.md#sites) <b>now</b>"),
     "See Sites now"
   );
+}
+
+/// The fenced `yaml` blocks of a page, each with the line it starts on. A
+/// block inside a list is shifted back to the margin.
+fn yaml_blocks(text: &str) -> Vec<(usize, String)> {
+  let mut out: Vec<(usize, String)> = Vec::new();
+  let mut open: Option<(usize, String)> = None;
+  for (i, line) in text.lines().enumerate() {
+    let trimmed = line.trim_start();
+    match &mut open {
+      None if trimmed == "```yaml" => {
+        open = Some((line.len() - trimmed.len(), String::new()));
+        out.push((i + 1, String::new()));
+      }
+      None => {}
+      Some(_) if trimmed.starts_with("```") => {
+        open = None;
+      }
+      Some((indent, _)) => {
+        let block = &mut out.last_mut().expect("a block is open").1;
+        block.push_str(line.get(*indent..).unwrap_or(trimmed));
+        block.push('\n');
+      }
+    }
+  }
+  out
+}
+
+/// Why `block` is not a configuration this release reads, or `None`.
+fn snippet_problem(block: &str) -> Option<String> {
+  // Another program's file: a Compose service, Traefik's static file.
+  const FOREIGN: &[&str] = &["healthcheck", "providers"];
+  // The spellings of one key, one under the other.
+  if block.starts_with("access:") {
+    return block
+      .split("\naccess:")
+      .map(|one| one.trim_start_matches("access:"))
+      .find_map(|one| {
+        client_problem(&format!(
+          "defaults:\n  access:{}",
+          one.replace('\n', "\n  ")
+        ))
+      });
+  }
+  let keys: serde_yaml::Mapping = match serde_yaml::from_str(block) {
+    Ok(keys) => keys,
+    Err(e) => return Some(e.to_string()),
+  };
+  if keys
+    .keys()
+    .any(|k| FOREIGN.contains(&k.as_str().unwrap_or_default()))
+  {
+    return None;
+  }
+  match keys.get("settings") {
+    Some(settings) => {
+      serde_yaml::from_value::<crate::server_settings::ServerSettings>(settings.clone())
+        .err()
+        .map(|e| format!("settings: {e}"))
+    }
+    None => client_problem(block),
+  }
+}
+
+fn client_problem(text: &str) -> Option<String> {
+  let read = || {
+    let text = crate::authoring::expand_vars(text, |_| Some("example".to_string()))?;
+    let document = crate::layers::parse_document(&text)?;
+    crate::layers::check_document(&document, "the snippet")?;
+    crate::layers::assemble(vec![(crate::layers::Layer::Local, document)], Vec::new())
+  };
+  read().err()
+}
+
+#[test]
+fn every_configuration_the_pages_show_is_one() {
+  let mut pages = vec![root().join("README.md")];
+  collect(&root().join("docs"), &mut pages, &|p| {
+    p.extension().is_some_and(|e| e == "md")
+  });
+  let (mut seen, mut problems) = (0usize, Vec::new());
+  for page in &pages {
+    for (line, block) in yaml_blocks(&read(page)) {
+      seen += 1;
+      if let Some(why) = snippet_problem(&block) {
+        problems.push(format!("{}:{line}: {why}", page.display()));
+      }
+    }
+  }
+  assert!(problems.is_empty(), "{}", problems.join("\n"));
+  assert!(seen >= 35, "only {seen} snippets found");
+}
+
+#[test]
+fn a_snippet_with_a_key_nothing_reads_is_a_problem() {
+  assert!(snippet_problem("limits: {websockets: 5}\n").is_some());
+  assert!(snippet_problem("defaults:\n  limits: {websockets: 5}\n").is_none());
+  assert!(snippet_problem("settings:\n  limits: {websocket: 5}\n").is_some());
+  assert!(snippet_problem("access: public\naccess: {method: basic, users: 'a:b'}\n").is_none());
 }

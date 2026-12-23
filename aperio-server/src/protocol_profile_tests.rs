@@ -70,3 +70,30 @@ fn the_variant_list_is_read_correctly() {
     "the parser picked up something that is not a variant: {names:?}"
   );
 }
+
+/// The direction column says what the table says. The two were written by hand
+/// side by side, and nothing compared them.
+#[test]
+fn the_document_gives_every_message_its_direction() {
+  let doc = include_str!("../../docs/10-embedded-profile.md");
+  let table = include_str!("protocol_profile.rs");
+  let mut wrong = Vec::new();
+  for name in variant_names() {
+    let entry = table
+      .split(&format!("TunnelMessage::{name} {{ .. }} =>"))
+      .nth(1)
+      .expect("every message is classified");
+    let (_, direction) = [
+      ("ToServer", "client to server"),
+      ("ToClient", "server to client"),
+      ("BothWays", "both ways"),
+    ]
+    .into_iter()
+    .min_by_key(|(code, _)| entry.find(code).unwrap_or(usize::MAX))
+    .expect("three to choose from");
+    if !doc.contains(&format!("| `{name}` | {direction} |")) {
+      wrong.push(format!("{name} is {direction}"));
+    }
+  }
+  assert!(wrong.is_empty(), "docs/10-embedded-profile.md: {wrong:?}");
+}

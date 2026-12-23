@@ -52,6 +52,8 @@ Pick whichever workflow fits your setup. All three control the exact same module
 
 ### 1. Server CLI (Persists to `aperio.db`)
 
+A running server reads this at its next start; the dashboard changes one while it runs.
+
 ```bash
 aperio-server module list                     # See every module and its current state
 aperio-server module enable waf alerts        # Turn modules on
@@ -108,7 +110,7 @@ Every official module, and every built-in feature that once was one, has its exp
 
 | Symptom | Likely Cause | Fix |
 | --- | --- | --- |
-| Client fails with `HTTP 424` | A module in `requires:` is off and not in `on_demand` | Run `aperio-server module enable <id>` or approve it in **Settings -> Modules** |
+| Client fails with `HTTP 424` | A module in `requires:` is off and not in `on_demand` | Approve it in **Settings -> Modules**, or run `aperio-server module enable <id>` and restart |
 | Dashboard page is missing | The module behind that page is disabled | Check `aperio-client api capabilities` and enable the module |
 | Setting saved but does nothing | Its owning module is turned off | Enable the module shown in the [Module Catalog](modules/README.md) |
 

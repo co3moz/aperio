@@ -8,8 +8,6 @@
 # with `GET /aperio/api/export?include=settings`.
 
 settings:
-  modules:
-    enabled: [quotas]
   limits:
     # Requests and WebSockets at once have no limit unless one is written.
     # Set these to match your host capacity.

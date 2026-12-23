@@ -8,7 +8,7 @@ Follow the numbered guides in order (`01` -> `09`), or jump straight to a specif
 | --- | --- | --- |
 | `01` | [Getting Started](01-getting-started.md) | Install Aperio (native or Docker), run your first tunnel, and verify it |
 | `02` | [Configuration](02-configuration.md) | Client `aperio.yaml` layers, service types, server boot env, runtime settings, and `sites` |
-| `03` | [Modules](03-modules.md) | How to enable, disable, or pre-approve features, default modules, and client `requires:` |
+| `03` | [Modules](03-modules.md) | What is built in, how to enable, disable, or pre-approve modules, and client `requires:` |
 | `04` | [Access and Tenants](04-access-and-tenants.md) | Visitor auth (`aperio`, `public`, `basic`, `bearer`, `jwt`, `forward`, `sso`), share links, tokens, users, and orgs |
 | `05` | [Traffic and Tunnels](05-traffic-and-tunnels.md) | Routing, load balancing, canary splits, two-tier cache, failover, limits, TCP/UDP tunnels, and previews |
 | `06` | [Operations and Observability](06-operations-and-observability.md) | Dashboard, `aperio-client api` CLI, metrics, traces, alerts, audit log, webhooks, pub/sub, autoscaling, edge proxy |
@@ -21,6 +21,6 @@ Follow the numbered guides in order (`01` -> `09`), or jump straight to a specif
 
 | Resource | What It Covers |
 | --- | --- |
-| [Module Catalog](modules/README.md) | Individual explanation and working example for every one of the 40 modules |
+| [Module Catalog](modules/README.md) | Individual explanation and working example for every module and every built-in feature that was one |
 | [Reference](reference.md) | Every client/server setting (generated from schemas) and every HTTP endpoint |
 | [Examples](examples/README.md) | Runnable folders (`aperio.yaml` + `server-init.yaml`), one per scenario |

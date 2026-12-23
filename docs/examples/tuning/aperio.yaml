@@ -14,17 +14,17 @@ services:
     target: http://localhost:4000
     hostname: api.example.com
     connections: 4               # parallel tunnel connections for hot traffic
-    limits: {concurrent_requests: 32}  # per-connection cap; excess queues at the server
+    limits: {concurrent_requests: 32}  # per connection, so 128 here; excess queues at the server
 
   reports:
     access: public
     target: http://localhost:5000
     hostname: reports.example.com
-    timeout: 5m                  # report generation is slow by nature
-    response_timeout: 5m         # ask the server to wait this long too, or it
-                                 # gives up at its own gateway timeout first
+    timeout: 5m                  # report generation is slow by nature; the
+                                 # server waits this long for it too
     limits:
-      response_body: 200MB       # exports
+      response_body: 200MB       # an export over this is refused with a 502;
+                                 # leave it out for no limit
       request_body: 50MB         # bigger uploads answer 413 at the server,
                                  # before they enter the tunnel
 
@@ -32,6 +32,8 @@ services:
     access: public
     target: http://localhost:6000
     hostname: media.example.com
-    bandwidth: 8mbit             # server paces responses to this rate
+    bandwidth: 8mbit             # paces visitors' uploads on their way here;
+                                 # downloads are not paced
+    limits: {websockets: 100}    # the 101st gets a 503 until one closes
     inspector: false             # keep this firehose out of the request
                                  # inspector; traffic and statistics still count

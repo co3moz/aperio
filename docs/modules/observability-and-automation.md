@@ -104,8 +104,9 @@ settings:
 
 ```bash
 aperio-client api webhook create \
+  --name ops \
   --url https://hooks.example.com/aperio \
-  --events "client_disconnected,alert_triggered" \
+  --event client_disconnected --event alert_triggered \
   --secret "a-16-to-128-char-hmac-secret"
 ```
 

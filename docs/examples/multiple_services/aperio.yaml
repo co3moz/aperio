@@ -2,11 +2,10 @@ server:
   url: https://tunnel.example.com
   token: apr_services_change_me
 
-# Several backends from one client, one tunnel connection per entry.
-# Per-entry fields override the top-level ones; binds are strictly per entry.
+# Several backends from one client, all on one tunnel connection.
 services:
-  # `name:` is the handle (a-z, 0-9, _); `custom_name:` is the label the
-  # dashboard and the client logs show, and can say anything.
+  # The key is the handle (a-z, 0-9, _); `custom_name:` is the label the
+  # dashboard shows, and can say anything.
   web:
     access: public
     custom_name: "Public Web"

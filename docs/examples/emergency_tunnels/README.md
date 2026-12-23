@@ -2,7 +2,7 @@
 
 Expose private MongoDB, SSH, and TCP/UDP DNS services via `tunnels:` and bind them locally on another machine with `aperio-client bind`.
 
-- **Modules:** [`tunnels`](../../modules/starter.md#tunnels) (enabled by default)
+- **Modules:** None ([`tunnels`](../../modules/starter.md#tunnels) are built in)
 - **Guide:** [05. Traffic and Tunnels](../../05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels)
 
 ## Run
