@@ -1,28 +1,40 @@
 # aperio-desktop
 
 Aperio for people who do not use a terminal: a window to connect to a server,
-share a program or a folder of this computer, and use a
-[tunnel](../docs/05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels) of
-another one, such as its database. **A first try, not released yet.** Windows
-is the first target.
+share a program or a folder of this computer, and let other computers connect
+to something here, such as a database, or connect to
+[theirs](../docs/05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels). It
+takes over an `aperio.yaml` that is there already. **A first try, not released
+yet.** Windows is the first target.
 
 It does not tunnel anything itself. `aperio-client` comes with it and runs
-beside it, once for what is shared and once for what is used. The window writes
-its configuration, tells it to read it again and shows what it reports
+beside it: one for the websites, one for the connections it offers and one for
+the ones it uses, so that a change to one leaves the others alone. The window
+writes their configurations, tells them to read them again and shows what they
+report
 ([`--events`](../docs/02-configuration.md#running-the-client-from-another-program)).
 
 | Where | What |
 | --- | --- |
 | `src/` | The page in the window: React, English and Turkish |
-| `src-tauri/src/lib.rs` | What the page may ask for, the window, the icon beside the clock |
+| `src-tauri/src/lib.rs` | The window and the icon beside the clock |
+| `src-tauri/src/commands.rs` | What the page may ask for |
+| `src-tauri/src/app.rs` | What is set up and the clients that carry it out |
 | `src-tauri/src/engine.rs` | Starts, reloads and stops the client |
-| `src-tauri/src/settings.rs` | What was set up, and the configurations it means |
+| `src-tauri/src/settings.rs` | What was set up. `settings/plan.rs` is the configurations it means, `settings/import.rs` reads one |
 | `src-tauri/src/status.rs` | The client's events, as the state of each card |
-| `src-tauri/src/ports.rs` | The programs of this computer that answer like a website |
+| `src-tauri/src/ports.rs` | The programs of this computer that can be shared |
+| `src-tauri/src/log.rs` | What the clients said, in one readable file |
 
-Everything is kept in `~/.aperio/desktop`. The two configurations there also
-run from a terminal: `aperio-client --config aperio.yaml` shares, and
+Everything is kept in `~/.aperio/desktop`. The configurations there also run
+from a terminal: `aperio-client --config aperio.yaml` and
+`aperio-client --config tunnels.yaml` share, and
 `aperio-client --config binds.yaml bind` uses.
+
+A change is tried with `aperio-client check --config-only` before it is kept, so
+a setting the client does not take never reaches one that is running. The forms
+for a service's settings come from the client's own schema, by way of the
+dashboard's snapshot of it, and what they have no field for is edited as YAML.
 
 ## Development
 
@@ -45,11 +57,11 @@ something apart from your own settings.
 
 ## Not there yet
 
-- It shares websites and folders only. A connection for others to use, such as
-  a database, still has to be declared in an `aperio.yaml`.
-- A program that is shared and not running is shown as shared.
-- There is no log to look at or send along when something does not work.
 - Nothing is signed. Windows warns before the installer runs, and security
   software may hold a program it has never seen for a while at its first start.
 - It is not built or tested in CI, and has not been run on a Mac.
-- It does not start with the computer, update itself, or open `aperio://` links.
+- It asks GitHub for the newest release that fits the server and offers to
+  download it, but no release has the app yet, so it finds none.
+- It knows one server at a time, and does not open `aperio://` links.
+- Of an `aperio.yaml` it takes `services:`, `tunnels:`, `binds:` and
+  `defaults:`. It names the other keys it leaves out.

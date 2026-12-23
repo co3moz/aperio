@@ -20,6 +20,7 @@ export const REASONS: Record<string, string> = {
   missing: 'Nobody is sharing this right now, or your token may not use it.',
   offline: 'The computer sharing this is not connected right now.',
   port: 'Another program on this computer is using this port. Choose another one.',
+  settings_unusable: 'These settings cannot be used.',
   // From the app.
   client_ended: 'Aperio stopped unexpectedly and is starting again.',
   client_broken: 'Part of this app is missing. Installing it again should fix it.',
@@ -29,6 +30,10 @@ export const REASONS: Record<string, string> = {
   title_missing: 'Give it a name.',
   port_missing: 'Choose a program, or enter its port.',
   folder_missing: 'That folder does not exist any more.',
+  target_unusable: 'That is not an address. It looks like http://192.168.1.20:8080.',
+  offered_already: 'This is shared already.',
+  settings_twice: 'These have fields of their own above. Take them out of the settings.',
+  file_unusable: 'This file cannot be read.',
   password_missing: 'Enter a user name and a password.',
   password_unusable: 'A user name cannot contain ":", and neither one can contain "${".',
   port_unusable: 'A port is a number up to 65535.',

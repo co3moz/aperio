@@ -23,11 +23,35 @@ export const tr: Record<string, string> = {
     'Veritabanı, uzak masaüstü veya oyun sunucusu gibi',
   'This keeps working when you close the window.':
     'Pencereyi kapatınca da çalışmaya devam eder.',
-  'Leave this server': 'Sunucudan ayrıl',
   'Leave {server}? Everything here is switched off, and you need the token to come back.':
     '{server} sunucusundan ayrılıyor musun? Buradaki her şey kapanır, geri dönmek için token gerekir.',
   Leave: 'Ayrıl',
   Cancel: 'Vazgeç',
+  'A connection': 'Bir bağlantı',
+  'For other computers: a database, a remote desktop or a game server':
+    'Diğer bilgisayarlar için: veritabanı, uzak masaüstü veya oyun sunucusu',
+  'You have an aperio.yaml? Take it over': 'aperio.yaml dosyan mı var? İçe aktar',
+  'Added {count}, switched off. Stop the client that ran them before you switch them on.':
+    '{count} tanesi kapalı olarak eklendi. Açmadan önce onları çalıştıran client’ı durdur.',
+  'Nothing in it was new.': 'İçinde yeni bir şey yoktu.',
+  'Not taken over: {keys}': 'Alınmayanlar: {keys}',
+  'Aperio {version} is out, and fits your server.':
+    'Aperio {version} çıktı ve sunucuna uyuyor.',
+  Download: 'İndir',
+  // Preferences
+  Preferences: 'Ayarlar',
+  'Start with the computer': 'Bilgisayarla birlikte başla',
+  'Without the window. What is on is shared from then on':
+    'Pencere açılmaz. Açık olanlar o andan itibaren paylaşılır',
+  Server: 'Sunucu',
+  Log: 'Günlük',
+  'What happened, for whoever helps you when something does not work. It has addresses in it, and no passwords':
+    'Bir şey çalışmadığında sana yardım edene göndermek için olan biten. İçinde adresler var, parola yok',
+  'Nothing yet': 'Henüz bir şey yok',
+  Show: 'Göster',
+  Copy: 'Kopyala',
+  'Show the file': 'Dosyayı göster',
+  'Aperio {version}': 'Aperio {version}',
   // A service
   'Share {title}': '{title} paylaşılsın',
   'Not shared': 'Paylaşılmıyor',
@@ -42,6 +66,78 @@ export const tr: Record<string, string> = {
   Delete: 'Sil',
   'Delete {title}? Its address may go to someone else.':
     '{title} silinsin mi? Adresi başkasına verilebilir.',
+  'Nothing is running there, so visitors get an error. Start your program.':
+    'Orada çalışan bir şey yok, ziyaretçiler hata görüyor. Programını başlat.',
+  'As imported': 'İçe aktarıldığı gibi',
+  'What aperio.yaml or the server says about it': 'aperio.yaml veya sunucu ne diyorsa o',
+  // The other settings of a service
+  'More settings': 'Diğer ayarlar',
+  'Edit as YAML': 'YAML olarak düzenle',
+  'As in aperio.yaml': 'aperio.yaml’daki gibi',
+  'What is under the name of the service there, without target, hostname and access':
+    'Orada servisin adının altında yazanlar; target, hostname ve access olmadan',
+  'Back to the forms': 'Forma dön',
+  Cache: 'Önbellek',
+  'The server keeps answers and gives them to the next visitor without asking here':
+    'Sunucu yanıtları saklar, sonraki ziyaretçiye bu bilgisayara sormadan verir',
+  'Keep answers': 'Yanıtları sakla',
+  'Give them out while this computer is off': 'Bu bilgisayar kapalıyken de ver',
+  'Ask whether an old one has changed before fetching it again':
+    'Süresi dolanı baştan almadan önce değişmiş mi diye sor',
+  'Where they are kept': 'Saklandığı yer',
+  'A rule for some paths': 'Bazı yollar için kural',
+  Paths: 'Yollar',
+  'While this computer is off': 'Bu bilgisayar kapalıyken',
+  'What follows the "?"': '"?" sonrası',
+  'How long': 'Ne kadar süre',
+  'As the program says': 'Program ne derse',
+  'Also for visitors with cookies': 'Çerezi olan ziyaretçilere de',
+  'And in YAML: {keys}': 'YAML’da ayrıca: {keys}',
+  'In memory': 'Bellekte',
+  'On disk': 'Diskte',
+  'Large ones on disk': 'Büyükler diskte',
+  'As above': 'Yukarıdaki gibi',
+  'Counts, without trackers': 'Sayılır, izleyiciler hariç',
+  Counts: 'Sayılır',
+  'Does not count': 'Sayılmaz',
+  Yes: 'Evet',
+  No: 'Hayır',
+  Limits: 'Sınırlar',
+  'An empty one is no limit of its own': 'Boş bırakılan için ayrıca bir sınır olmaz',
+  'Requests at once': 'Aynı anda istek',
+  'Open WebSockets': 'Açık WebSocket',
+  'Largest answer': 'En büyük yanıt',
+  'Largest upload': 'En büyük yükleme',
+  'Time to answer': 'Yanıt süresi',
+  Headers: 'Başlıklar',
+  'A header': 'Başlık ekle',
+  'What to do with it': 'Ne yapılsın',
+  Value: 'Değer',
+  'Set for the program': 'Programa giderken ekle',
+  'Hide from the program': 'Programa giderken çıkar',
+  'Set for the visitor': 'Ziyaretçiye giderken ekle',
+  'Hide from the visitor': 'Ziyaretçiye giderken çıkar',
+  'Everything else': 'Geri kalan her şey',
+  'Edited as YAML': 'YAML olarak düzenlenir',
+  'Not set': 'Ayarlanmadı',
+  // What other computers may connect to
+  'For computers on this server': 'Bu sunucudaki bilgisayarlara',
+  'Delete {title}? The others cannot connect to it any more.':
+    '{title} silinsin mi? Diğerleri artık bağlanamaz.',
+  'Nothing is running there, so nobody can connect. Start your program.':
+    'Orada çalışan bir şey yok, kimse bağlanamıyor. Programını başlat.',
+  'Connect to what?': 'Neye bağlansınlar?',
+  'Its port, when you know it': 'Portunu biliyorsan',
+  'The others see it under this name': 'Diğerleri bunu bu adla görür',
+  'Where it is': 'Nerede',
+  Kind: 'Türü',
+  'TCP, as most programs': 'TCP, çoğu program',
+  'UDP, as some games': 'UDP, bazı oyunlar',
+  Both: 'İkisi de',
+  'Encrypt it so that the server cannot read it': 'Sunucunun da okuyamayacağı şekilde şifrele',
+  'Optional. The others need the same one': 'İsteğe bağlı. Diğerlerine de aynısı gerekir',
+  'Computers on this server can connect to it when their token allows it. In their Aperio it is under "A shared connection".':
+    'Token’ı izin veren bilgisayarlar buna bağlanabilir. Onların Aperio’sunda "Paylaşılan bir bağlantı" altında çıkar.',
   // A connection
   'Use {title}': '{title} kullanılsın',
   'Not in use': 'Kullanılmıyor',
@@ -65,8 +161,10 @@ export const tr: Record<string, string> = {
     'Paylaşılabilecek bir şey çalışmıyor. Programını başlat, sonra yeniden bak.',
   'Look again': 'Yeniden bak',
   'port {port}': 'port {port}',
-  'Port number': 'Port numarası',
   'It is not in the list': 'Listede yok',
+  'Port or address': 'Port veya adres',
+  'An address is for another device here, such as http://192.168.1.20':
+    'Adres, ağındaki başka bir cihaz içindir; http://192.168.1.20 gibi',
   Continue: 'Devam',
   Name: 'Ad',
   'Who can visit?': 'Kimler girebilsin?',
@@ -107,6 +205,13 @@ export const tr: Record<string, string> = {
     'Bunu paylaşan bilgisayar şu an bağlı değil.',
   'Another program on this computer is using this port. Choose another one.':
     'Bu bilgisayarda başka bir program bu portu kullanıyor. Başka bir port seç.',
+  'These settings cannot be used.': 'Bu ayarlar kullanılamıyor.',
+  'That is not an address. It looks like http://192.168.1.20:8080.':
+    'Bu bir adres değil. http://192.168.1.20:8080 gibi olmalı.',
+  'This is shared already.': 'Bu zaten paylaşılıyor.',
+  'These have fields of their own above. Take them out of the settings.':
+    'Bunların yukarıda kendi alanı var. Ayarlardan çıkar.',
+  'This file cannot be read.': 'Bu dosya okunamıyor.',
   'Aperio stopped unexpectedly and is starting again.':
     'Aperio beklenmedik şekilde durdu, yeniden başlıyor.',
   'Part of this app is missing. Installing it again should fix it.':

@@ -1,5 +1,6 @@
 import { ArrowLeftIcon, FolderIcon, RefreshCwIcon } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Advanced, type Draft } from './Advanced.tsx'
 import {
   api,
   refusalOf,
@@ -9,6 +10,7 @@ import {
   type Source,
   type Visitors,
 } from './api.ts'
+import { whereIs } from './Cards.tsx'
 import { t } from './i18n.ts'
 import { Field, Problem } from './parts.tsx'
 
@@ -61,15 +63,14 @@ export function Editor({ picked: first, service, onClose }: EditorProps) {
 
 function PickProgram({ onPick }: { onPick: (picked: Picked) => void }) {
   const [programs, setPrograms] = useState<LocalProgram[] | null>(null)
-  const [port, setPort] = useState('')
+  const [other, setOther] = useState('')
   const look = useCallback(() => {
     setPrograms(null)
     api.localPrograms().then(setPrograms, () => setPrograms([]))
   }, [])
   useEffect(look, [look])
 
-  const number = Number(port)
-  const usable = Number.isInteger(number) && number > 0 && number < 65536
+  const source = sourceOf(other)
 
   return (
     <>
@@ -112,25 +113,37 @@ function PickProgram({ onPick }: { onPick: (picked: Picked) => void }) {
         className="other"
         onSubmit={(e) => {
           e.preventDefault()
-          if (usable) onPick({ source: { kind: 'port', port: number }, name: `localhost:${number}` })
+          if (source) onPick({ source, name: whereIs(source) })
         }}
       >
         <h2>{t('It is not in the list')}</h2>
         <div className="row">
           <input
-            inputMode="numeric"
-            aria-label={t('Port number')}
-            placeholder={t('Port number')}
-            value={port}
-            onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))}
+            aria-label={t('Port or address')}
+            placeholder={t('Port or address')}
+            spellCheck={false}
+            value={other}
+            onChange={(e) => setOther(e.target.value)}
           />
-          <button type="submit" disabled={!usable}>
+          <button type="submit" disabled={!source}>
             {t('Continue')}
           </button>
         </div>
+        <small>{t('An address is for another device here, such as http://192.168.1.20')}</small>
       </form>
     </>
   )
+}
+
+/** A port of this computer, or an address of something near it. */
+function sourceOf(text: string): Source | null {
+  const plain = text.trim().replace(/^http:\/\/localhost:(\d+)\/?$/, '$1')
+  if (/^\d+$/.test(plain)) {
+    const port = Number(plain)
+    return port > 0 && port < 65536 ? { kind: 'port', port } : null
+  }
+  if (!plain || /\s/.test(plain)) return null
+  return { kind: 'address', url: plain.includes('://') ? plain : `http://${plain}` }
 }
 
 const WHO: { who: Visitors['who']; title: string; hint: string }[] = [
@@ -145,6 +158,7 @@ const WHO: { who: Visitors['who']; title: string; hint: string }[] = [
     hint: 'You choose a user name and a password',
   },
   { who: 'everyone', title: 'Everyone', hint: 'Whoever has the address, without signing in' },
+  { who: 'custom', title: 'As imported', hint: 'What aperio.yaml or the server says about it' },
 ]
 
 function Details(props: {
@@ -161,20 +175,29 @@ function Details(props: {
   const [user, setUser] = useState(known?.who === 'password' ? known.user : '')
   const [password, setPassword] = useState(known?.who === 'password' ? known.password : '')
   const [hostname, setHostname] = useState(service?.hostname ?? '')
+  const [draft, setDraft] = useState<Draft>({ settings: service?.settings ?? {}, text: null })
   const [busy, setBusy] = useState(false)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
+
+  const visitors = (): Visitors => {
+    if (who === 'password') return { who, user, password }
+    if (who === 'custom') return known?.who === 'custom' ? known : { who, access: null }
+    return { who }
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
     setRefusal(null)
     try {
+      const { settings, text } = draft
       await api.saveService({
         id: service?.id ?? '',
         title,
         source,
         hostname: hostname.trim() || null,
-        visitors: who === 'password' ? { who, user, password } : { who },
+        visitors: visitors(),
+        settings: text === null ? settings : await api.settingsFromYaml(text),
         on: service?.on ?? true,
       })
       props.onClose()
@@ -188,7 +211,7 @@ function Details(props: {
     <form onSubmit={submit}>
       <button type="button" className="chosen" title={t('Change what is shared')} onClick={props.onOther}>
         {source.kind === 'folder' && <FolderIcon size={18} />}
-        <span>{source.kind === 'port' ? `localhost:${source.port}` : source.path}</span>
+        <span>{whereIs(source)}</span>
       </button>
 
       <Field label={t('Name')}>
@@ -197,7 +220,7 @@ function Details(props: {
 
       <fieldset>
         <legend>{t('Who can visit?')}</legend>
-        {WHO.map((option) => (
+        {WHO.filter((option) => option.who !== 'custom' || known?.who === 'custom').map((option) => (
           <label key={option.who} className="option">
             <input
               type="radio"
@@ -237,6 +260,8 @@ function Details(props: {
           autoComplete="off"
         />
       </Field>
+
+      <Advanced draft={draft} onChange={setDraft} />
 
       <Problem refusal={refusal} />
       <button type="submit" className="primary" disabled={busy}>

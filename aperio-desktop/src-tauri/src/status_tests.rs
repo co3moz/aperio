@@ -3,7 +3,7 @@
 use super::*;
 
 fn board(lines: &[&str]) -> Board {
-  let mut board = Board::connecting(["shop".to_string()].into_iter());
+  let mut board = Board::connecting(vec!["shop".to_string()]);
   for line in lines {
     board.take(line);
   }
@@ -73,7 +73,7 @@ fn a_client_that_ended_is_shown_on_every_card() {
 
 #[test]
 fn a_connection_says_its_port_and_why_it_is_not_there() {
-  let mut board = Board::connecting(["master@pg".to_string()].into_iter());
+  let mut board = Board::connecting(vec!["master@pg".to_string()]);
   let bound = r#"{"event":"bound","tunnel":"master@pg","address":"127.0.0.1","port":5432}"#;
   assert_eq!(
     board.take(bound),
@@ -89,4 +89,29 @@ fn a_connection_says_its_port_and_why_it_is_not_there() {
   );
   board.take(r#"{"event":"binding","version":"0.14.5","tunnels":["master@ssh"]}"#);
   assert_eq!(board.items.keys().collect::<Vec<_>>(), ["master@ssh"]);
+}
+
+#[test]
+fn everything_on_one_connection_is_as_that_connection_is() {
+  let names = |of: &[&str]| of.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+  let mut board = Board::of_one_connection(names(&["pg", "game"]));
+  // The client calls the connection something else, which is on no card.
+  board.take(r#"{"event":"configured","services":[{"name":"(tunnels only)"}]}"#);
+  assert_eq!(board.items.keys().collect::<Vec<_>>(), ["game", "pg"]);
+  board.take(r#"{"event":"up","service":"(tunnels only)"}"#);
+  assert!(board.items.values().all(|s| *s == Status::Up));
+  board.rename(names(&["pg", "ssh"]));
+  assert_eq!(board.items.keys().collect::<Vec<_>>(), ["pg", "ssh"]);
+  assert!(board.items.values().all(|s| *s == Status::Up));
+  board.take(r#"{"event":"refused","services":["(tunnels only)"],"reason":"token","message":""}"#);
+  assert!(matches!(&board.items["ssh"], Status::Problem { reason, .. } if reason == "token"));
+}
+
+#[test]
+fn a_configuration_that_is_not_taken_is_said_unless_the_old_one_works() {
+  let rejected = r#"{"event":"config_rejected","message":"`cach` is not a setting"}"#;
+  let refused = board(&[rejected]);
+  assert!(refused.is_rejected());
+  let going_on = board(&[r#"{"event":"up","service":"shop"}"#, rejected]);
+  assert_eq!(going_on.items["shop"], Status::Up);
 }

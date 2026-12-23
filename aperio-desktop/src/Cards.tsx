@@ -1,14 +1,17 @@
-// The cards on the first screen: one for everything that is shared, and one
-// for everything that is used.
+// The cards on the first screen: one for every website, one for everything
+// other computers may connect to, and one for everything that is used.
 
 import { CheckIcon, CopyIcon, ExternalLinkIcon, PencilIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { groupsOf } from './advanced.ts'
 import {
   api,
   refusalOf,
   type ConnectionView,
+  type OfferView,
   type Refusal,
   type ServiceView,
+  type Source,
   type Status,
 } from './api.ts'
 import { t } from './i18n.ts'
@@ -19,14 +22,27 @@ interface Actions {
   onChanged: () => void
 }
 
+export function whereIs(source: Source): string {
+  switch (source.kind) {
+    case 'port':
+      return `localhost:${source.port}`
+    case 'folder':
+      return source.path
+    case 'address':
+      return source.url
+  }
+}
+
 export function ServiceCard({ service, ...actions }: { service: ServiceView } & Actions) {
   const { source, status, hostname, on } = service
+  const groups = groupsOf(service.settings ?? {}).map((group) => t(group))
   return (
     <Card
       title={service.title}
-      about={source.kind === 'port' ? `localhost:${source.port}` : source.path}
+      about={[whereIs(source), ...groups].join(' · ')}
       on={on}
       status={status}
+      asleep={service.asleep}
       state={stateOf(service)}
       switchLabel={t('Share {title}', { title: service.title })}
       question={t('Delete {title}? Its address may go to someone else.', {
@@ -44,8 +60,39 @@ export function ServiceCard({ service, ...actions }: { service: ServiceView } & 
           openable={status?.state === 'up'}
         />
       )}
+      {service.asleep && status?.state !== 'problem' && (
+        <p className="caution">
+          {t('Nothing is running there, so visitors get an error. Start your program.')}
+        </p>
+      )}
       {service.notice && status?.state === 'up' && (
         <Problem refusal={{ reason: service.notice, message: '' }} />
+      )}
+    </Card>
+  )
+}
+
+export function OfferCard({ offer, ...actions }: { offer: OfferView } & Actions) {
+  const { id, title, target, protocol, status, on } = offer
+  const up = status?.state === 'up'
+  return (
+    <Card
+      title={title}
+      about={protocol === 'tcp' ? target : `${target} · ${protocol.toUpperCase()}`}
+      on={on}
+      status={status}
+      asleep={offer.asleep}
+      state={on ? (up ? t('For computers on this server') : t('Connecting…')) : t('Not shared')}
+      switchLabel={t('Share {title}', { title })}
+      question={t('Delete {title}? The others cannot connect to it any more.', { title })}
+      onSwitch={() => api.switchOffer(id, !on)}
+      onDelete={() => api.removeOffer(id)}
+      {...actions}
+    >
+      {offer.asleep && status?.state !== 'problem' && (
+        <p className="caution">
+          {t('Nothing is running there, so nobody can connect. Start your program.')}
+        </p>
       )}
     </Card>
   )
@@ -86,6 +133,8 @@ function stateOf({ on, status, visitors }: ServiceView): string {
       return t('Asks for a password')
     case 'members':
       return t('For Aperio accounts')
+    case 'custom':
+      return t('As imported')
   }
 }
 
@@ -94,6 +143,8 @@ interface CardProps extends Actions {
   about: string
   on: boolean
   status: Status | null
+  /** Whether nothing is running behind it. */
+  asleep?: boolean
   /** The status in a few words. */
   state: string
   switchLabel: string
@@ -101,7 +152,7 @@ interface CardProps extends Actions {
   question: string
   onSwitch: () => Promise<unknown>
   onDelete: () => Promise<unknown>
-  children: ReactNode
+  children?: ReactNode
 }
 
 function Card(props: CardProps) {
@@ -115,7 +166,11 @@ function Card(props: CardProps) {
   }
 
   return (
-    <article className="card" data-state={status?.state ?? 'off'}>
+    <article
+      className="card"
+      data-state={status?.state ?? 'off'}
+      data-asleep={(status?.state === 'up' && props.asleep) || undefined}
+    >
       <div className="top">
         <div className="name">
           <h3>{title}</h3>
@@ -185,10 +240,14 @@ function Address(props: {
   }, [copied])
 
   if (!address) return <p className="address waiting">{props.waiting}</p>
-  const copy = () => navigator.clipboard.writeText(address).then(() => setCopied(true))
+  const [first = '', ...more] = address.split(', ')
+  const copy = () => navigator.clipboard.writeText(first).then(() => setCopied(true))
   return (
     <div className="address">
-      <span title={address}>{address}</span>
+      <span title={address}>
+        {first}
+        {more.length > 0 && ` +${more.length}`}
+      </span>
       <button
         type="button"
         className="quiet"

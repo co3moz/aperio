@@ -9,7 +9,9 @@
 //! There is one engine for each [`Job`], so that starting to share something
 //! does not touch a connection somebody is working over.
 
-use crate::settings::{Plan, Server, write_private};
+use crate::log::Log;
+use crate::settings::plan::Plan;
+use crate::settings::{Refused, Server, refused, write_private};
 use crate::status::{Board, Learned};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -28,8 +30,10 @@ type OnChange = Box<dyn Fn(Option<Learned>) + Send + Sync>;
 /// What a client is run for.
 #[derive(Clone, Copy)]
 pub enum Job {
-  /// Sharing the services of this computer.
+  /// Sharing websites with visitors.
   Share,
+  /// Letting other computers connect to something here.
+  Offer,
   /// Using what other computers share.
   Use,
 }
@@ -38,14 +42,32 @@ impl Job {
   fn config(self) -> &'static str {
     match self {
       Job::Share => "aperio.yaml",
+      Job::Offer => "tunnels.yaml",
       Job::Use => "binds.yaml",
     }
   }
 
   fn arguments(self) -> &'static [&'static str] {
     match self {
-      Job::Share => &[],
+      Job::Share | Job::Offer => &[],
       Job::Use => &["bind"],
+    }
+  }
+
+  /// What the log calls it.
+  fn name(self) -> &'static str {
+    match self {
+      Job::Share => "share",
+      Job::Offer => "offer",
+      Job::Use => "use",
+    }
+  }
+
+  fn board(self, names: Vec<String>) -> Board {
+    match self {
+      // All tunnels of a client are on its one connection.
+      Job::Offer => Board::of_one_connection(names),
+      _ => Board::connecting(names),
     }
   }
 }
@@ -57,6 +79,7 @@ struct Inner {
   job: Job,
   client: PathBuf,
   dir: PathBuf,
+  log: Log,
   state: Mutex<State>,
   on_change: OnChange,
 }
@@ -79,11 +102,12 @@ struct Running {
 
 impl Engine {
   /// `dir` keeps the configuration and what the client keeps for itself.
-  pub fn new(job: Job, client: PathBuf, dir: PathBuf, on_change: OnChange) -> Engine {
+  pub fn new(job: Job, client: PathBuf, dir: PathBuf, log: Log, on_change: OnChange) -> Engine {
     Engine(Arc::new(Inner {
       job,
       client,
       dir,
+      log,
       state: Mutex::default(),
       on_change,
     }))
@@ -109,11 +133,13 @@ impl Engine {
       .wanted
       .as_ref()
       .is_some_and(|w| w.server == wanted.server);
+    let names = wanted.names.clone();
     state.wanted = Some(wanted);
     if same_server
       && let Some(running) = &mut state.running
       && writeln!(running.stdin, "reload").is_ok()
     {
+      state.board.rename(names);
       return Ok(());
     }
     // Another server is a fresh start: nobody who switched servers expects
@@ -130,6 +156,9 @@ impl Engine {
   pub fn stop(&self) {
     let old = {
       let mut state = self.0.state();
+      if state.wanted.is_none() && state.running.is_none() {
+        return;
+      }
       state.wanted = None;
       state.board = Board::default();
       state.run += 1;
@@ -140,18 +169,44 @@ impl Engine {
   }
 
   /// Asks a server whether it takes a token, before anything is saved.
-  /// `Err` is the client's word for what is wrong, and its detail.
-  pub fn try_server(&self, server: &Server) -> Result<(), (String, String)> {
-    let answer = self.ask(server, &["check"])?;
+  pub fn try_server(&self, server: &Server) -> Result<(), Refused> {
+    let answer = self.ask(Some(server), &["check"])?;
     match answer["event"].as_str() {
       Some("accepted") => Ok(()),
       _ => Err(refusal(&answer)),
     }
   }
 
+  /// The release of a server, which one that refuses this one says too.
+  pub fn server_release(&self, server: &Server) -> Option<String> {
+    let answer = self.ask(Some(server), &["check"]).ok()?;
+    answer["server_version"].as_str().map(str::to_string)
+  }
+
+  /// Whether the client would start with `plan`. Asked before it is given to
+  /// a client that is running, and before anything is kept: the client is the
+  /// one that knows every rule there is about its settings.
+  pub fn check(&self, plan: &Plan) -> Result<(), Refused> {
+    let file = self.0.dir.join(format!("check-{}.yaml", self.0.job.name()));
+    write_private(&file, &plan.yaml).map_err(|e| (e, String::new()))?;
+    let path = file.to_string_lossy();
+    let answer = self.ask(None, &["check", "--config-only", "--config", &path]);
+    let _ = std::fs::remove_file(&file);
+    let answer = answer?;
+    match answer["event"].as_str() {
+      Some("configured") => Ok(()),
+      _ => {
+        // The file is this app's business, and gone by now.
+        let said = answer["message"].as_str().unwrap_or_default();
+        let said = said.replace(&format!("{path}: "), "");
+        Err(("settings_unusable".into(), said))
+      }
+    }
+  }
+
   /// What the server's token may use of the things others share.
-  pub fn shared_by_others(&self, server: &Server) -> Result<serde_json::Value, (String, String)> {
-    let mut answer = self.ask(server, &["bind", "--list"])?;
+  pub fn shared_by_others(&self, server: &Server) -> Result<serde_json::Value, Refused> {
+    let mut answer = self.ask(Some(server), &["bind", "--list"])?;
     match answer["event"].as_str() {
       Some("tunnels") => Ok(answer["tunnels"].take()),
       _ => Err(refusal(&answer)),
@@ -159,17 +214,18 @@ impl Engine {
   }
 
   /// Runs the client for one answer.
-  fn ask(&self, server: &Server, what: &[&str]) -> Result<serde_json::Value, (String, String)> {
+  fn ask(&self, server: Option<&Server>, what: &[&str]) -> Result<serde_json::Value, Refused> {
     let broken = |e: std::io::Error| ("client_broken".to_string(), e.to_string());
-    let out = self
-      .0
-      .command()
-      .map_err(broken)?
+    let mut command = self.0.command().map_err(broken)?;
+    if let Some(server) = server {
+      // In the environment, where a list of running programs does not show it.
+      command
+        .env("APERIO_SERVER_URL", &server.url)
+        .env("APERIO_SERVER_TOKEN", &server.token);
+    }
+    let out = command
       .arg("--events")
       .args(what)
-      // In the environment, where a list of running programs does not show it.
-      .env("APERIO_SERVER_URL", &server.url)
-      .env("APERIO_SERVER_TOKEN", &server.token)
       .stdin(Stdio::null())
       .output()
       .map_err(broken)?;
@@ -187,14 +243,10 @@ impl Engine {
 }
 
 /// The client's word for what is wrong, and its detail.
-fn refusal(answer: &serde_json::Value) -> (String, String) {
-  (
-    answer["reason"]
-      .as_str()
-      .unwrap_or("client_broken")
-      .to_string(),
-    answer["message"].as_str().unwrap_or_default().to_string(),
-  )
+fn refusal(answer: &serde_json::Value) -> Refused {
+  let (reason, _) = refused(answer["reason"].as_str().unwrap_or("client_broken"));
+  let message = answer["message"].as_str().unwrap_or_default();
+  (reason, message.to_string())
 }
 
 impl Inner {
@@ -235,7 +287,7 @@ impl Inner {
   /// Starts the client, or says on every card why it could not.
   fn start(self: &Arc<Self>, state: &mut State) {
     let names = state.wanted.iter().flat_map(|w| w.names.clone());
-    state.board = Board::connecting(names);
+    state.board = self.job.board(names.collect());
     if let Err(why) = self.spawn(state) {
       state.board.all_down("client_broken", &why);
       // The next change in the window tries again.
@@ -268,8 +320,11 @@ impl Inner {
 
     // Read to its end whatever is made of it: a client whose log nobody takes
     // stops at a full pipe.
-    let log =
-      std::thread::spawn(move || last_error(BufReader::new(stderr).lines().map_while(Result::ok)));
+    let (log, job) = (self.log.clone(), self.job.name());
+    let log = std::thread::spawn(move || {
+      let lines = BufReader::new(stderr).lines().map_while(Result::ok);
+      last_error(lines.inspect(|line| log.client_said(job, line)))
+    });
     let inner = self.clone();
     std::thread::spawn(move || {
       for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -297,8 +352,14 @@ impl Inner {
       if let Some(mut old) = state.running.take() {
         let _ = old.child.wait();
       }
-      state.board.all_down("client_ended", last_words);
+      // One that could not start has said why, which is more than its log.
+      if !state.board.is_rejected() {
+        state.board.all_down("client_ended", last_words);
+      }
     }
+    self
+      .log
+      .app_said(&format!("the client to {} ended", self.job.name()));
     (self.on_change)(None);
     std::thread::sleep(RESTART_AFTER);
     let mut state = self.state();

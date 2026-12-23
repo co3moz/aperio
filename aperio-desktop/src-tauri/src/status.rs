@@ -23,6 +23,9 @@ pub enum Status {
 /// configuration.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Board {
+  /// Whether everything here is on one connection, which the client's events
+  /// are then about. Else each of them names what it is about.
+  one_connection: bool,
   pub items: BTreeMap<String, Status>,
   /// What the server last said about a service.
   pub notices: BTreeMap<String, String>,
@@ -40,10 +43,28 @@ pub enum Learned {
 impl Board {
   /// Where a client starts from. Not left for its first event to say: one
   /// that ends before it has cards to say so on.
-  pub fn connecting(names: impl Iterator<Item = String>) -> Board {
+  pub fn connecting(names: Vec<String>) -> Board {
+    let items = names.into_iter().map(|name| (name, Status::Connecting));
     Board {
-      items: names.map(|name| (name, Status::Connecting)).collect(),
-      notices: BTreeMap::new(),
+      items: items.collect(),
+      ..Board::default()
+    }
+  }
+
+  pub fn of_one_connection(names: Vec<String>) -> Board {
+    Board {
+      one_connection: true,
+      ..Board::connecting(names)
+    }
+  }
+
+  /// A client on one connection was given other things to carry over it. The
+  /// others learn what their client runs from its events.
+  pub fn rename(&mut self, names: Vec<String>) {
+    if self.one_connection {
+      let now = self.items.values().next().cloned();
+      let now = now.unwrap_or(Status::Connecting);
+      self.items = names.into_iter().map(|name| (name, now.clone())).collect();
     }
   }
 
@@ -61,9 +82,30 @@ impl Board {
         .map(str::to_string)
         .collect()
     };
+    if self.one_connection {
+      let now = match event["event"].as_str()? {
+        "up" => Status::Up,
+        "down" => Status::Connecting,
+        "refused" => Status::Problem {
+          reason: text("reason"),
+          message: text("message"),
+        },
+        "config_rejected" => {
+          self.reject(text("message"));
+          return None;
+        }
+        _ => return None,
+      };
+      self
+        .items
+        .values_mut()
+        .for_each(|status| *status = now.clone());
+      return None;
+    }
     match event["event"].as_str()? {
       "configured" => self.configured(names("services")),
       "binding" => self.configured(names("tunnels")),
+      "config_rejected" => self.reject(text("message")),
       // Another attempt does not end a problem; only coming up does. A card
       // that went back to "connecting" every few seconds could not be read.
       "connecting" => {
@@ -125,6 +167,22 @@ impl Board {
     for name in named {
       self.items.entry(name).or_insert(Status::Connecting);
     }
+  }
+
+  /// The client does not take its configuration. One that was asked to read a
+  /// changed one goes on with the previous one, and what it carries is still
+  /// up; the changes were tried before they got this far.
+  fn reject(&mut self, message: String) {
+    if !self.items.values().any(|s| *s == Status::Up) {
+      self.all_down("settings_unusable", &message);
+    }
+  }
+
+  pub fn is_rejected(&self) -> bool {
+    self
+      .items
+      .values()
+      .any(|s| matches!(s, Status::Problem { reason, .. } if reason == "settings_unusable"))
   }
 
   /// Marks everything as down for one reason.

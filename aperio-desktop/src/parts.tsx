@@ -54,3 +54,27 @@ export function Choice(props: {
     </button>
   )
 }
+
+export function Toggle(props: {
+  label: string
+  hint?: string
+  on: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <div className="toggle">
+      <span>
+        {props.label}
+        {props.hint && <small>{props.hint}</small>}
+      </span>
+      <button
+        type="button"
+        role="switch"
+        className="switch"
+        aria-checked={props.on}
+        aria-label={props.label}
+        onClick={() => props.onChange(!props.on)}
+      />
+    </div>
+  )
+}

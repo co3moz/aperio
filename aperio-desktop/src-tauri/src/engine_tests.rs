@@ -25,16 +25,22 @@ fn a_missing_client_is_said_on_the_card() {
     url: "https://aperio.example.com".into(),
     token: "secret".into(),
   };
-  for job in [Job::Share, Job::Use] {
+  for job in [Job::Share, Job::Offer, Job::Use] {
     let client = dir.join("no-such-client");
-    let engine = Engine::new(job, client, dir.clone(), Box::new(|_| {}));
-    engine
-      .apply(Some(Plan {
-        server: server.clone(),
-        yaml: String::new(),
-        names: vec!["shop".into()],
-      }))
-      .unwrap();
+    let engine = Engine::new(
+      job,
+      client,
+      dir.clone(),
+      Log::new(dir.join("log.txt")),
+      Box::new(|_| {}),
+    );
+    let plan = Plan {
+      server: server.clone(),
+      yaml: String::new(),
+      names: vec!["shop".into()],
+    };
+    assert_eq!(engine.check(&plan).unwrap_err().0, "client_broken");
+    engine.apply(Some(plan)).unwrap();
     let board = engine.board();
     assert!(
       matches!(&board.items["shop"], Status::Problem { reason, .. } if reason == "client_broken"),

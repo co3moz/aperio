@@ -1,5 +1,6 @@
-//! The programs on this computer that answer like a website, so that picking
-//! one is a click and nobody has to know what a port is.
+//! The programs on this computer that can be shared, so that picking one is a
+//! click and nobody has to know what a port is: the ones that answer like a
+//! website, and the ones other programs connect to.
 //!
 //! A computer in use has dozens of programs listening, and nearly all of them
 //! are talking to themselves. What is left out here is what makes the list
@@ -9,7 +10,7 @@
 
 use listeners::{Listener, Protocol, SocketState};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::sync::mpsc;
@@ -72,6 +73,141 @@ const NEVER_MEANT: &[&str] = &[
   "aperio-client",
   "aperio-desktop",
 ];
+
+/// The databases above: no website, and exactly what somebody wants to reach
+/// from another computer.
+const DATABASES: &[&str] = &[
+  "redis-server",
+  "postgres",
+  "mysqld",
+  "mariadbd",
+  "mongod",
+  "sqlservr",
+];
+
+/// What is at a port by custom, whatever the program that listens there is
+/// called: Windows' own Remote Desktop is one of a dozen `svchost`s.
+const BY_CUSTOM: &[(u16, &str)] = &[
+  (22, "SSH"),
+  (1433, "SQL Server"),
+  (3306, "MySQL"),
+  (3389, "Remote Desktop"),
+  (5432, "PostgreSQL"),
+  (5900, "VNC"),
+  (6379, "Redis"),
+  (19132, "Minecraft Bedrock"),
+  (25565, "Minecraft"),
+  (27017, "MongoDB"),
+];
+
+/// UDP ports on which computers of one network find each other. Programs of
+/// every kind listen there, and none of them for a visitor.
+const FINDING_EACH_OTHER: &[u16] = &[
+  53, 67, 68, 123, 137, 138, 500, 1900, 3702, 4500, 5050, 5353, 5355,
+];
+
+/// Something another program can connect to.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LocalServer {
+  /// What is at this port by custom.
+  pub known: Option<&'static str>,
+  pub port: u16,
+  /// `tcp`, `udp` or `tcp/udp`.
+  pub protocol: &'static str,
+  /// The program's file name without its extension.
+  pub name: String,
+}
+
+pub fn local_servers() -> Vec<LocalServer> {
+  let listening = listeners::get_all().unwrap_or_default();
+  servers(listening.into_iter().filter(is_local).map(|l| {
+    let udp = matches!(l.protocol, Protocol::UDP);
+    (l.socket.port(), udp, l.process.name)
+  }))
+}
+
+/// One entry a port, the ones with a name everybody knows first.
+fn servers(found: impl Iterator<Item = (u16, bool, String)>) -> Vec<LocalServer> {
+  let mut by_port: BTreeMap<u16, (BTreeSet<bool>, String)> = BTreeMap::new();
+  for (port, udp, name) in found.filter(|(port, ..)| *port < FIRST_PASSING_PORT) {
+    let name = plain_name(&name);
+    let lower = name.to_lowercase();
+    let meant = !name.is_empty()
+      && (!NEVER_MEANT.contains(&lower.as_str()) || DATABASES.contains(&lower.as_str()));
+    let known = known_at(port).is_some();
+    if (udp && FINDING_EACH_OTHER.contains(&port)) || !(meant || known) {
+      continue;
+    }
+    by_port
+      .entry(port)
+      .or_insert_with(|| (BTreeSet::new(), name))
+      .0
+      .insert(udp);
+  }
+  let mut servers: Vec<LocalServer> = by_port
+    .into_iter()
+    .map(|(port, (udp, name))| LocalServer {
+      known: known_at(port),
+      port,
+      protocol: match (udp.contains(&false), udp.contains(&true)) {
+        (true, true) => "tcp/udp",
+        (false, true) => "udp",
+        _ => "tcp",
+      },
+      name,
+    })
+    .collect();
+  servers.sort_by_key(|s| (s.known.is_none(), s.port));
+  servers
+}
+
+fn known_at(port: u16) -> Option<&'static str> {
+  let known = BY_CUSTOM.iter().find(|(p, _)| *p == port);
+  known.map(|(_, name)| *name)
+}
+
+/// The ports something listens on, for telling whether what is shared is
+/// running. Looked up rather than connected to: a game or a database takes a
+/// connection that says nothing for a visitor with a problem, and writes it
+/// down every time.
+pub struct Listening(BTreeSet<(u16, bool)>);
+
+impl Listening {
+  #[cfg(test)]
+  pub fn at(ports: &[(u16, bool)]) -> Listening {
+    Listening(ports.iter().copied().collect())
+  }
+
+  pub fn now() -> Listening {
+    let all = listeners::get_all().unwrap_or_default();
+    let local = all.into_iter().filter(is_local);
+    Listening(
+      local
+        .map(|l| (l.socket.port(), matches!(l.protocol, Protocol::UDP)))
+        .collect(),
+    )
+  }
+
+  pub fn tcp(&self, port: u16) -> bool {
+    // The list has gaps where another user's programs are, and one that is
+    // not in it has no connection to be bothered by unless it is one of them.
+    self.0.contains(&(port, false)) || answers(port)
+  }
+
+  pub fn udp(&self, port: u16) -> bool {
+    self.0.contains(&(port, true))
+  }
+}
+
+fn answers(port: u16) -> bool {
+  let at = |ip: IpAddr| SocketAddr::new(ip, port);
+  [
+    at(Ipv4Addr::LOCALHOST.into()),
+    at(Ipv6Addr::LOCALHOST.into()),
+  ]
+  .iter()
+  .any(|at| TcpStream::connect_timeout(at, Duration::from_millis(200)).is_ok())
+}
 
 pub fn local_programs() -> Vec<LocalProgram> {
   let listening = listeners::get_all().unwrap_or_default();
@@ -147,10 +283,22 @@ struct Found {
 
 /// Something `http://localhost:<port>` reaches.
 fn is_reachable_tcp(listener: &Listener) -> bool {
+  matches!(listener.protocol, Protocol::TCP) && is_local(listener)
+}
+
+/// Something that waits to be reached at this computer's own address. A UDP
+/// socket has no state to say that it waits.
+fn is_local(listener: &Listener) -> bool {
   let ip = listener.socket.ip();
-  matches!(listener.protocol, Protocol::TCP)
-    && matches!(listener.state, SocketState::Listen)
-    && (ip.is_loopback() || ip.is_unspecified())
+  let waits = match listener.protocol {
+    Protocol::TCP => matches!(listener.state, SocketState::Listen),
+    Protocol::UDP => true,
+  };
+  waits && (ip.is_loopback() || ip.is_unspecified())
+}
+
+fn plain_name(name: &str) -> String {
+  name.strip_suffix(".exe").unwrap_or(name).trim().to_string()
 }
 
 fn loopback(ip: IpAddr) -> IpAddr {
@@ -165,12 +313,7 @@ fn loopback(ip: IpAddr) -> IpAddr {
 fn worth_asking(found: impl Iterator<Item = Found>) -> Vec<Found> {
   let mut by_port: BTreeMap<u16, Found> = BTreeMap::new();
   for mut one in found.filter(|f| f.at.port() < FIRST_PASSING_PORT) {
-    one.name = one
-      .name
-      .strip_suffix(".exe")
-      .unwrap_or(&one.name)
-      .trim()
-      .to_string();
+    one.name = plain_name(&one.name);
     if one.name.is_empty() || NEVER_MEANT.contains(&one.name.to_lowercase().as_str()) {
       continue;
     }

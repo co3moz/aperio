@@ -139,3 +139,32 @@ fn asking_that_is_held_up_does_not_hold_up_the_list() {
   assert!(answers.is_empty());
   assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn what_programs_connect_to_is_listed_by_what_it_is() {
+  let found = [
+    (3389, false, "svchost.exe"),
+    (135, false, "svchost.exe"),
+    (25565, false, "java.exe"),
+    (25565, true, "java.exe"),
+    (5353, true, "chrome.exe"),
+    (6379, false, "redis-server"),
+    (2456, true, "valheim_server.exe"),
+    (50000, false, "java.exe"),
+    (8080, false, "aperio-client.exe"),
+  ];
+  let listed = servers(found.into_iter().map(|(p, u, n)| (p, u, n.to_string())));
+  let short: Vec<_> = listed
+    .iter()
+    .map(|s| (s.port, s.protocol, s.known.unwrap_or(&s.name)))
+    .collect();
+  assert_eq!(
+    short,
+    [
+      (3389, "tcp", "Remote Desktop"),
+      (6379, "tcp", "Redis"),
+      (25565, "tcp/udp", "Minecraft"),
+      (2456, "udp", "valheim_server"),
+    ]
+  );
+}

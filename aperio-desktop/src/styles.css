@@ -129,7 +129,9 @@ button.danger {
   color: var(--red);
 }
 
-input:not([type='radio']) {
+input:not([type='radio']),
+select,
+textarea {
   width: 100%;
   font: inherit;
   color: inherit;
@@ -137,6 +139,24 @@ input:not([type='radio']) {
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 10px 12px;
+}
+
+textarea {
+  font:
+    13px/1.5 ui-monospace,
+    'Cascadia Mono',
+    Consolas,
+    monospace;
+  resize: vertical;
+}
+
+select {
+  /* The system's own arrow and list, at the height of the other fields. */
+  min-height: 45px;
+}
+
+option {
+  background: var(--bg);
 }
 
 input::placeholder {
@@ -350,7 +370,8 @@ header > svg {
   background: var(--green);
 }
 
-[data-state='connecting'] .state::before {
+[data-state='connecting'] .state::before,
+[data-asleep] .state::before {
   background: var(--amber);
 }
 
@@ -520,6 +541,155 @@ legend {
 
 .option span {
   display: grid;
+}
+
+/* Switches with a sentence beside them */
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.toggle small {
+  display: block;
+}
+
+/* The other settings of a service */
+
+.advanced {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0 14px;
+}
+
+.advanced > * + *,
+.group > * + * {
+  margin-top: 14px;
+}
+
+.advanced > :last-child:not(summary) {
+  margin-bottom: 14px;
+}
+
+summary {
+  font-weight: 600;
+  padding: 12px 0;
+}
+
+summary small {
+  margin-left: 10px;
+  font-weight: 400;
+}
+
+.group {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding: 14px 0 0;
+}
+
+details.group {
+  padding-top: 0;
+}
+
+.group legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.group legend + * {
+  clear: both;
+}
+
+.group > button,
+.advanced > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  background: var(--card);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.rule .row {
+  align-items: end;
+}
+
+.rule .quiet {
+  align-self: center;
+}
+
+.other-setting {
+  display: grid;
+  gap: 5px;
+}
+
+.other-setting code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 13px;
+}
+
+.other-setting.nested {
+  gap: 12px;
+}
+
+.other-setting.nested > .other-setting {
+  margin-left: 14px;
+}
+
+/* The rest */
+
+button.link {
+  justify-self: start;
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.update button {
+  flex: none;
+}
+
+.spread {
+  align-items: center;
+}
+
+pre {
+  max-height: 320px;
+  overflow: auto;
+  font:
+    12px/1.5 ui-monospace,
+    'Cascadia Mono',
+    Consolas,
+    monospace;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  user-select: text;
 }
 
 @media (prefers-reduced-motion: reduce) {

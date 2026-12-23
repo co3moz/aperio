@@ -1,22 +1,35 @@
-//! What the person set up in the window, and the configurations it means.
+//! What the person set up in the window.
 //!
 //! The window keeps its own file because it knows things a configuration has
-//! no place for: a service that is switched off, the name it was given. The
-//! client is handed an ordinary `aperio.yaml` written from it, so everything
-//! made here also runs from a terminal. There are two, because sharing and
-//! using what others share are two commands of the client.
+//! no place for: a service that is switched off, the name it was given.
+//! [`plan`] is the configurations it means, and [`import`] reads one that was
+//! written by hand.
+
+pub mod import;
+pub mod plan;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+
+/// Why something was not done: a word the window has a sentence for, or a
+/// sentence of its own, and the detail when there is one.
+pub type Refused = (String, String);
+
+pub fn refused(reason: &str) -> Refused {
+  (reason.to_string(), String::new())
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Settings {
   #[serde(default)]
   pub server: Option<Server>,
-  /// What this computer shares.
+  /// What this computer shares with visitors.
   #[serde(default)]
   pub services: Vec<Service>,
+  /// What it shares with other computers on the server.
+  #[serde(default)]
+  pub offers: Vec<Offer>,
   /// What it uses of the things other computers share.
   #[serde(default)]
   pub connections: Vec<Connection>,
@@ -28,6 +41,7 @@ pub struct Server {
   pub token: String,
 }
 
+/// A website: an entry of `services:`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Service {
   /// The key in `services:`, made from the title once and then kept: it is
@@ -37,14 +51,86 @@ pub struct Service {
   pub id: String,
   pub title: String,
   pub source: Source,
-  /// The public address. `None` until the server has given one.
+  /// The public address, or several with commas between them. `None` until the
+  /// server has given one.
   #[serde(default)]
   pub hostname: Option<String>,
+  /// Whether the address is one the server gave.
+  #[serde(default)]
+  pub assigned: bool,
   pub visitors: Visitors,
+  /// The other keys of its entry, as a configuration writes them: `cache`,
+  /// `limits`, `headers` and whatever else a service can say.
+  #[serde(default, skip_serializing_if = "Map::is_empty")]
+  pub settings: Map<String, Value>,
   pub on: bool,
 }
 
-/// A tunnel another client declares, reached at a port of this computer.
+/// What visitors get to see.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Source {
+  /// A program answering on this computer.
+  Port { port: u16 },
+  /// The files of a folder.
+  Folder { path: String },
+  /// Anything else the client can reach, such as another device in the house.
+  Address { url: String },
+}
+
+/// Who gets in.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "who", rename_all = "snake_case")]
+pub enum Visitors {
+  /// People with an account on the Aperio server.
+  Members,
+  Password {
+    user: String,
+    password: String,
+  },
+  Everyone,
+  /// An `access:` this window has no words for, kept as it was imported.
+  /// `null` leaves it to the server.
+  Custom {
+    access: Value,
+  },
+}
+
+/// A connection other computers may use: an entry of `tunnels:`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Offer {
+  /// The key in `tunnels:`. The whole organization shares these names, and two
+  /// computers with one name would be taken for two ways to the same thing, so
+  /// part of it is chance.
+  #[serde(default)]
+  pub id: String,
+  pub title: String,
+  /// `host:port`.
+  pub target: String,
+  pub protocol: Protocol,
+  /// Encrypted between the two computers, so that the server cannot read it.
+  #[serde(default)]
+  pub encrypted: bool,
+  #[serde(default)]
+  pub secret: Option<String>,
+  /// The other keys of its entry.
+  #[serde(default, skip_serializing_if = "Map::is_empty")]
+  pub settings: Map<String, Value>,
+  pub on: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum Protocol {
+  #[serde(rename = "tcp")]
+  Tcp,
+  #[serde(rename = "udp")]
+  Udp,
+  #[serde(rename = "tcp/udp")]
+  Both,
+}
+
+/// A tunnel another client declares, reached at a port of this computer: an
+/// entry of `binds:`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Connection {
   /// `<org>@<name>`, the key in `binds:`. A tunnel is used once.
@@ -59,39 +145,21 @@ pub struct Connection {
   pub encrypted: bool,
   #[serde(default)]
   pub secret: Option<String>,
+  /// The other keys of its entry.
+  #[serde(default, skip_serializing_if = "Map::is_empty")]
+  pub settings: Map<String, Value>,
   pub on: bool,
 }
 
-/// One client's worth of work: its configuration, and what is in it by name.
-#[derive(Clone, PartialEq)]
-pub struct Plan {
-  pub server: Server,
-  pub yaml: String,
-  pub names: Vec<String>,
-}
-
-/// What visitors get to see.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Source {
-  /// A program answering on this computer.
-  Port { port: u16 },
-  /// The files of a folder.
-  Folder { path: String },
-}
-
-/// Who gets in.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "who", rename_all = "snake_case")]
-pub enum Visitors {
-  /// People with an account on the Aperio server.
-  Members,
-  Password {
-    user: String,
-    password: String,
-  },
-  Everyone,
-}
+/// The keys of a `services:` entry that the window has fields of its own for.
+pub const OWN_KEYS: &[&str] = &[
+  "target",
+  "serve",
+  "tcp_target",
+  "hostname",
+  "custom_name",
+  "access",
+];
 
 impl Settings {
   /// Reads the file, or starts empty without one. A file that makes no sense
@@ -112,57 +180,77 @@ impl Settings {
   }
 
   /// Adds `service`, or replaces the one with its id. Returns the id.
-  pub fn save(&mut self, mut service: Service) -> Result<String, String> {
+  pub fn save_service(&mut self, mut service: Service) -> Result<String, Refused> {
     service.title = service.title.trim().to_string();
     service.hostname = service
       .hostname
-      .map(|h| host_of(&h))
+      .map(|h| hosts_of(&h).join(", "))
       .filter(|h| !h.is_empty());
-    check(&service)?;
-    match self.services.iter_mut().find(|s| s.id == service.id) {
-      Some(known) if !service.id.is_empty() => {
-        let id = service.id.clone();
-        *known = service;
-        Ok(id)
-      }
-      _ => {
-        service.id = self.free_id(&service.title);
-        let id = service.id.clone();
-        self.services.push(service);
-        Ok(id)
+    if let Source::Address { url } = &mut service.source {
+      *url = url.trim().to_string();
+    }
+    let known = self
+      .services
+      .iter()
+      .position(|s| s.id == service.id && !s.id.is_empty());
+    service.assigned = known.is_some_and(|at| {
+      let known = &self.services[at];
+      known.assigned && known.hostname == service.hostname
+    });
+    service.check()?;
+    match known {
+      Some(at) => self.services[at] = service.clone(),
+      None => {
+        service.id = free_id(&service.title, |id| {
+          self.services.iter().any(|s| s.id == id)
+        });
+        self.services.push(service.clone());
       }
     }
+    Ok(service.id)
   }
 
-  fn free_id(&self, title: &str) -> String {
-    // Room for the number below, inside what the client accepts.
-    let base: String = aperio_config::slug(title)
-      .chars()
-      .take(aperio_config::MAX_NAME_LEN - 8)
-      .collect();
-    (1..)
-      .map(|n| match n {
-        1 => base.clone(),
-        n => format!("{base}_{n}"),
-      })
-      .find(|id| self.services.iter().all(|s| s.id != *id))
-      .unwrap_or(base)
+  /// Adds `offer`, or replaces the one with its id. Returns the id.
+  pub fn save_offer(&mut self, mut offer: Offer) -> Result<String, Refused> {
+    offer.title = offer.title.trim().to_string();
+    offer.target = offer.target.trim().to_string();
+    // The client takes a secret only on an encrypted connection, and encrypts
+    // no datagrams.
+    offer.encrypted &= offer.protocol == Protocol::Tcp;
+    offer.secret = offer.secret.filter(|s| !s.is_empty() && offer.encrypted);
+    if offer.title.is_empty() {
+      return Err(refused("title_missing"));
+    }
+    check_target(&offer.target)?;
+    check_secret(&offer.secret)?;
+    let twice =
+      |o: &&Offer| o.id != offer.id && o.target == offer.target && o.protocol == offer.protocol;
+    if let Some(other) = self.offers.iter().find(twice) {
+      return Err(("offered_already".into(), other.title.clone()));
+    }
+    match self.offers.iter_mut().find(|o| o.id == offer.id) {
+      Some(known) if !offer.id.is_empty() => *known = offer.clone(),
+      _ => {
+        let base: String = aperio_config::slug(&offer.title).chars().take(40).collect();
+        offer.id = format!("{base}_{:04x}", chance() as u16);
+        self.offers.push(offer.clone());
+      }
+    }
+    Ok(offer.id)
   }
 
   /// Adds `connection`, or replaces the one to the same tunnel.
-  pub fn save_connection(&mut self, mut connection: Connection) -> Result<(), String> {
+  pub fn save_connection(&mut self, mut connection: Connection) -> Result<(), Refused> {
     connection.title = connection.title.trim().to_string();
     connection.port = connection.port.filter(|p| *p > 0);
     connection.secret = connection.secret.filter(|s| !s.is_empty());
     if connection.title.is_empty() {
-      return Err("title_missing".into());
+      return Err(refused("title_missing"));
     }
     if connection.tunnel.is_empty() {
-      return Err("tunnel_missing".into());
+      return Err(refused("tunnel_missing"));
     }
-    if connection.secret.as_ref().is_some_and(|s| s.contains("${")) {
-      return Err("secret_unusable".into());
-    }
+    check_secret(&connection.secret)?;
     let known = self
       .connections
       .iter_mut()
@@ -174,125 +262,130 @@ impl Settings {
     Ok(())
   }
 
-  /// For the client that shares, or `None` when nothing is switched on.
-  pub fn sharing(&self) -> Option<Plan> {
-    let on = self.services.iter().filter(|s| s.on);
-    self.plan("services", on.map(|s| (s.id.clone(), entry(s))))
-  }
-
-  /// For the client that uses what others share.
-  pub fn using(&self) -> Option<Plan> {
-    let on = self.connections.iter().filter(|c| c.on);
-    self.plan(
-      "binds",
-      on.map(|c| {
-        let mut entry = json!({});
-        if let Some(port) = c.port {
-          entry["port"] = json!(port);
-        }
-        if let Some(secret) = &c.secret {
-          entry["psk"] = json!(secret);
-        }
-        (c.tunnel.clone(), entry)
-      }),
-    )
-  }
-
-  fn plan(&self, section: &str, entries: impl Iterator<Item = (String, Value)>) -> Option<Plan> {
-    let server = self.server.clone()?;
-    let entries: serde_json::Map<String, Value> = entries.collect();
-    if entries.is_empty() {
-      return None;
-    }
-    let names = entries.keys().cloned().collect();
-    let config = json!({
-      "server": { "url": server.url, "token": server.token },
-      section: entries,
-    });
-    let yaml = serde_yaml::to_string(&config).ok()?;
-    let yaml = format!(
-      "# Written by the Aperio desktop app, which writes it again on every change.\n{yaml}"
-    );
-    Some(Plan {
-      server,
-      yaml,
-      names,
-    })
+  pub fn switch_everything_off(&mut self) {
+    let services = self.services.iter_mut().map(|s| &mut s.on);
+    let offers = self.offers.iter_mut().map(|o| &mut o.on);
+    let connections = self.connections.iter_mut().map(|c| &mut c.on);
+    services
+      .chain(offers)
+      .chain(connections)
+      .for_each(|on| *on = false);
   }
 }
 
-fn entry(service: &Service) -> Value {
-  let mut entry = json!({
-    "custom_name": service.title,
-    // One connection for each service. The server gives an address to a
-    // connection rather than to a service, so two services on one, or two
-    // connections of one service, would mix up which address is whose.
-    "multiplex": false,
-    "connections": 1,
-    "access": match &service.visitors {
-      Visitors::Members => json!({ "method": "aperio" }),
-      Visitors::Password { user, password } => {
-        json!({ "method": "basic", "users": [format!("{user}:{password}")] })
+impl Service {
+  /// What the client would refuse the whole file over, in words the window
+  /// has a sentence for. It is asked again before every start, because a
+  /// folder can go while nobody is looking and would take every other service
+  /// down with it.
+  pub fn check(&self) -> Result<(), Refused> {
+    if self.title.is_empty() {
+      return Err(refused("title_missing"));
+    }
+    match &self.source {
+      Source::Port { port: 0 } => return Err(refused("port_missing")),
+      Source::Folder { path } if !Path::new(path).is_dir() => {
+        return Err(refused("folder_missing"));
       }
-      Visitors::Everyone => json!("public"),
-    },
+      Source::Address { url } if url.is_empty() || url.contains(char::is_whitespace) => {
+        return Err(refused("target_unusable"));
+      }
+      _ => {}
+    }
+    if let Visitors::Password { user, password } = &self.visitors {
+      if user.trim().is_empty() || password.is_empty() {
+        return Err(refused("password_missing"));
+      }
+      // The first colon ends the user name, and `${...}` in a configuration
+      // names an environment variable.
+      if user.contains(':') || user.contains("${") || password.contains("${") {
+        return Err(refused("password_unusable"));
+      }
+    }
+    let hostnames = self.hostname.iter().flat_map(|h| h.split(", "));
+    for hostname in hostnames {
+      let usable = match hostname.contains('*') {
+        true => hostname == "*",
+        false => aperio_config::site_rules::normalize_hostname_bind(hostname).is_some(),
+      };
+      if !usable {
+        return Err(refused("address_unusable"));
+      }
+    }
+    let twice: Vec<&str> = OWN_KEYS
+      .iter()
+      .filter(|k| self.settings.contains_key(**k))
+      .copied()
+      .collect();
+    if !twice.is_empty() {
+      return Err(("settings_twice".into(), twice.join(", ")));
+    }
+    Ok(())
+  }
+}
+
+/// `host:port`, as the client dials it.
+fn check_target(target: &str) -> Result<(), Refused> {
+  let usable = target.rsplit_once(':').is_some_and(|(host, port)| {
+    !host.is_empty()
+      && !target.contains(char::is_whitespace)
+      && !target.contains("://")
+      && port.parse::<u16>().is_ok_and(|p| p > 0)
   });
-  match &service.source {
-    Source::Port { port } => entry["target"] = json!(format!("http://localhost:{port}")),
-    Source::Folder { path } => entry["serve"] = json!(path),
-  }
-  if let Some(hostname) = &service.hostname {
-    entry["hostname"] = json!(hostname);
-  }
-  entry
+  usable.then_some(()).ok_or_else(|| refused("port_missing"))
 }
 
-/// What the client would refuse the whole file over, so that one service
-/// cannot take the others down with it. The words are keys the window
-/// translates.
-fn check(service: &Service) -> Result<(), String> {
-  if service.title.is_empty() {
-    return Err("title_missing".into());
+fn check_secret(secret: &Option<String>) -> Result<(), Refused> {
+  match secret {
+    Some(s) if s.contains("${") => Err(refused("secret_unusable")),
+    _ => Ok(()),
   }
-  match &service.source {
-    Source::Port { port: 0 } => return Err("port_missing".into()),
-    Source::Folder { path } if !Path::new(path).is_dir() => return Err("folder_missing".into()),
-    _ => {}
-  }
-  if let Visitors::Password { user, password } = &service.visitors {
-    if user.trim().is_empty() || password.is_empty() {
-      return Err("password_missing".into());
-    }
-    // The first colon ends the user name, and `${...}` in a configuration
-    // names an environment variable.
-    if user.contains(':') || user.contains("${") || password.contains("${") {
-      return Err("password_unusable".into());
-    }
-  }
-  if let Some(hostname) = &service.hostname
-    && (hostname.contains('*')
-      || aperio_config::site_rules::normalize_hostname_bind(hostname).is_none())
-  {
-    return Err("address_unusable".into());
-  }
-  Ok(())
 }
 
-/// The hostname in what was pasted, which may be a whole address.
-fn host_of(raw: &str) -> String {
-  let raw = raw.trim();
-  let rest = raw.split_once("://").map_or(raw, |(_, rest)| rest);
-  let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-  let host = host.split_once(':').map_or(host, |(host, _)| host);
-  host.trim_end_matches('.').to_ascii_lowercase()
+/// A key for something called `title` that is not `taken`.
+fn free_id(title: &str, taken: impl Fn(&str) -> bool) -> String {
+  // Room for the number below, inside what the client accepts.
+  let base: String = aperio_config::slug(title)
+    .chars()
+    .take(aperio_config::MAX_NAME_LEN - 8)
+    .collect();
+  (1..)
+    .map(|n| match n {
+      1 => base.clone(),
+      n => format!("{base}_{n}"),
+    })
+    .find(|id| !taken(id))
+    .unwrap_or(base)
+}
+
+/// Some bits nobody else has. The standard library seeds its hash maps with
+/// what the system calls random, which is all this needs.
+fn chance() -> u64 {
+  use std::hash::{BuildHasher, Hasher};
+  std::hash::RandomState::new().build_hasher().finish()
+}
+
+/// The hostnames in what was pasted, which may be whole addresses.
+fn hosts_of(raw: &str) -> Vec<String> {
+  let mut hosts = Vec::new();
+  for one in raw.split([',', '\n']).map(str::trim) {
+    let rest = one.split_once("://").map_or(one, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.split_once(':').map_or(host, |(host, _)| host);
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if !host.is_empty() && !hosts.contains(&host) {
+      hosts.push(host);
+    }
+  }
+  hosts
 }
 
 /// The server's address out of what was pasted: a bare name, or a page of its
 /// dashboard. Encrypted unless `http://` was written or it is this computer.
-pub fn server_url(raw: &str) -> Result<String, String> {
+pub fn server_url(raw: &str) -> Result<String, Refused> {
   let raw = raw.trim();
   if raw.is_empty() {
-    return Err("server_missing".into());
+    return Err(refused("server_missing"));
   }
   let with_scheme = if raw.contains("://") {
     raw.to_string()
@@ -301,13 +394,13 @@ pub fn server_url(raw: &str) -> Result<String, String> {
   } else {
     format!("https://{raw}")
   };
-  let url = tauri::Url::parse(&with_scheme).map_err(|_| "server_unusable".to_string())?;
+  let url = tauri::Url::parse(&with_scheme).map_err(|_| refused("server_unusable"))?;
   let scheme = match url.scheme() {
     "https" | "wss" => "https",
     "http" | "ws" => "http",
-    _ => return Err("server_unusable".into()),
+    _ => return Err(refused("server_unusable")),
   };
-  let host = url.host_str().ok_or("server_unusable")?;
+  let host = url.host_str().ok_or_else(|| refused("server_unusable"))?;
   Ok(match url.port() {
     Some(port) => format!("{scheme}://{host}:{port}"),
     None => format!("{scheme}://{host}"),
@@ -349,4 +442,4 @@ fn write_owner_only(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 #[path = "settings_tests.rs"]
-mod tests;
+pub mod tests;

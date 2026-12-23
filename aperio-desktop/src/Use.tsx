@@ -12,6 +12,8 @@ interface UseProps {
   connection: Connection | null
   /** The tunnels that are used already. */
   used: string[]
+  /** What this computer offers itself, by id. */
+  own: string[]
   onClose: () => void
 }
 
@@ -19,7 +21,7 @@ interface UseProps {
  *  the server's own. */
 const shortName = (name: string) => name.replace(/^master@/, '')
 
-export function Use({ connection, used, onClose }: UseProps) {
+export function Use({ connection, used, own, onClose }: UseProps) {
   const [picked, setPicked] = useState(connection)
   return (
     <main className="editor">
@@ -31,6 +33,7 @@ export function Use({ connection, used, onClose }: UseProps) {
       ) : (
         <Pick
           used={used}
+          own={own}
           onPick={(tunnel) =>
             setPicked({
               tunnel: tunnel.name,
@@ -47,7 +50,8 @@ export function Use({ connection, used, onClose }: UseProps) {
   )
 }
 
-function Pick({ used, onPick }: { used: string[]; onPick: (tunnel: Tunnel) => void }) {
+function Pick(props: { used: string[]; own: string[]; onPick: (tunnel: Tunnel) => void }) {
+  const { used, onPick } = props
   const [tunnels, setTunnels] = useState<Tunnel[] | null>(null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
   const look = useCallback(() => {
@@ -55,6 +59,7 @@ function Pick({ used, onPick }: { used: string[]; onPick: (tunnel: Tunnel) => vo
     setRefusal(null)
     api.sharedByOthers().then(setTunnels, (e) => setRefusal(refusalOf(e)))
   }, [])
+  const offered = tunnels?.filter((one) => !props.own.includes(one.name.replace(/^.*@/, '')))
   useEffect(look, [look])
 
   const about = (tunnel: Tunnel) => {
@@ -78,7 +83,7 @@ function Pick({ used, onPick }: { used: string[]; onPick: (tunnel: Tunnel) => vo
         </button>
       </div>
       <Problem refusal={refusal} />
-      {tunnels?.length === 0 && (
+      {offered?.length === 0 && (
         <p className="lead">
           {t(
             'There is nothing to use. Either no computer is sharing a connection right now, or your token may not use them. Whoever runs the server can allow it.',
@@ -86,7 +91,7 @@ function Pick({ used, onPick }: { used: string[]; onPick: (tunnel: Tunnel) => vo
         </p>
       )}
       <ul className="programs">
-        {tunnels?.map((tunnel) => (
+        {offered?.map((tunnel) => (
           <li key={tunnel.name}>
             <button
               type="button"
