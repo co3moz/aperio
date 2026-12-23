@@ -464,14 +464,22 @@ jobs:
       # artifacts with the gh CLI and retry a few times so a transient hiccup
       # doesn't publish a release with no assets. Each artifact lands under
       # dist-pkg/<artifact-name>/.
+      #
+      # By name, because the run holds more than the release: the Docker jobs
+      # leave a record of their build, which is no zip file and which gh gives
+      # up on. And into an empty folder every time, because gh does not write
+      # over what an attempt before it has left. 0.14.6 failed on the first and
+      # then four times on the second.
       - name: Download release assets (with retry)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p dist-pkg
           ok=0
           for attempt in 1 2 3 4 5; do
-            if gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" --dir dist-pkg; then
+            rm -rf dist-pkg
+            mkdir -p dist-pkg
+            if gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" \
+              --pattern 'pkg-*' --pattern config-schema --dir dist-pkg; then
               ok=1
               echo "Downloaded artifacts on attempt ${attempt}"
               break
