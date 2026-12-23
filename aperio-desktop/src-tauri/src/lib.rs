@@ -195,11 +195,16 @@ pub fn run() {
     })
     .build(tauri::generate_context!())
     .expect("the window could not be built")
-    .run(|handle, event| {
-      if let tauri::RunEvent::Exit = event
-        && let Some(app) = handle.try_state::<App>()
-      {
-        app.stop();
+    .run(|handle, event| match event {
+      tauri::RunEvent::Exit => {
+        if let Some(app) = handle.try_state::<App>() {
+          app.stop();
+        }
       }
+      // A click on the icon in the Dock, which on a Mac is how somebody gets
+      // back to a window they closed.
+      #[cfg(target_os = "macos")]
+      tauri::RunEvent::Reopen { .. } => show_window(handle),
+      _ => {}
     });
 }

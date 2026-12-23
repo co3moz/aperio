@@ -49,6 +49,7 @@ Needs Rust, Node, and what [Tauri asks for](https://v2.tauri.app/start/prerequis
 npm install --legacy-peer-deps
 npm run dev      # the app, with the page reloading as it is edited
 npm run build    # the installer, in the target directory under release/bundle
+npm run build:mac  # on a Mac: a .dmg for Apple's processors and Intel's
 npm test         # the page's sentences and their translations
 ```
 
@@ -70,8 +71,12 @@ that is run from its folder takes one as its argument:
 
 - Nothing is signed. Windows warns before the installer runs, and security
   software may hold a program it has never seen for a while at its first start.
-- Only a release builds it: CI neither compiles nor tests it on a push. It has
-  not been run on a Mac.
+- Only a release builds it: CI neither compiles nor tests it on a push.
+- No release has it for the Mac yet. The `Chore` workflow builds a `.dmg` from
+  its Run button (`desktop_mac`), installs it and uses it with
+  `scripts/try-mac.sh`, and keeps the `.dmg` and pictures of the screen. The
+  signature is an empty one, so macOS refuses the app at first: System Settings,
+  Privacy & Security, Open Anyway.
 - It asks GitHub for the newest release that fits the server and offers to
   download it, and does not install it by itself.
 - Of an `aperio.yaml` it takes `services:`, `tunnels:`, `binds:`, `defaults:`,

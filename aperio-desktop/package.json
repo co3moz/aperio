@@ -6,6 +6,7 @@
     "client": "node scripts/stage-client.mjs",
     "dev": "npm run client && tauri dev",
     "build": "npm run client && tauri build",
+    "build:mac": "npm run client universal-apple-darwin && tauri build --target universal-apple-darwin",
     "web:dev": "vite",
     "web:build": "tsc -b && vite build",
     "test": "vitest run"

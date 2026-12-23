@@ -23,6 +23,7 @@ import {
   type Source,
   type Status,
 } from './api.ts'
+import { copyText } from './copy.ts'
 import { t } from './i18n.ts'
 import { BOUNCE, Press, Reveal, Sheet, Sparks, Swap, Ticker } from './moves.tsx'
 import { Caution, Confirm, Problem, Switch } from './parts.tsx'
@@ -301,7 +302,7 @@ function Address(props: {
 
   if (!address) return <p className="address waiting shimmer">{props.waiting}</p>
   const [first = '', ...more] = address.split(', ')
-  const copy = () => navigator.clipboard.writeText(first).then(() => setCopied(true))
+  const copy = () => copyText(first).then(() => setCopied(true))
   return (
     <motion.div
       className="address"

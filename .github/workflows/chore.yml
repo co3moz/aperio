@@ -3,7 +3,7 @@ name: Chore
 # The by-hand jobs, in one place. Three workflows used to live here as three
 # files, each with its own Run button, its own schedule and its own paths
 # filter, and none of them a gate: the conformance suite, the memory soak
-# and the mutation sweep. They share
+# and the mutation sweep. A trial of the app for the Mac joined them. They share
 # nothing at runtime, which is exactly why they can share a file: each is a
 # job below, picked by a checkbox on the Run button, and skipping one costs
 # nothing.
@@ -37,6 +37,10 @@ on:
       files:
         description: "Mutants: restrict to these files (glob, default: the scoped set in .cargo/mutants.toml)"
         default: ""
+      desktop_mac:
+        description: "Aperio Desktop for the Mac: build the .dmg, install it and use it"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,6 +49,83 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # Aperio Desktop for the Mac.
+  #
+  # Only a Mac builds it, and nobody here sits at one. So this builds the
+  # .dmg, and then installs and uses the app in it by itself
+  # (aperio-desktop/scripts/try-mac.sh), with pictures of the screen for
+  # somebody to look at. The .dmg is what to try by hand afterwards. No
+  # release has it yet.
+  desktop-mac:
+    name: Aperio Desktop for the Mac
+    if: ${{ inputs.desktop_mac }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          components: clippy
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            aperio-desktop/src-tauri
+
+      # The peer dependencies of vitest are more than npm can sort out.
+      - name: Build the .dmg
+        working-directory: aperio-desktop
+        run: |
+          npm ci --legacy-peer-deps
+          npm test
+          npm run build:mac
+
+      # Before the tests and the trial, for whoever wants to see it fail.
+      - name: Upload the .dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: aperio-desktop-mac
+          path: aperio-desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Test the app's code on a Mac
+        working-directory: aperio-desktop/src-tauri
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Build a server to use it with
+        run: cargo build --locked -p aperio-server --features aperio-server/vendored-openssl
+
+      - name: Install the app and use it
+        run: |
+          aperio-desktop/scripts/try-mac.sh \
+            aperio-desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg \
+            target/debug/aperio-server \
+            pictures
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aperio-desktop-mac-pictures
+          path: pictures
+          if-no-files-found: warn
+          retention-days: 14
+
   # ---------------------------------------------------------------------------
   # Conformance: an external suite, run against the product rather than written
   # for it.
