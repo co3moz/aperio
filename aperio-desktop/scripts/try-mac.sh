@@ -69,11 +69,15 @@ SWIFT
 swiftc -o "$work/look" "$work/look.swift"
 windows() { [ "$("$work/look" | cut -d' ' -f1)" = "$1" ]; }
 
+install_app() {
+  hdiutil attach -quiet -nobrowse -mountpoint "$work/mount" "$dmg"
+  rm -rf "$app"
+  cp -R "$work/mount/Aperio.app" /Applications/
+  hdiutil detach -quiet "$work/mount"
+}
+
 say 'Installing it'
-hdiutil attach -quiet -nobrowse -mountpoint "$work/mount" "$dmg"
-rm -rf "$app"
-cp -R "$work/mount/Aperio.app" /Applications/
-hdiutil detach -quiet "$work/mount"
+install_app
 for program in aperio-desktop aperio-client; do
   kinds=$(lipo -archs "$app/Contents/MacOS/$program")
   echo "$program: $kinds"
@@ -84,26 +88,6 @@ for program in aperio-desktop aperio-client; do
 done
 codesign --verify --deep --strict "$app" || fail 'the signature does not hold'
 "$app/Contents/MacOS/aperio-client" --version
-
-say 'What a Mac says to somebody who downloaded it'
-# Nothing is notarized yet, so it refuses. The picture is of the words it has
-# for that, which are what the documentation has to prepare people for.
-spctl --status || true
-spctl --assess --verbose=4 --type execute "$app" || true
-codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|flags|Identifier' || true
-xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
-# Not waited for: it comes back when somebody has answered, which is nobody.
-open "$app" &
-opening=$!
-sleep 8
-picture 0-downloaded
-echo "windows of the app: $("$work/look")"
-kill "$opening" 2>/dev/null || true
-wait "$opening" 2>/dev/null || true
-killall CoreServicesUIAgent 2>/dev/null || true
-pkill -9 -f "$app/Contents/MacOS/aperio-desktop" || true
-xattr -cr "$app"
-wait_for 'nothing of it is left' no_client
 
 say 'A server, and something to share'
 printf 'from the mac' >"$work/site/index.html"
@@ -186,5 +170,24 @@ if command -v brew >/dev/null; then
   wait_for 'nothing of it runs any more' no_client
   brew untap aperio/trial >/dev/null
 fi
+
+# The last thing here, because it leaves the Mac with a question nobody answers.
+say 'What a Mac says to somebody who downloaded it'
+# Nothing is notarized yet, so it refuses. The pictures are of the words it has
+# for that and of the way out, which the documentation has to prepare people
+# for.
+install_app
+spctl --assess --verbose=4 --type execute "$app" || true
+codesign --display --verbose=2 "$app" 2>&1 | grep -E 'Signature|flags|Identifier' || true
+xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
+# Not waited for: it comes back when somebody has answered.
+open "$app" &
+sleep 8
+picture 5-downloaded
+osascript -e 'tell application "System Events" to click button "Done" of window 1 of process "CoreServicesUIAgent"' || true
+sleep 1
+open 'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security' &
+sleep 8
+picture 6-settings
 
 say 'It works'
