@@ -26,7 +26,7 @@ import { useBusy } from './busy.tsx'
 import { ConnectionCard, OfferCard, ServiceCard } from './Cards.tsx'
 import { t } from './i18n.ts'
 import { Logo } from './Logo.tsx'
-import { BOUNCE, Cascade, Entries, Press, Reveal, Step } from './moves.tsx'
+import { BOUNCE, Cascade, Entries, Press, Reveal, SPRING, Step } from './moves.tsx'
 import { Choice, Problem } from './parts.tsx'
 
 interface HomeProps {
@@ -169,11 +169,7 @@ function Header({ account, accounts, ...props }: HomeProps) {
   return (
     <header>
       <div className="bar">
-        <motion.span
-          className="logo"
-          whileHover={{ rotate: 360, scale: 1.1 }}
-          transition={{ duration: 0.7 }}
-        >
+        <motion.span className="logo" whileHover={{ scale: 1.15 }} transition={SPRING}>
           <Logo size={30} />
         </motion.span>
         <Press

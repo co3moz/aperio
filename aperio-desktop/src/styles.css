@@ -608,7 +608,12 @@ legend {
 .logo {
   display: inline-flex;
   color: var(--green);
-  filter: drop-shadow(0 0 10px var(--glow));
+  filter: drop-shadow(0 0 8px var(--glow));
+  transition: filter 0.35s;
+}
+
+.logo:hover {
+  filter: drop-shadow(0 0 7px var(--green)) drop-shadow(0 0 20px var(--green));
 }
 
 .server {
