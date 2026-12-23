@@ -6,25 +6,29 @@ use crate::store::tokens::TokenSpec;
 use crate::test_support::{json_body, master_token_headers, mock_client, test_peer, test_state};
 use aperio_config::expose_policy::ExposeAllocation;
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 const HERE: &str = "127.0.0.1";
 
-/// Some ports in a row that nothing on this machine listens on.
+/// Some ports in a row that nothing on this machine listens on, at this
+/// address or at all of them: a port of the second kind can look free at the
+/// first. No two tests of a run are given the same ones, and another run at the
+/// same time starts looking somewhere else.
 fn free_ports(count: u16) -> u16 {
-  for first in (20_000..32_000).step_by(count as usize) {
-    let free = (first..first + count).all(|p| {
-      std::net::TcpListener::bind((HERE, p)).is_ok() && std::net::UdpSocket::bind((HERE, p)).is_ok()
-    });
-    if free && first % 1000 >= u16::from(rand_byte()) {
+  static NEXT: std::sync::OnceLock<AtomicU32> = std::sync::OnceLock::new();
+  let next = NEXT.get_or_init(|| AtomicU32::new(uuid::Uuid::new_v4().as_fields().0 % 11_000));
+  let is_free = |p: u16| {
+    ["0.0.0.0", HERE].iter().all(|at| {
+      std::net::TcpListener::bind((*at, p)).is_ok() && std::net::UdpSocket::bind((*at, p)).is_ok()
+    })
+  };
+  for _ in 0..1000 {
+    let first = 20_100 + (next.fetch_add(count.into(), Ordering::Relaxed) % 11_000) as u16;
+    if (first..first + count).all(is_free) {
       return first;
     }
   }
   panic!("no {count} free ports in a row");
-}
-
-/// So that tests running at once look in different places.
-fn rand_byte() -> u8 {
-  uuid::Uuid::new_v4().as_bytes()[0]
 }
 
 /// The organization's ports, for both protocols, `count` from `first` on.
