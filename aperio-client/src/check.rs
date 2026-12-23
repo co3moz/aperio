@@ -221,6 +221,12 @@ pub(crate) async fn run_check(settings: &ClientSettings, config: Option<&str>) -
                credentialed callers); configure the token to compare"
                 .to_string(),
             ),
+            // A server that knows the token tells it. One from before it did
+            // is caught by the handshake below, which names both releases.
+            None => warn(
+              "release",
+              "not reported, which is what a server answers a token it does not know".to_string(),
+            ),
             announced => match aperio_config::pairing::check(
               env!("CARGO_PKG_VERSION"),
               aperio_config::pairing::Side::Client,
