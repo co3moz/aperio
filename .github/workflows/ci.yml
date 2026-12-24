@@ -1,10 +1,27 @@
 name: CI
 
+# A push that changes nothing but these documents starts no run. One other file
+# in it is enough to start everything. The tests that read documents (links,
+# the changelog, the reference page) are Rust tests, so for such a push they
+# run on the computer of whoever makes it, and here with the next change of
+# code. Keep both lists the same.
 on:
   push:
     branches: ["feature/**", "main", "master"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/images/**"
+      - "docs/assets/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "LICENSE"
   pull_request:
     branches: ["main", "master"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/images/**"
+      - "docs/assets/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "LICENSE"
 
 env:
   CARGO_TERM_COLOR: always

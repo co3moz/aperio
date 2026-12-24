@@ -5,7 +5,7 @@ These rules apply to all future work in this repository.
 ## Git & Commits
 1. **Never push.** Do not run `git push` under any circumstances.
 2. **Commit after completing work**, but do **not** add co-author trailers (no `Co-Authored-By`) or any similar attribution tags to commit messages.
-3. **Git Flow:** start every requested change on a `feature/<slug>` branch and keep its commits there, never commit directly to `master`. `ci.yml` must run on pushes to `feature/**` and on pull requests to the protected branches. Use one commit per task, and separate multiple tasks into separate commits.
+3. **Git Flow:** start every requested change on a `feature/<slug>` branch and keep its commits there, never commit directly to `master`. `ci.yml` must run on pushes to `feature/**` and on pull requests to the protected branches. The exception is a push that changes documents alone (its `paths-ignore`: every `.md`, the pictures of the docs, the issue templates, `LICENSE`), which starts no run. Tests read those documents, so run `cargo test -p aperio-config` before committing one, and `cargo test --workspace` when it is a page that a test of the server names (`docs/reference.md`, `02`, `06`, `07`, `10`): nothing else checks them until the next change of code. Use one commit per task, and separate multiple tasks into separate commits.
 
 ## Verification
 4. Do **not** run preview-style checks. Prioritize the project's existing checks instead: `build`, `clippy`, `fmt`, and the `e2e` tests.
