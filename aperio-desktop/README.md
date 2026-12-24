@@ -6,7 +6,8 @@ to something here, such as a database or a game, or connect to
 [theirs](../docs/05-traffic-and-tunnels.md#part-2-private-tcpudp-tunnels). What
 is shared can have a [public port](../docs/05-traffic-and-tunnels.md#public-listeners)
 too, for people without Aperio. It takes over an `aperio.yaml` that is there
-already. The installers for Windows and the Mac are with every
+already. It is in the [Microsoft Store](https://apps.microsoft.com/detail/9PHGPJ27J3FF),
+and the installers for Windows and the Mac are with every
 [release](https://github.com/co3moz/aperio/releases/latest).
 
 It does not tunnel anything itself. `aperio-client` comes with it and runs
@@ -85,8 +86,9 @@ run that script on a computer you want to keep as it is.
 
 ## Not there yet
 
-- Nothing is signed. Windows warns before the installer runs, and security
-  software may hold a program it has never seen for a while at its first start.
+- The installers are not signed, only the Store's copy is. Windows warns before
+  the installer runs, and security software may hold a program it has never seen
+  for a while at its first start.
 - Only a release builds it: CI neither compiles nor tests it on a push. For the
   Mac there is a trial besides, the `desktop_mac` box of the `Chore` workflow's
   Run button. It installs the `.dmg` and uses it with `scripts/try-mac.sh`, once

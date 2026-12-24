@@ -4,6 +4,12 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Added
+
+- **Aperio Desktop is in the Microsoft Store.** [Get it there](https://apps.microsoft.com/detail/9PHGPJ27J3FF) on Windows 10 (version 2004) or later: Microsoft signs that copy, so Windows does not ask before it runs, and the Store keeps it up to date. The installer stays with every release.
+
 ## [0.14.7] - 2026-12-23
 
 ### Added
