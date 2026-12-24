@@ -45,7 +45,7 @@ wait_for() {
 
 shared() { [ "$(curl -s -m 2 -H 'Host: mac.lab.test' "http://127.0.0.1:$port/")" = 'from the mac' ]; }
 not_shared() { ! shared; }
-no_client() { ! pgrep -f "$app/Contents/MacOS/aperio-client" >/dev/null; }
+nothing_runs() { ! pgrep -f "$app/Contents/MacOS/" >/dev/null; }
 
 # How many windows of the app are on the screen, and where the first one is.
 # The system tells anybody whose they are, and only their titles take a
@@ -78,16 +78,15 @@ install_app() {
 
 say 'Installing it'
 install_app
-for program in aperio-desktop aperio-client; do
-  kinds=$(lipo -archs "$app/Contents/MacOS/$program")
-  echo "$program: $kinds"
-  case "$kinds" in
-    *x86_64*arm64* | *arm64*x86_64*) ;;
-    *) fail "$program does not run on every Mac" ;;
-  esac
-done
+[ "$(ls "$app/Contents/MacOS")" = aperio-desktop ] || fail 'there is more than one program in it'
+kinds=$(lipo -archs "$app/Contents/MacOS/aperio-desktop")
+echo "it is for: $kinds"
+case "$kinds" in
+  *x86_64*arm64* | *arm64*x86_64*) ;;
+  *) fail 'it does not run on every Mac' ;;
+esac
 codesign --verify --deep --strict "$app" || fail 'the signature does not hold'
-"$app/Contents/MacOS/aperio-client" --version
+"$app/Contents/MacOS/aperio-desktop" client --version || fail 'it is not the client too'
 
 say 'A server, and something to share'
 printf 'from the mac' >"$work/site/index.html"
@@ -133,7 +132,7 @@ shared || fail 'the link stopped what was shared'
 
 say 'Quitting it'
 osascript -e 'tell application "Aperio" to quit' || fail 'it does not take being asked to quit'
-wait_for 'its clients are gone' no_client
+wait_for 'nothing of it runs any more' nothing_runs
 wait_for 'the folder is not shared any more' not_shared
 
 if command -v brew >/dev/null; then
@@ -167,7 +166,7 @@ if command -v brew >/dev/null; then
   picture 4-brew
   brew uninstall --cask aperio/trial/aperio || fail 'brew does not remove it'
   [ ! -e "$app" ] || fail 'the app is still there'
-  wait_for 'nothing of it runs any more' no_client
+  wait_for 'nothing of it runs any more' nothing_runs
   brew untap aperio/trial >/dev/null
 fi
 

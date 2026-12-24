@@ -36,14 +36,14 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "externalBin": ["binaries/aperio-client"],
     "publisher": "co3moz",
     "copyright": "MIT",
     "shortDescription": "Share what runs on this computer through your Aperio server",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English", "Turkish"]
+        "languages": ["English", "Turkish"],
+        "installerHooks": "installer.nsh"
       }
     }
   }

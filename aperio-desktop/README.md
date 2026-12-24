@@ -10,10 +10,13 @@ already. It is in the [Microsoft Store](https://apps.microsoft.com/detail/9PHGPJ
 and the installers for Windows and the Mac are with every
 [release](https://github.com/co3moz/aperio/releases/latest).
 
-It does not tunnel anything itself. `aperio-client` comes with it and runs
-beside it, for every server three of them: one for the websites, one for the
-connections it offers and one for the ones it uses, so that a change to one
-leaves the others alone. The window writes their configurations, tells them to
+The client is in the same program. Started as `aperio-desktop client`, it is
+`aperio-client` with that one's command line and no window, and the window runs
+it that way, for every server up to three of them: one for the websites, one for
+the connections it offers and one for the ones it uses, so that a change to one
+leaves the others alone. They stay until there is nothing left for them to do.
+What takes only an answer, such as whether a server takes a token, starts none:
+security software may look at a program again every time it is started. The window writes their configurations, tells them to
 read them again and shows what they report
 ([`--events`](../docs/02-configuration.md#running-the-client-from-another-program)).
 
@@ -26,7 +29,7 @@ read them again and shows what they report
 | `src-tauri/src/app.rs` | What is set up, for every server |
 | `src-tauri/src/session.rs` | What runs for one of them |
 | `src-tauri/src/link.rs` | The `aperio://` links with which the dashboard signs the app in |
-| `src-tauri/src/engine.rs` | Starts, reloads and stops the client |
+| `src-tauri/src/engine.rs` | Starts, reloads and stops the client, and asks what needs none |
 | `src-tauri/src/settings.rs` | What was set up. `settings/plan.rs` is the configurations it means, `settings/import.rs` reads one |
 | `src-tauri/src/status.rs` | The client's events, as the state of each card |
 | `src-tauri/src/ports.rs` | The programs of this computer that can be shared |
@@ -37,8 +40,9 @@ for each server under `servers/`, and also run from a terminal:
 `aperio-client --config aperio.yaml` and `aperio-client --config tunnels.yaml`
 share, and `aperio-client --config binds.yaml bind` uses.
 
-A change is tried with `aperio-client check --config-only` before it is kept, so
-a setting the client does not take never reaches one that is running. The forms
+A change is tried the way `aperio-client check --config-only` does it before it
+is kept, so a setting the client does not take never reaches one that is
+running. The forms
 for a service's settings come from the client's own schema, by way of the
 dashboard's snapshot of it, and what they have no field for is edited as YAML.
 

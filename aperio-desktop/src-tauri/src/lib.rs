@@ -1,7 +1,7 @@
 //! The Aperio desktop app: a window for people who do not use a terminal.
 //!
-//! It keeps what was set up ([`settings`]), runs `aperio-client` with it
-//! ([`engine`]), once a server ([`session`]) and for every kind of work, and
+//! It keeps what was set up ([`settings`]), runs the client with it, which is
+//! this program too ([`engine`]), once a server ([`session`]) and for every kind of work, and
 //! shows how that goes ([`status`]). The window itself is the web page in
 //! `../src`, and what it can ask for are the [`commands`].
 
@@ -15,6 +15,8 @@ mod session;
 mod settings;
 mod status;
 mod store;
+
+pub use engine::CLIENT;
 
 use app::App;
 use std::path::PathBuf;

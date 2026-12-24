@@ -199,6 +199,10 @@ jobs:
       - name: Audit dependencies
         run: cargo audit
 
+      # A workspace and a lockfile of its own, and the client is in there.
+      - name: Audit the dependencies of Aperio Desktop
+        run: cargo audit --file aperio-desktop/src-tauri/Cargo.lock
+
   deny:
     name: Licenses, Sources & Bans
     runs-on: ubuntu-24.04

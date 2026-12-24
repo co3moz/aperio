@@ -48,7 +48,7 @@ fn open(tunnel: &str) -> Ask {
 async fn a_port_is_asked_for_and_its_address_is_said() {
   let body = r#"{"tunnel":"my/game","protocol":"tcp","port":25565,"listening":true}"#;
   let (url, asked) = server(200, body).await;
-  let Ok(Event::Exposed { expose }) = carry_out(&settings(&url), &open("my/game")).await else {
+  let Ok(Event::Exposed { expose }) = answer(&settings(&url), &open("my/game")).await else {
     panic!("not exposed");
   };
   assert_eq!(
@@ -68,7 +68,7 @@ async fn a_port_is_asked_for_and_its_address_is_said() {
 async fn the_name_to_tell_visitors_goes_before_the_servers() {
   let body = r#"[{"tunnel":"a","protocol":"udp","port":1,"advertised_host":"play.example.com","listening":false,"error":"in use"}]"#;
   let (url, _) = server(200, body).await;
-  let event = carry_out(&settings(&url), &Ask::List).await.unwrap();
+  let event = answer(&settings(&url), &Ask::List).await.unwrap();
   assert_eq!(
     sentence(&event),
     "a  play.example.com:1 (udp), not open: in use\n"
@@ -82,7 +82,7 @@ async fn a_refusal_keeps_the_servers_word_for_it() {
     r#"{"code":"expose_taken","message":"port 1 is in use"}"#,
   )
   .await;
-  let refused = carry_out(&settings(&url), &open("a")).await.unwrap_err();
+  let refused = answer(&settings(&url), &open("a")).await.unwrap_err();
   let taken = Refusal::Expose("expose_taken".into(), "port 1 is in use".into());
   assert_eq!(refused, taken);
 }

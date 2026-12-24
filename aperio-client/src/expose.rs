@@ -36,7 +36,7 @@ pub(crate) struct Exposed {
 
 /// What the server answered instead of doing it.
 #[derive(Debug, PartialEq)]
-enum Refusal {
+pub(crate) enum Refusal {
   /// It did not get as far as the port.
   Connection(Reason, String),
   /// By its own word for why, one of `aperio_config::expose::ExposeRefusal`.
@@ -46,9 +46,18 @@ enum Refusal {
 /// The word for a server that knows nothing of this.
 pub(crate) const UNSUPPORTED: &str = "expose_unsupported";
 
+impl From<Refusal> for Event {
+  fn from(refusal: Refusal) -> Event {
+    match refusal {
+      Refusal::Connection(reason, message) => crate::events::refused(reason, message),
+      Refusal::Expose(reason, message) => Event::ExposeRefused { reason, message },
+    }
+  }
+}
+
 /// Asks, says what came of it, and returns whether it was done.
 pub(crate) async fn run(settings: &ClientSettings, ask: &Ask, events: bool) -> bool {
-  match (carry_out(settings, ask).await, events) {
+  match (answer(settings, ask).await, events) {
     (Ok(event), true) => {
       emit(|| event);
       true
@@ -58,15 +67,7 @@ pub(crate) async fn run(settings: &ClientSettings, ask: &Ask, events: bool) -> b
       true
     }
     (Err(refusal), true) => {
-      emit(|| match refusal {
-        Refusal::Connection(reason, message) => Event::Refused {
-          services: Vec::new(),
-          reason,
-          message,
-          server_version: None,
-        },
-        Refusal::Expose(reason, message) => Event::ExposeRefused { reason, message },
-      });
+      emit(|| refusal.into());
       false
     }
     (Err(Refusal::Connection(_, message) | Refusal::Expose(_, message)), false) => {
@@ -76,7 +77,7 @@ pub(crate) async fn run(settings: &ClientSettings, ask: &Ask, events: bool) -> b
   }
 }
 
-async fn carry_out(settings: &ClientSettings, ask: &Ask) -> Result<Event, Refusal> {
+pub(crate) async fn answer(settings: &ClientSettings, ask: &Ask) -> Result<Event, Refusal> {
   let unreachable = |e: String| Refusal::Connection(Reason::Unreachable, e);
   let server = settings.server.as_deref().unwrap_or_default();
   let token = settings.token.as_deref().unwrap_or_default().trim();

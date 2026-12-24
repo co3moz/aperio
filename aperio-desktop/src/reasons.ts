@@ -34,7 +34,7 @@ export const REASONS: Record<string, string> = {
   settings_unusable: 'These settings cannot be used.',
   // From the app.
   client_ended: 'Aperio stopped unexpectedly and is starting again.',
-  client_broken: 'Part of this app is missing. Installing it again should fix it.',
+  client_broken: 'This app could not start a part of itself. Security software may be holding it back.',
   server_missing: 'Enter the address of your server.',
   server_unusable: 'That is not an address. It looks like aperio.example.com.',
   token_missing: 'Enter your token.',

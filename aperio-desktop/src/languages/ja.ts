@@ -287,8 +287,8 @@ export const ja: Record<string, string> = {
   'This file cannot be read.': 'このファイルを読み取れません。',
   'Aperio stopped unexpectedly and is starting again.':
     'Aperio が予期せず停止したため、再起動しています。',
-  'Part of this app is missing. Installing it again should fix it.':
-    'アプリの一部が見つかりません。インストールし直すと直るはずです。',
+  'This app could not start a part of itself. Security software may be holding it back.':
+    'アプリの一部を起動できませんでした。セキュリティソフトが止めている可能性があります。',
   'Enter the address of your server.': 'サーバーのアドレスを入力してください。',
   'That is not an address. It looks like aperio.example.com.':
     'アドレスではありません。aperio.example.com のように入力します。',

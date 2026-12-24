@@ -47,7 +47,7 @@ fn what_is_shared_without_its_program_is_asleep() {
 fn session(name: &str) -> (Session, std::path::PathBuf) {
   let dir = std::env::temp_dir().join(format!("aperio-session-{name}-{}", std::process::id()));
   let place = Place {
-    client: dir.join("no-such-client"),
+    program: dir.join("no-such-client"),
     dir: dir.clone(),
     home: dir.join("client"),
     log: crate::log::Log::new(dir.join("log.txt")),

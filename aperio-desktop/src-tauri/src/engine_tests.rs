@@ -1,9 +1,10 @@
-//! Running the client: what is read out of its last words, and what a card
-//! says when there is no client to run. The rest needs the real one and is
-//! tried with it.
+//! Running the client: what is read out of its last words, what a card says
+//! when it cannot be started, and that a question is answered without one.
+//! The rest needs a client that runs and is tried with it.
 
 use super::*;
 use crate::status::Status;
+use std::path::Path;
 
 #[test]
 fn the_reason_a_client_ended_is_its_last_error() {
@@ -20,7 +21,7 @@ fn the_reason_a_client_ended_is_its_last_error() {
 
 fn place(dir: &Path) -> Place {
   Place {
-    client: dir.join("no-such-client"),
+    program: dir.join("no-such-program"),
     dir: dir.to_path_buf(),
     home: dir.join("client"),
     log: Log::new(dir.join("log.txt")),
@@ -41,12 +42,10 @@ fn plan() -> Plan {
 }
 
 #[test]
-fn a_missing_client_is_said_on_the_card() {
+fn a_client_that_cannot_be_started_is_said_on_the_card() {
   let dir = std::env::temp_dir().join(format!("aperio-engine-{}", std::process::id()));
-  let server = plan().server;
   for job in [Job::Share, Job::Offer, Job::Use] {
     let engine = Engine::new(job, place(&dir), Box::new(|_| {}));
-    assert_eq!(engine.check(&plan()).unwrap_err().0, "client_broken");
     engine.apply(Some(plan())).unwrap();
     let board = engine.board();
     assert!(
@@ -54,15 +53,53 @@ fn a_missing_client_is_said_on_the_card() {
       "{board:?}"
     );
     assert!(dir.join(job.config()).exists());
-    let answers = [
-      engine.try_server(&server).unwrap_err(),
-      engine.shared_by_others(&server).unwrap_err(),
-      engine.close_port(&server, "game").unwrap_err(),
-    ];
-    assert!(answers.iter().all(|(reason, _)| reason == "client_broken"));
     // There is nobody to ask, and no waiting for them.
     assert!(engine.requests().is_null());
   }
+  std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// There is no program to start in these, so whoever answers is in here.
+#[test]
+fn a_question_takes_no_client() {
+  let dir = std::env::temp_dir().join(format!("aperio-engine-ask-{}", std::process::id()));
+  let engine = Engine::new(Job::Share, place(&dir), Box::new(|_| {}));
+  let of = |yaml: &str| Plan {
+    yaml: yaml.into(),
+    ..plan()
+  };
+  let good = "services: {shop: {hostname: shop.example.com, target: 'http://localhost:3000'}}";
+  engine.check(&of(good)).unwrap();
+  let (reason, message) = engine
+    .check(&of("services: {shop: {targett: 3000}}"))
+    .unwrap_err();
+  assert_eq!(reason, "settings_unusable");
+  assert!(message.contains("targett"), "{message}");
+  // Nobody has written the file it was asked with, and nobody finds it.
+  assert!(!message.contains("check-share"), "{message}");
+  assert!(!dir.join("check-share.yaml").exists());
+
+  let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  let server = Server {
+    url: format!("http://{}", nobody.local_addr().unwrap()),
+    ..plan().server
+  };
+  drop(nobody);
+  let public = Public {
+    port: Some(25565),
+    ..Public::default()
+  };
+  let answers = [
+    engine.try_server(&server).unwrap_err(),
+    engine.shared_by_others(&server).unwrap_err(),
+    engine.open_port(&server, "game", &public).unwrap_err(),
+    engine.close_port(&server, "game").unwrap_err(),
+  ];
+  assert!(
+    answers.iter().all(|(reason, _)| reason == "unreachable"),
+    "{answers:?}"
+  );
+  assert_eq!(engine.server_release(&server), None);
   std::fs::remove_dir_all(&dir).unwrap();
 }
 

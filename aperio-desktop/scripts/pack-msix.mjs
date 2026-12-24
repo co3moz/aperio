@@ -41,9 +41,7 @@ const assets = join(stage, 'Assets')
 rmSync(work, { recursive: true, force: true })
 mkdirSync(assets, { recursive: true })
 
-for (const program of ['aperio-desktop.exe', 'aperio-client.exe']) {
-  copyFileSync(join(built, program), join(stage, program))
-}
+copyFileSync(join(built, 'aperio-desktop.exe'), join(stage, 'aperio-desktop.exe'))
 copyFileSync(join(app, '../LICENSE'), join(stage, 'LICENSE.txt'))
 const manifest = readFileSync(join(tauri, 'store/AppxManifest.xml'), 'utf8')
 writeFileSync(join(stage, 'AppxManifest.xml'), manifest.replace('{version}', packageVersion))

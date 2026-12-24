@@ -214,14 +214,11 @@ jobs:
           # Only needed for the release job in this same run, keep storage low.
           retention-days: 1
 
-  # Aperio Desktop, the client with a window around it. After the binaries and
-  # not beside them: it brings the client that was just built for Windows, so
-  # that the most expensive runner does not compile it a second time, and so
-  # that both are the same file.
+  # Aperio Desktop, the client with a window around it, in one program. Its
+  # Cargo workspace is its own, so nothing of the build job is of use to it.
   desktop:
     name: Build Aperio Desktop (Windows)
     runs-on: windows-latest
-    needs: [build]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -242,21 +239,6 @@ jobs:
           Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cargo" -ErrorAction SilentlyContinue
           Add-MpPreference -ExclusionProcess "link.exe","rustc.exe","cargo.exe" -ErrorAction SilentlyContinue
 
-      - name: Download the client for Windows
-        uses: actions/download-artifact@v4
-        with:
-          name: pkg-x86_64-pc-windows-msvc
-          path: pkg
-
-      # What scripts/stage-client.mjs does on a developer's machine, with the
-      # client that is there already.
-      - name: Put the client where the app takes it from
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force aperio-desktop/src-tauri/binaries | Out-Null
-          Expand-Archive pkg/aperio-client-x86_64-pc-windows-msvc.zip -DestinationPath pkg/client
-          Copy-Item pkg/client/aperio-client.exe aperio-desktop/src-tauri/binaries/aperio-client-x86_64-pc-windows-msvc.exe
-
       # The peer dependencies of vitest are more than npm can sort out.
       - name: Build the installer
         shell: bash
@@ -265,6 +247,10 @@ jobs:
           npm ci --legacy-peer-deps
           npm test
           npx tauri build
+          # The client in it. A window would not answer.
+          said=$(timeout 60 src-tauri/target/release/aperio-desktop.exe client --version)
+          echo "$said"
+          [ "$said" = "aperio-client ${RELEASE_TAG#v}" ]
 
       # For the Microsoft Store, which signs it: somebody uploads it in Partner
       # Center. Not an asset of the release, for nobody can install it before.
@@ -298,12 +284,10 @@ jobs:
           path: dist-pkg/*
           retention-days: 1
 
-  # The same for the Mac: one .dmg for Apple's processors and Intel's, around
-  # the two clients that were just built for them.
+  # The same for the Mac: one .dmg for Apple's processors and Intel's.
   desktop-mac:
     name: Build Aperio Desktop (Mac)
     runs-on: macos-latest
-    needs: [build]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -318,36 +302,15 @@ jobs:
         with:
           node-version: 22
 
-      - name: Download the client for Apple's processors
-        uses: actions/download-artifact@v4
-        with:
-          name: pkg-aarch64-apple-darwin
-          path: pkg
-
-      - name: Download the client for Intel's
-        uses: actions/download-artifact@v4
-        with:
-          name: pkg-x86_64-apple-darwin
-          path: pkg
-
-      # What scripts/stage-client.mjs does, with the clients that are there.
-      - name: Put the clients where the app takes them from
-        run: |
-          binaries=aperio-desktop/src-tauri/binaries
-          mkdir -p "$binaries"
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            tar -xzf "pkg/aperio-client-${target}.tar.gz" -C "$binaries"
-            mv "$binaries/aperio-client" "$binaries/aperio-client-${target}"
-          done
-          lipo -create -output "$binaries/aperio-client-universal-apple-darwin" \
-            "$binaries/aperio-client-aarch64-apple-darwin" "$binaries/aperio-client-x86_64-apple-darwin"
-
       - name: Build the .dmg
         working-directory: aperio-desktop
         run: |
           npm ci --legacy-peer-deps
           npm test
           npx tauri build --target universal-apple-darwin
+          said=$(src-tauri/target/universal-apple-darwin/release/aperio-desktop client --version)
+          echo "$said"
+          [ "$said" = "aperio-client ${RELEASE_TAG#v}" ]
 
       - name: Package (.dmg)
         run: |

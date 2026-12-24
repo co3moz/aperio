@@ -346,6 +346,20 @@ pub(crate) async fn connect_ws<R>(
 where
   R: IntoClientRequest + Unpin,
 {
+  connect_ws_through(request, config, egress_proxy()).await
+}
+
+/// [`connect_ws`] through this proxy or none, whatever the process has: a
+/// program that asks more than one server ([`crate::ask`]) may reach each of
+/// them another way.
+pub(crate) async fn connect_ws_through<R>(
+  request: R,
+  config: Option<WebSocketConfig>,
+  proxy: Option<&crate::egress::EgressProxy>,
+) -> Result<(WebSocketStream<MaybeTlsStream<TcpStream>>, Response), Error>
+where
+  R: IntoClientRequest + Unpin,
+{
   let mut request = request.into_client_request()?;
   // Every tunnel dial announces this binary's release, so the server can
   // refuse a client on another minor before a socket exists.
@@ -368,7 +382,6 @@ where
   // `ip_family` and the address fallback below apply to the proxy hop, which
   // is worth knowing when an operator sets `ip_family` to dodge an
   // unreachable family and finds it applying somewhere else.
-  let proxy = egress_proxy();
   let (dial_host, dial_port) = match proxy {
     Some(proxy) => (proxy.host().to_string(), proxy.port()),
     None => (host.clone(), port),

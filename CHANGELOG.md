@@ -10,6 +10,10 @@ project follows semantic versioning per release tag.
 
 - **Aperio Desktop is in the Microsoft Store.** [Get it there](https://apps.microsoft.com/detail/9PHGPJ27J3FF) on Windows 10 (version 2004) or later: Microsoft signs that copy, so Windows does not ask before it runs, and the Store keeps it up to date. The installer stays with every release.
 
+### Changed
+
+- **Aperio Desktop is one program.** The client is part of `aperio-desktop.exe` instead of an `aperio-client.exe` beside it, and what takes only an answer starts no program any more: signing in, listing what others share, trying a changed setting, asking for a public port. Security software that looks at a program each time it is started had one to look at for every one of these. The installer takes the old file away, and the client for the command line is the same as before.
+
 ## [0.14.7] - 2026-12-23
 
 ### Added
