@@ -1,6 +1,6 @@
 [package]
 name = "aperio-server"
-version = "0.14.7"
+version = "0.14.8"
 edition = "2024"
 license = "MIT"
 # Binaries, distributed as release artifacts and container images rather than
@@ -138,7 +138,6 @@ opentelemetry-otlp = { version = "0.32", default-features = false, features = [
   "tls-roots",
 ] }
 tracing-opentelemetry = "0.33"
-opentelemetry-semantic-conventions = "0.32"
 sha1 = "0.10"
 http-body = "1"
 webauthn-rs = { version = "0.5.5", features = ["conditional-ui"] }
