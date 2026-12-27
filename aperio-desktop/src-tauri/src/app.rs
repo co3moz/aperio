@@ -1,6 +1,6 @@
 //! What is set up, for every server, and what carries it out.
 
-use crate::engine::{Place, bundled_client};
+use crate::engine::Place;
 use crate::log::Log;
 use crate::session::{AccountView, PortNews, Session};
 use crate::settings::{Account, Refused, Server, Settings, refused};
@@ -22,7 +22,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(4);
 pub struct App {
   handle: AppHandle,
   dir: PathBuf,
-  client: PathBuf,
+  /// This program, which is the client too.
+  program: PathBuf,
   settings: Mutex<Settings>,
   /// Held over a whole change, which asks the client and takes a moment. The
   /// settings can be read all the while.
@@ -48,7 +49,7 @@ impl App {
     handle.manage(App {
       handle: handle.clone(),
       settings: Mutex::new(Settings::read(&dir.join("settings.json"))),
-      client: bundled_client(&std::env::current_exe()?),
+      program: std::env::current_exe()?,
       dir,
       changing: Mutex::default(),
       sessions: Mutex::default(),
@@ -97,7 +98,7 @@ impl App {
     known.unwrap_or_else(|| {
       let url = &account.server.url;
       let place = Place {
-        client: self.client.clone(),
+        program: self.program.clone(),
         dir: self.dir.join("servers").join(&account.id),
         home: self.dir.join("client"),
         log: self.log.clone(),

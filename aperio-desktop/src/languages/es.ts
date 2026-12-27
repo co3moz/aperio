@@ -291,8 +291,8 @@ export const es: Record<string, string> = {
   'This file cannot be read.': 'No se puede leer este archivo.',
   'Aperio stopped unexpectedly and is starting again.':
     'Aperio se ha detenido de forma inesperada y se está iniciando de nuevo.',
-  'Part of this app is missing. Installing it again should fix it.':
-    'Falta una parte de esta aplicación. Volver a instalarla debería solucionarlo.',
+  'This app could not start a part of itself. Security software may be holding it back.':
+    'La aplicación no pudo iniciar una parte de sí misma. Puede que un programa de seguridad la esté bloqueando.',
   'Enter the address of your server.': 'Escriba la dirección de su servidor.',
   'That is not an address. It looks like aperio.example.com.':
     'Eso no es una dirección. Tiene esta forma: aperio.example.com.',

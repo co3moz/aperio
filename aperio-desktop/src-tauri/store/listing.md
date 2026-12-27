@@ -46,7 +46,7 @@ The type is "All Other App Types".
 
 ### Why it needs `runFullTrust`
 
-> Aperio is a desktop program (Win32) made with Tauri. It starts a program of its own that is in the package, aperio-client.exe, which keeps the connection to the user's server and serves the folders and local programs the user chooses to share. It listens on local ports for connections the user wants to use, and lists the programs that wait for connections, so that the user can pick one. It does not need administrator rights and installs no driver and no service.
+> Aperio is a desktop program (Win32) made with Tauri. It is one program, which starts itself once more in the background to keep the connection to the user's server and to serve the folders and local programs the user chooses to share. It listens on local ports for connections the user wants to use, and lists the programs that wait for connections, so that the user can pick one. It does not need administrator rights and installs no driver and no service.
 
 ### Notes for certification
 

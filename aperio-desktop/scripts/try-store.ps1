@@ -24,6 +24,14 @@ $failed = @()
 
 function Say($what) { Write-Host "`n== $what" }
 
+# The processes of the app: its clients, which are the same program started for
+# that, or the one with the window.
+function Get-Own([bool] $clients) {
+  Get-CimInstance Win32_Process -Filter "Name = 'aperio-desktop.exe'" |
+    Where-Object { ($_.CommandLine -match '\.exe"? client ') -eq $clients } |
+    ForEach-Object ProcessId
+}
+
 # One thing that is tried. The next one is tried as well when it does not work,
 # for a run of this takes long enough to learn as much from it as there is.
 function Try-It($what, [scriptblock] $how) {
@@ -131,7 +139,7 @@ Try-It 'A notification' {
   # Its window out of sight, for it says nothing to somebody who is looking.
   Add-Type -Namespace Trial -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);'
   $minimize = 6
-  [Trial.Window]::ShowWindow((Get-Process aperio-desktop).MainWindowHandle, $minimize) | Out-Null
+  [Trial.Window]::ShowWindow((Get-Process -Id (Get-Own $false)).MainWindowHandle, $minimize) | Out-Null
   Start-Sleep 1
   Use-Page 'notify'
   Start-Sleep 2
@@ -141,8 +149,10 @@ Try-It 'A notification' {
 }
 
 Try-It 'Removing it' {
-  Get-Process aperio-desktop | Stop-Process
-  Wait-For 'its clients are gone' { -not (Get-Process aperio-client -ErrorAction SilentlyContinue) }
+  # Only the window. Its clients have to notice by themselves.
+  if (-not (Get-Own $true)) { throw 'it has no client' }
+  Stop-Process -Id (Get-Own $false)
+  Wait-For 'its clients are gone' { -not (Get-Own $true) }
   Remove-AppxPackage $installed.PackageFullName
   if (Get-AppxPackage co3moz.Aperio) { throw 'it is still there' }
   Write-Host 'ok: Windows has removed it'

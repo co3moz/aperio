@@ -1,23 +1,34 @@
-//! Runs `aperio-client`, the program that does the work, beside the window.
+//! Runs the client, which does the work, beside the window.
 //!
-//! A process of its own rather than a library call: it ends itself on a
-//! configuration it cannot run, and a window must outlive that to show why.
-//! It is told what to do on stdin and says what happens on stdout
+//! The client is this same program, started once more with [`CLIENT`] as its
+//! first argument: security software looks at every program it has not seen,
+//! and one is enough. It is a process of its own all the same, for it ends
+//! itself on a configuration it cannot run, and a window must outlive that to
+//! show why. It is told what to do on stdin and says what happens on stdout
 //! (`aperio-client --events`). When this app is gone, however it went, its
 //! end of that stdin is gone too and the client stops.
 //!
 //! There is one engine for each [`Job`], so that starting to share something
-//! does not touch a connection somebody is working over.
+//! does not touch a connection somebody is working over. A client that was
+//! started stays until there is nothing left for it to do. What needs only an
+//! answer is asked without one ([`aperio_client::ask`]): security software may
+//! look at a program again every time it is started.
+
+use aperio_client::ask;
 
 use crate::log::Log;
 use crate::settings::plan::Plan;
 use crate::settings::{Public, Refused, Server, refused, write_private};
 use crate::status::{Board, Learned};
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+/// The first argument that makes this program the client. What follows is the
+/// client's own command line.
+pub const CLIENT: &str = "client";
 
 /// Wait before starting a client that ended by itself again.
 const RESTART_AFTER: Duration = Duration::from_secs(5);
@@ -102,8 +113,8 @@ struct Inner {
 /// Where a client is run, and for which server.
 #[derive(Clone)]
 pub struct Place {
-  /// The program.
-  pub client: PathBuf,
+  /// This program.
+  pub program: PathBuf,
   /// Where its configurations are.
   pub dir: PathBuf,
   /// What it takes for the person's own folder.
@@ -197,7 +208,7 @@ impl Engine {
 
   /// Asks a server whether it takes a token, before anything is saved.
   pub fn try_server(&self, server: &Server) -> Result<(), Refused> {
-    let answer = self.ask(Some(server), &["check"])?;
+    let answer = answered(ask::connection(&asked(server)))?;
     match answer["event"].as_str() {
       Some("accepted") => Ok(()),
       _ => Err(refusal(&answer)),
@@ -226,15 +237,12 @@ impl Engine {
     tunnel: &str,
     public: &Public,
   ) -> Result<OpenPort, Refused> {
-    let mut what = vec!["expose".to_string(), tunnel.to_string()];
-    for (flag, value) in [
-      ("--port", public.port.map(|p| p.to_string())),
-      ("--host", public.host.clone()),
-    ] {
-      what.extend(value.into_iter().flat_map(|v| [flag.to_string(), v]));
-    }
-    let what: Vec<&str> = what.iter().map(String::as_str).collect();
-    let answer = self.ask(Some(server), &what)?;
+    let answer = answered(ask::open_port(
+      &asked(server),
+      tunnel,
+      public.port,
+      public.host.as_deref(),
+    ))?;
     let expose = &answer["expose"];
     let port = expose["port"].as_u64().and_then(|p| p.try_into().ok());
     match (port, expose["error"].as_str()) {
@@ -249,7 +257,7 @@ impl Engine {
 
   /// Closes it again, whether or not it was open.
   pub fn close_port(&self, server: &Server, tunnel: &str) -> Result<(), Refused> {
-    let answer = self.ask(Some(server), &["expose", tunnel, "--close"])?;
+    let answer = answered(ask::close_port(&asked(server), tunnel))?;
     match answer["event"].as_str() {
       Some("expose_closed") => Ok(()),
       _ => Err(refusal(&answer)),
@@ -258,7 +266,7 @@ impl Engine {
 
   /// The release of a server, which one that refuses this one says too.
   pub fn server_release(&self, server: &Server) -> Option<String> {
-    let answer = self.ask(Some(server), &["check"]).ok()?;
+    let answer = ask::connection(&asked(server)).ok()?;
     answer["server_version"].as_str().map(str::to_string)
   }
 
@@ -272,16 +280,15 @@ impl Engine {
       .dir
       .join(format!("check-{}.yaml", self.0.job.name()));
     write_private(&file, &plan.yaml).map_err(|e| (e, String::new()))?;
-    let path = file.to_string_lossy();
-    let answer = self.ask(None, &["check", "--config-only", "--config", &path]);
+    let answer = ask::config(&file);
     let _ = std::fs::remove_file(&file);
-    let answer = answer?;
+    let answer = answered(answer)?;
     match answer["event"].as_str() {
       Some("configured") => Ok(()),
       _ => {
         // The file is this app's business, and gone by now.
         let said = answer["message"].as_str().unwrap_or_default();
-        let said = said.replace(&format!("{path}: "), "");
+        let said = said.replace(&format!("{}: ", file.display()), "");
         Err(("settings_unusable".into(), said))
       }
     }
@@ -289,43 +296,25 @@ impl Engine {
 
   /// What the server's token may use of the things others share.
   pub fn shared_by_others(&self, server: &Server) -> Result<serde_json::Value, Refused> {
-    let mut answer = self.ask(Some(server), &["bind", "--list"])?;
+    let mut answer = answered(ask::tunnels(&asked(server)))?;
     match answer["event"].as_str() {
       Some("tunnels") => Ok(answer["tunnels"].take()),
       _ => Err(refusal(&answer)),
     }
   }
+}
 
-  /// Runs the client for one answer.
-  fn ask(&self, server: Option<&Server>, what: &[&str]) -> Result<serde_json::Value, Refused> {
-    let broken = |e: std::io::Error| ("client_broken".to_string(), e.to_string());
-    let mut command = self.0.command().map_err(broken)?;
-    if let Some(server) = server {
-      // In the environment, where a list of running programs does not show it.
-      command
-        .env("APERIO_SERVER_URL", &server.url)
-        .env("APERIO_SERVER_TOKEN", &server.token);
-      if let Some(proxy) = &server.proxy {
-        command.env("APERIO_SERVER_PROXY", proxy);
-      }
-    }
-    let out = command
-      .arg("--events")
-      .args(what)
-      .stdin(Stdio::null())
-      .output()
-      .map_err(broken)?;
-    String::from_utf8_lossy(&out.stdout)
-      .lines()
-      .find_map(|l| serde_json::from_str(l).ok())
-      .ok_or_else(|| {
-        let log = String::from_utf8_lossy(&out.stderr);
-        (
-          "client_broken".to_string(),
-          last_error(log.lines().map(str::to_string)),
-        )
-      })
+/// The server as a question names it.
+fn asked(server: &Server) -> ask::Server<'_> {
+  ask::Server {
+    url: &server.url,
+    token: &server.token,
+    proxy: server.proxy.as_deref(),
   }
+}
+
+fn answered(answer: Result<serde_json::Value, String>) -> Result<serde_json::Value, Refused> {
+  answer.map_err(|e| ("client_broken".to_string(), e))
 }
 
 /// The client's word for what is wrong, and its detail.
@@ -354,7 +343,8 @@ impl Inner {
   fn command(&self) -> std::io::Result<Command> {
     let home = &self.place.home;
     std::fs::create_dir_all(home)?;
-    let mut command = Command::new(&self.place.client);
+    let mut command = Command::new(&self.place.program);
+    command.arg(CLIENT);
     for (name, _) in std::env::vars_os() {
       if name.to_string_lossy().starts_with("APERIO_") {
         command.env_remove(name);
@@ -416,7 +406,7 @@ impl Inner {
           .stderr(Stdio::piped())
           .spawn()
       })
-      .map_err(|e| format!("{}: {e}", self.place.client.display()))?;
+      .map_err(|e| format!("{}: {e}", self.place.program.display()))?;
     let (Some(stdin), Some(stdout), Some(stderr)) =
       (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
@@ -504,16 +494,6 @@ fn last_error(lines: impl Iterator<Item = String>) -> String {
     })
     .last()
     .unwrap_or_default()
-}
-
-/// The client this app came with, beside it.
-pub fn bundled_client(app: &Path) -> PathBuf {
-  let name = if cfg!(windows) {
-    "aperio-client.exe"
-  } else {
-    "aperio-client"
-  };
-  app.with_file_name(name)
 }
 
 #[cfg(test)]

@@ -277,8 +277,8 @@ export const zh: Record<string, string> = {
     '这些设置在上方有单独的字段。请将它们从设置中移除。',
   'This file cannot be read.': '无法读取此文件。',
   'Aperio stopped unexpectedly and is starting again.': 'Aperio 意外停止，正在重新启动。',
-  'Part of this app is missing. Installing it again should fix it.':
-    '此应用缺少一部分文件。重新安装应该可以解决。',
+  'This app could not start a part of itself. Security software may be holding it back.':
+    '应用无法启动自身的一个组件，可能被安全软件拦截了。',
   'Enter the address of your server.': '请输入您的服务器地址。',
   'That is not an address. It looks like aperio.example.com.':
     '这不是地址。地址的格式类似 aperio.example.com。',

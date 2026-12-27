@@ -59,8 +59,8 @@
     </Application>
   </Applications>
   <Capabilities>
-    <!-- An ordinary Windows program, which starts aperio-client and serves
-         folders wherever they are. -->
+    <!-- An ordinary Windows program, which starts itself once more to keep its
+         connections and serves folders wherever they are. -->
     <rescap:Capability Name="runFullTrust" />
   </Capabilities>
 </Package>

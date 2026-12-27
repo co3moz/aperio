@@ -288,8 +288,8 @@ export const tr: Record<string, string> = {
   'This file cannot be read.': 'Bu dosya okunamıyor.',
   'Aperio stopped unexpectedly and is starting again.':
     'Aperio beklenmedik şekilde durdu, yeniden başlıyor.',
-  'Part of this app is missing. Installing it again should fix it.':
-    'Uygulamanın bir parçası eksik. Yeniden kurmak düzeltir.',
+  'This app could not start a part of itself. Security software may be holding it back.':
+    'Uygulama bir parçasını başlatamadı. Güvenlik yazılımı engelliyor olabilir.',
   'Enter the address of your server.': 'Sunucunun adresini yaz.',
   'That is not an address. It looks like aperio.example.com.':
     'Bu bir adres değil. aperio.example.com gibi olmalı.',

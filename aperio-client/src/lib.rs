@@ -6,6 +6,7 @@ use tracing::{error, info, warn};
 
 mod adaptive;
 mod api;
+pub mod ask;
 mod bind_tunnels;
 mod check;
 mod client_id;
@@ -130,38 +131,33 @@ where
 
 /// Ends a client that cannot start with its configuration.
 fn unusable_config(why: &str) -> ! {
-  const MARK: &str = "CRITICAL ERROR: ";
-  let plain = why.strip_prefix(MARK).unwrap_or(why);
   match why.starts_with("CRITICAL") {
     true => error!("{why}"),
-    false => error!("{MARK}{why}"),
+    false => error!("{}{why}", events::FATAL),
   }
-  events::emit(|| events::Event::ConfigRejected {
-    message: plain.to_string(),
-  });
+  events::emit(|| events::rejected(why));
   std::process::exit(1);
 }
 
 /// Says which services the configuration in force has.
 fn report_configured(specs: &[service::ServiceSpec]) {
-  events::emit(|| events::Event::Configured {
-    version: env!("CARGO_PKG_VERSION"),
-    services: specs
-      .iter()
-      .map(|s| events::Service {
-        name: s.label(),
-        hostnames: s.hostnames.clone(),
-      })
-      .collect(),
-  });
+  events::emit(|| events::configured(specs));
 }
 
 /// Entry point for the Aperio client, called by the thin binary in
 /// `main.rs`. Resolves the layered configuration, runs the connections that
 /// serve it, and supervises them: a config-file change re-resolves everything
 /// and applies what differs, so every setting takes effect on hot-reload.
+pub fn run() {
+  run_with(std::env::args_os().collect());
+}
+
+/// [`run`] with another command line than this process has, its first word the
+/// name of the program. For one that has the client built in and is the client
+/// when it is started for that, as the desktop app does. It ends the process
+/// like `run` does, so nothing else can go on in it.
 #[tokio::main]
-pub async fn run() {
+pub async fn run_with(arguments: Vec<std::ffi::OsString>) {
   // Pin the process-wide rustls provider to ring. The dependency tree pulls
   // rustls with both `ring` and `aws-lc-rs` enabled (workspace feature
   // unification), and with two providers rustls refuses to auto-select one,
@@ -169,7 +165,7 @@ pub async fn run() {
   ensure_crypto_provider();
 
   // Parse CLI first so `--help` and argument errors never emit JSON logs.
-  let cli = parse_cli();
+  let cli = parse_cli(arguments);
 
   // Completion scripts print and exit before logging is even initialized.
   // The script goes to stdout, and this client logs to stdout too, so a

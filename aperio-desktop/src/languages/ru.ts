@@ -291,8 +291,8 @@ export const ru: Record<string, string> = {
   'This file cannot be read.': 'Этот файл не удаётся прочитать.',
   'Aperio stopped unexpectedly and is starting again.':
     'Aperio неожиданно остановился и запускается снова.',
-  'Part of this app is missing. Installing it again should fix it.':
-    'Не хватает части приложения. Повторная установка должна помочь.',
+  'This app could not start a part of itself. Security software may be holding it back.':
+    'Приложение не смогло запустить свою часть. Возможно, её блокирует программа защиты.',
   'Enter the address of your server.': 'Введите адрес своего сервера.',
   'That is not an address. It looks like aperio.example.com.':
     'Это не адрес. Он выглядит так: aperio.example.com.',

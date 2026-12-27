@@ -294,8 +294,8 @@ export const fr: Record<string, string> = {
   'This file cannot be read.': 'Ce fichier est illisible.',
   'Aperio stopped unexpectedly and is starting again.':
     'Aperio s’est arrêté de façon inattendue et redémarre.',
-  'Part of this app is missing. Installing it again should fix it.':
-    'Il manque une partie de cette application. La réinstaller devrait régler le problème.',
+  'This app could not start a part of itself. Security software may be holding it back.':
+    'L’application n’a pas pu démarrer une partie d’elle-même. Un logiciel de sécurité la bloque peut-être.',
   'Enter the address of your server.': 'Saisissez l’adresse de votre serveur.',
   'That is not an address. It looks like aperio.example.com.':
     'Ce n’est pas une adresse. Elle ressemble à aperio.example.com.',

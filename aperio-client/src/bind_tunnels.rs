@@ -509,35 +509,38 @@ async fn list_for(
 /// `aperio-client bind --list`: prints what could be bound and returns
 /// whether the server said so.
 pub(crate) async fn list(settings: &ClientSettings, server: &str, events: bool) -> bool {
+  let answer = listing(settings, server).await;
+  let listed = answer.is_ok();
+  match (answer, events) {
+    (Ok(seen), true) => crate::events::emit(|| self::listed(&seen)),
+    (Ok(seen), false) => print!("{}", table(&seen)),
+    (Err((reason, message)), true) => {
+      crate::events::emit(|| crate::events::refused(reason, message));
+    }
+    (Err((_, message)), false) => eprintln!("{message}"),
+  }
+  listed
+}
+
+/// What could be bound, or why the server did not tell.
+pub(crate) async fn listing(
+  settings: &ClientSettings,
+  server: &str,
+) -> Result<Vec<TunnelView>, (Reason, String)> {
   let tokens = tokens_of(settings);
   let (seen, failure) = look(&http_client(settings), server, &tokens).await;
-  let refused = match failure {
-    _ if tokens.is_empty() => Some((Reason::Token, "no token is configured".to_string())),
-    Some(why) if seen.is_empty() => Some((why.reason(), why.message())),
-    _ => None,
-  };
-  match (refused, events) {
-    (Some((reason, message)), true) => crate::events::emit(|| Event::Refused {
-      services: Vec::new(),
-      reason,
-      message,
-      server_version: None,
-    }),
-    (Some((_, message)), false) => {
-      eprintln!("{message}");
-    }
-    (None, true) => {
-      crate::events::emit(|| Event::Tunnels {
-        tunnels: seen.iter().map(TunnelView::event).collect(),
-      });
-      return true;
-    }
-    (None, false) => {
-      print!("{}", table(&seen));
-      return true;
-    }
+  match failure {
+    _ if tokens.is_empty() => Err((Reason::Token, "no token is configured".to_string())),
+    Some(why) if seen.is_empty() => Err((why.reason(), why.message())),
+    _ => Ok(seen),
   }
-  false
+}
+
+/// The list as an event.
+pub(crate) fn listed(seen: &[TunnelView]) -> Event {
+  Event::Tunnels {
+    tunnels: seen.iter().map(TunnelView::event).collect(),
+  }
 }
 
 /// The list as a person reads it: a tunnel a line, by the name to bind it

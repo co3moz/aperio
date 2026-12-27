@@ -2,7 +2,7 @@
 name = "aperio-desktop"
 version = "0.14.7"
 edition = "2024"
-description = "Aperio for people who do not use a terminal: a window around aperio-client"
+description = "Aperio for people who do not use a terminal: a window, and aperio-client in the same program"
 license = "MIT"
 publish = false
 
@@ -26,6 +26,7 @@ serde = { version = "1", features = ["derive"] }
 # equally well is the one that counts.
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
+aperio-client = { path = "../../aperio-client" }
 aperio-config = { path = "../../aperio-config" }
 listeners = "0.6"
 

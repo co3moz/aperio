@@ -4,7 +4,7 @@ use std::time::Duration;
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue};
 
 use crate::config::{ClientSettings, build_http_url, build_ws_url, normalize_target};
-use crate::events::{Event, Reason};
+use crate::events::{Event, Reason, refused};
 
 /// `aperio-client check`: diagnoses configuration and connectivity, config
 /// resolution (with the layer each value came from), server reachability and
@@ -478,14 +478,7 @@ fn handshake(
 /// the one event a program asking for it reads. Only the connection: such a
 /// program asks before there is a service to look at.
 pub(crate) async fn check_connection(settings: &ClientSettings) -> Event {
-  crate::dial::set_egress_proxy(settings.egress_proxy.clone());
   crate::ensure_crypto_provider();
-  let refused = |reason: Reason, message: String| Event::Refused {
-    services: Vec::new(),
-    reason,
-    message,
-    server_version: None,
-  };
   let server = settings.server.as_deref().unwrap_or_default();
   let token = settings.token.as_deref().unwrap_or_default().trim();
   if token.is_empty() {
@@ -501,8 +494,8 @@ pub(crate) async fn check_connection(settings: &ClientSettings) -> Event {
       "the token cannot be sent in a header".to_string(),
     );
   };
-  let answer =
-    tokio::time::timeout(Duration::from_secs(10), crate::dial::connect_ws(req, None)).await;
+  let dial = crate::dial::connect_ws_through(req, None, settings.egress_proxy.as_ref());
+  let answer = tokio::time::timeout(Duration::from_secs(10), dial).await;
   match answer {
     Err(_) => refused(
       Reason::Unreachable,

@@ -262,8 +262,8 @@ pub(crate) fn print_completions(shell: clap_complete::Shell) {
   clap_complete::generate(shell, &mut command, "aperio-client", &mut std::io::stdout());
 }
 
-pub(crate) fn parse_cli() -> CliArgs {
-  cli_to_args(Cli::parse())
+pub(crate) fn parse_cli(arguments: Vec<std::ffi::OsString>) -> CliArgs {
+  cli_to_args(Cli::parse_from(arguments))
 }
 
 pub(crate) fn cli_to_args(cli: Cli) -> CliArgs {

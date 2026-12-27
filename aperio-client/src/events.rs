@@ -166,6 +166,40 @@ pub(crate) enum Command {
   Requests,
 }
 
+/// The configuration that `specs` came of.
+pub(crate) fn configured(specs: &[crate::service::ServiceSpec]) -> Event {
+  Event::Configured {
+    version: env!("CARGO_PKG_VERSION"),
+    services: specs
+      .iter()
+      .map(|s| Service {
+        name: s.label(),
+        hostnames: s.hostnames.clone(),
+      })
+      .collect(),
+  }
+}
+
+/// What the log puts before a reason to end, and a reader has no use for.
+pub(crate) const FATAL: &str = "CRITICAL ERROR: ";
+
+/// The configuration that cannot be used, and why.
+pub(crate) fn rejected(why: &str) -> Event {
+  Event::ConfigRejected {
+    message: why.strip_prefix(FATAL).unwrap_or(why).to_string(),
+  }
+}
+
+/// A question the server did not answer, and why.
+pub(crate) fn refused(reason: Reason, message: String) -> Event {
+  Event::Refused {
+    services: Vec::new(),
+    reason,
+    message,
+    server_version: None,
+  }
+}
+
 static WANTED: AtomicBool = AtomicBool::new(false);
 
 /// Turns events on for the process.

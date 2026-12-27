@@ -3,10 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "client": "node scripts/stage-client.mjs",
-    "dev": "npm run client && tauri dev",
-    "build": "npm run client && tauri build",
-    "build:mac": "npm run client universal-apple-darwin && tauri build --target universal-apple-darwin",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:mac": "tauri build --target universal-apple-darwin",
     "pack:msix": "node scripts/pack-msix.mjs",
     "web:dev": "vite",
     "web:build": "tsc -b && vite build",
