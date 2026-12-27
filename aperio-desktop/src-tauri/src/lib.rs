@@ -23,7 +23,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, Webview, WebviewWindow, Window, WindowEvent, Wry};
+use tauri::window::Color;
+use tauri::{AppHandle, Emitter, Manager, Theme, Webview, WebviewWindow, Window, WindowEvent, Wry};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -63,24 +64,37 @@ fn draw(window: &WebviewWindow, on: bool) {
   }
 }
 
+/// What there is to see until the page is drawn for the first time: its own
+/// background (`--bg` in `../src/styles.css`), and not the white of a page that
+/// has none.
+fn paint(window: &WebviewWindow, theme: Theme) {
+  let color = match theme {
+    Theme::Dark => Color(10, 10, 9, 255),
+    _ => Color(249, 251, 248, 255),
+  };
+  let _ = window.set_background_color(Some(color));
+}
+
 fn on_window_event(window: &Window, event: &WindowEvent) {
-  let seen = match event {
+  let Some(page) = window.get_webview_window(window.label()) else {
+    return;
+  };
+  match event {
     // Closing the window is not switching anything off: the icon beside the
     // clock stays, and so does what is shared.
     WindowEvent::CloseRequested { api, .. } => {
       api.prevent_close();
       let _ = window.hide();
-      false
+      draw(&page, false);
     }
     // This is also how minimizing it is told, and bringing it back. A hidden
     // window can be given another size too.
     WindowEvent::Resized(_) => {
-      window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+      let seen = window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false);
+      draw(&page, seen);
     }
-    _ => return,
-  };
-  if let Some(window) = window.get_webview_window(window.label()) {
-    draw(&window, seen);
+    WindowEvent::ThemeChanged(theme) => paint(&page, *theme),
+    _ => {}
   }
 }
 
@@ -179,6 +193,9 @@ fn fit_to_screen(handle: &AppHandle) {
 
 fn set_up(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   fit_to_screen(handle);
+  if let Some(window) = handle.get_webview_window("main") {
+    paint(&window, window.theme().unwrap_or(Theme::Light));
+  }
   build_tray(handle)?;
   App::start(handle, data_dir(handle)?)?;
   follow_links(handle);

@@ -17,6 +17,7 @@ project follows semantic versioning per release tag.
 ### Fixed
 
 - **Aperio Desktop no longer draws a window that nobody sees.** On Windows it went on drawing at the full rate of the screen after its window was closed or minimized, or when it had started with the computer without one, and used the processor and the graphics card for it all the while. It stops now, and still says when something you share stops working. The light behind the page stands still, and the dots beside what is connected move only in the window you work in.
+- **The window of Aperio Desktop comes up in its own colour.** For up to half a second after it was opened it was white, also on a computer that is set to dark.
 
 ## [0.14.7] - 2026-12-23
 
