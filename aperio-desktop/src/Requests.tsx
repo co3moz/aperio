@@ -17,10 +17,12 @@ export function Requests({ service }: { service: string }) {
     let gone = false
     let timer: ReturnType<typeof setTimeout>
     const look = async () => {
-      const all = await account.requests().catch(() => null)
-      if (gone) return
-      const own = (all ?? []).filter((r) => r.service === service)
-      setRequests(own.slice(-SHOWN).reverse())
+      if (!document.hidden) {
+        const all = await account.requests().catch(() => null)
+        if (gone) return
+        const own = (all ?? []).filter((r) => r.service === service)
+        setRequests(own.slice(-SHOWN).reverse())
+      }
       timer = setTimeout(look, EVERY)
     }
     void look()

@@ -44,7 +44,8 @@ body {
   cursor: default;
 }
 
-/* Something is always a little in motion back there. */
+/* A little light behind it all. It stands still: what moves without an end is
+   drawn again for every refresh of the screen. */
 .aurora {
   position: fixed;
   inset: -30vh -30vw auto;
@@ -59,16 +60,6 @@ body {
       color-mix(in oklab, var(--blue), transparent 72%),
       transparent 70%
     );
-  animation: drift 22s ease-in-out infinite alternate;
-}
-
-@keyframes drift {
-  from {
-    transform: translate(-6%, -4%) rotate(-8deg) scale(1);
-  }
-  to {
-    transform: translate(7%, 6%) rotate(10deg) scale(1.18);
-  }
 }
 
 main,
@@ -749,7 +740,8 @@ legend {
   border: 1px solid var(--line);
   border-radius: 20px;
   padding: 16px;
-  backdrop-filter: blur(10px);
+  /* What is laid over something in it stays in it. */
+  isolation: isolate;
   transition:
     border-color 0.4s,
     box-shadow 0.5s;
@@ -901,6 +893,12 @@ legend {
   animation: wave 2.4s ease-out infinite;
 }
 
+/* Only in the window somebody works in: see `main.tsx`. */
+[data-away] .dot,
+[data-away] .dot::after {
+  animation: none;
+}
+
 @keyframes wave {
   from {
     transform: scale(1);
@@ -990,7 +988,6 @@ legend {
   text-align: left;
   padding: 13px 16px;
   border-radius: 20px;
-  backdrop-filter: blur(10px);
 }
 
 .choice:hover:not(:disabled) {

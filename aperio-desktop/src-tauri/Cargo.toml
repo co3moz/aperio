@@ -29,6 +29,7 @@ serde_yaml = "0.9"
 aperio-client = { path = "../../aperio-client" }
 aperio-config = { path = "../../aperio-config" }
 listeners = "0.6"
+tokio = { version = "1", features = ["time"] }
 
 # What a package of the Microsoft Store asks of Windows itself. The release is
 # the one Tauri brings.

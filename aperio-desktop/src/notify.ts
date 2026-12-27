@@ -53,10 +53,17 @@ function things(account: Account): Thing[] {
   return found
 }
 
-/** What to say now, and what to remember for the next time. */
-export function news(memory: Memory, view: View, now: number): { said: News[]; memory: Memory } {
+/** What to say now, what to remember for the next time, and in how many
+ *  milliseconds that has to be: null when there is nothing to come back for
+ *  before the view changes. */
+export function news(
+  memory: Memory,
+  view: View,
+  now: number,
+): { said: News[]; memory: Memory; wait: number | null } {
   const next: Memory = {}
   const said: News[] = []
+  let wait: number | null = null
   for (const { key, title, what } of view.accounts.flatMap(things)) {
     const known = memory[key]
     if (what === 'fine' || what === null) {
@@ -75,7 +82,9 @@ export function news(memory: Memory, view: View, now: number): { said: News[]; m
       told = true
     }
     // One that never worked is remembered as such, by having no time.
-    next[key] = { fine: false, since: worked || (known?.since ?? 0) > 0 ? since : 0, told }
+    const stopped = worked || (known?.since ?? 0) > 0
+    next[key] = { fine: false, since: stopped ? since : 0, told }
+    if (stopped && !told) wait = Math.min(wait ?? PATIENCE, since + PATIENCE - now)
   }
-  return { said, memory: next }
+  return { said, memory: next, wait }
 }

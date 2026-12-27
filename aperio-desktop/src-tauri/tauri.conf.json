@@ -18,7 +18,8 @@
         "center": true,
         "minWidth": 380,
         "minHeight": 520,
-        "visible": false
+        "visible": false,
+        "backgroundThrottling": "throttle"
       }
     ],
     "security": {

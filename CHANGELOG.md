@@ -14,6 +14,10 @@ project follows semantic versioning per release tag.
 
 - **Aperio Desktop is one program.** The client is part of `aperio-desktop.exe` instead of an `aperio-client.exe` beside it, and what takes only an answer starts no program any more: signing in, listing what others share, trying a changed setting, asking for a public port. Security software that looks at a program each time it is started had one to look at for every one of these. The installer takes the old file away, and the client for the command line is the same as before.
 
+### Fixed
+
+- **Aperio Desktop no longer draws a window that nobody sees.** On Windows it went on drawing at the full rate of the screen after its window was closed or minimized, or when it had started with the computer without one, and used the processor and the graphics card for it all the while. It stops now, and still says when something you share stops working. The light behind the page stands still, and the dots beside what is connected move only in the window you work in.
+
 ## [0.14.7] - 2026-12-23
 
 ### Added

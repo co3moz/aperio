@@ -20,9 +20,10 @@ pub use engine::CLIENT;
 
 use app::App;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, Webview, WebviewWindow, Window, WindowEvent, Wry};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -38,8 +39,55 @@ struct TrayMenu {
   quit: MenuItem<Wry>,
 }
 
+/// Whether the page in the window was last told to be drawn.
+static DRAWN: AtomicBool = AtomicBool::new(true);
+
+/// Has the page in the window drawn, or not. WebView2 is not told what becomes
+/// of the window around it, and goes on drawing one that nobody sees, for every
+/// refresh of the screen. The page itself runs on either way: it is what says
+/// that something stopped working. On a Mac the system does this by itself.
+fn draw(window: &WebviewWindow, on: bool) {
+  if !cfg!(windows) || DRAWN.swap(on, Ordering::Relaxed) == on {
+    return;
+  }
+  let page: &Webview = window.as_ref();
+  if !on {
+    let _ = page.hide();
+    return;
+  }
+  let _ = page.show();
+  // A window that comes back from the taskbar is given the keyboard before
+  // there is a page to pass it on to.
+  if window.is_focused().unwrap_or(false) {
+    let _ = page.set_focus();
+  }
+}
+
+fn on_window_event(window: &Window, event: &WindowEvent) {
+  let seen = match event {
+    // Closing the window is not switching anything off: the icon beside the
+    // clock stays, and so does what is shared.
+    WindowEvent::CloseRequested { api, .. } => {
+      api.prevent_close();
+      let _ = window.hide();
+      false
+    }
+    // This is also how minimizing it is told, and bringing it back. A hidden
+    // window can be given another size too.
+    WindowEvent::Resized(_) => {
+      window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+    }
+    _ => return,
+  };
+  if let Some(window) = window.get_webview_window(window.label()) {
+    draw(&window, seen);
+  }
+}
+
 fn show_window(handle: &AppHandle) {
   if let Some(window) = handle.get_webview_window("main") {
+    // The page first, so that the window does not come up empty.
+    draw(&window, true);
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
@@ -136,6 +184,8 @@ fn set_up(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
   follow_links(handle);
   if !std::env::args().any(|a| a == HIDDEN) && !store::started_with_computer() {
     show_window(handle);
+  } else if let Some(window) = handle.get_webview_window("main") {
+    draw(&window, false);
   }
   Ok(())
 }
@@ -179,6 +229,7 @@ pub fn run() {
       commands::open_service,
       commands::open_download,
       commands::notify,
+      commands::wait,
       commands::log,
       commands::show_log,
       commands::about,
@@ -188,14 +239,7 @@ pub fn run() {
       commands::name_tray,
     ])
     .setup(|app| set_up(app.handle()))
-    // Closing the window is not switching anything off: the icon beside the
-    // clock stays, and so does what is shared.
-    .on_window_event(|window, event| {
-      if let WindowEvent::CloseRequested { api, .. } = event {
-        api.prevent_close();
-        let _ = window.hide();
-      }
-    })
+    .on_window_event(on_window_event)
     .build(tauri::generate_context!())
     .expect("the window could not be built")
     .run(|handle, event| match event {
