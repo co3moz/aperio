@@ -178,7 +178,7 @@ pub fn uptime_pct(days: &HashMap<String, DayAvailability>, keys: &[String]) -> O
       total += d.observed_secs();
     }
   }
-  (total > 0).then(|| up as f64 / total as f64 * 100.0)
+  (total > 0).then_some(up as f64 / total as f64 * 100.0)
 }
 
 /// The uptime report for `org`: current status, percentages over today, 7
