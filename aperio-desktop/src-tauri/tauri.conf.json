@@ -19,6 +19,7 @@
         "minWidth": 380,
         "minHeight": 520,
         "visible": false,
+        "focus": false,
         "backgroundThrottling": "throttle"
       }
     ],
