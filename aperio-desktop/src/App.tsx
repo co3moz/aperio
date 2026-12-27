@@ -286,17 +286,20 @@ function sentence(what: News['what']): string {
  *  which is as long as the app does. */
 function useNews(view: View | null) {
   const memory = useRef<Memory>({})
-  const last = useRef(view)
   useEffect(() => {
-    last.current = view
-    const look = () => {
-      if (!last.current) return
-      const now = news(memory.current, last.current, Date.now())
+    if (!view) return
+    let gone = false
+    const look = async () => {
+      const now = news(memory.current, view, Date.now())
       memory.current = now.memory
       for (const { title, what } of now.said) api.notify(title, sentence(what)).catch(console.error)
+      if (now.wait === null) return
+      await api.wait(now.wait)
+      if (!gone) await look()
     }
-    look()
-    const timer = setInterval(look, 5000)
-    return () => clearInterval(timer)
+    look().catch(console.error)
+    return () => {
+      gone = true
+    }
   }, [view])
 }

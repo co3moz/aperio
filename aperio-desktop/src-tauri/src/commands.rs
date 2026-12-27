@@ -11,6 +11,7 @@ use crate::settings::{Account, Connection, Offer, Refused, Server, Service, refu
 use crate::{TrayMenu, ports, store};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
@@ -382,6 +383,13 @@ pub fn notify(handle: AppHandle, app: State<'_, App>, title: String, body: Strin
         .app_said(&format!("a notification was not shown: {why}"));
     }
   }
+}
+
+/// Answers after that long. The page has a clock too, but one that a window
+/// nobody sees has the browser slow down to a look a minute.
+#[tauri::command]
+pub async fn wait(milliseconds: u64) {
+  tokio::time::sleep(Duration::from_millis(milliseconds)).await;
 }
 
 #[tauri::command(async)]

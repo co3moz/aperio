@@ -37,6 +37,22 @@ test('a program that stops is told once, and that it is back', () => {
   ])
 })
 
+test('there is a next look only while something is about to be told', () => {
+  const at = (seconds: number, status: Status, memory: Memory) =>
+    news(memory, view([service('shop', status)]), seconds * 1000)
+  const fine = at(1, UP, {})
+  expect(fine.wait).toBeNull()
+  const lost = at(10, DOWN, fine.memory)
+  expect(lost.wait).toBe(20_000)
+  const later = at(25, DOWN, lost.memory)
+  expect(later.wait).toBe(5_000)
+  const told = at(30, DOWN, later.memory)
+  expect(told.said).toEqual([{ title: 'shop', what: 'lost' }])
+  expect(told.wait).toBeNull()
+  // What never worked is not waited for either.
+  expect(at(10, DOWN, {}).wait).toBeNull()
+})
+
 test('what passes by itself is not mentioned', () => {
   expect(play([0, view([service('shop', UP)])], [1, view([service('shop', DOWN)])], [9, view([service('shop', UP)])], [60, view([service('shop', UP)])])).toEqual([])
 })

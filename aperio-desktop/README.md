@@ -20,6 +20,14 @@ security software may look at a program again every time it is started. The wind
 read them again and shows what they report
 ([`--events`](../docs/02-configuration.md#running-the-client-from-another-program)).
 
+The page is there for as long as the app is, for it says what stopped working,
+but it is drawn only in a window that somebody can see. On Windows `lib.rs`
+tells WebView2 so when the window is closed or minimized; on a Mac the system
+does it. A browser slows the timers of such a page down, so one that has to be
+on time is `api.wait`, which is Rust's. What moves without an end is drawn again
+for every refresh of the screen, also when nothing else happens: keep it to what
+somebody waits for, and to the window they work in.
+
 | Where | What |
 | --- | --- |
 | `src/` | The page in the window: React. `moves.tsx` is how things move, `busy.tsx` the screen for what takes a while |

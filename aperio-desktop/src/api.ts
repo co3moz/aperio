@@ -204,6 +204,9 @@ export const api = {
   settingsFromYaml: (text: string) => invoke<Doc>('settings_from_yaml', { text }),
   openDownload: (version: string) => invoke<void>('open_download', { version }),
   notify: (title: string, body: string) => invoke<void>('notify', { title, body }),
+  /** A timer that is on time in a window nobody sees, which the browser's own
+   *  are not. */
+  wait: (milliseconds: number) => invoke<void>('wait', { milliseconds }),
   log: () => invoke<string>('log'),
   showLog: () => invoke<void>('show_log'),
   about: () => invoke<About>('about'),
