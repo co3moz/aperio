@@ -34,6 +34,12 @@ export interface Options {
    * without this it reports the retransmit, not the server.
    */
   timeoutMs?: number
+  /**
+   * Send the path exactly as it is written. Parsing one as a URL resolves the
+   * `.` and `..` in it, which a browser does too and a script need not, so
+   * what the server does with such a path can only be asked this way.
+   */
+  pathAsIs?: boolean
 }
 
 /** A body of `total` bytes, `chunk` at a time, `gapMs` apart. */
@@ -71,7 +77,7 @@ export function send(base: string, path: string, options: Options = {}): Promise
       {
         hostname: url.hostname,
         port: url.port,
-        path: `${url.pathname}${url.search}`,
+        path: options.pathAsIs ? path : `${url.pathname}${url.search}`,
         method: options.method ?? 'GET',
         headers,
       },

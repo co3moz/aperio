@@ -514,6 +514,83 @@ export class ClosedByDefaultSpec extends Test({
   }
 }
 
+/** A server that says nothing about who may visit, so it asks for its own
+ *  sign-in. Every other server here writes its `access`, and the default went
+ *  its own way for a whole release line without a spec that noticed. */
+export class DefaultAccessServer extends AperioServerBase() {}
+
+export class DefaultAccessBackend extends StandardBackendBase() {}
+
+/** Declares nothing about its visitors either. */
+export class SilentClient extends ClientFor(() => DefaultAccessServer, () => DefaultAccessBackend) {
+  /** Gated by the *server*, so not public. */
+  _public() {
+    return false
+  }
+  _hostname() {
+    return ''
+  }
+  _env() {
+    return { APERIO_HOSTNAME: 'silent.e2e.local' }
+  }
+}
+
+export class DefaultAccessSpec extends Test({
+  timeout: 90_000,
+  dependencies: {
+    server: () => DefaultAccessServer,
+    backend: () => DefaultAccessBackend,
+    client: () => SilentClient,
+  },
+}) {
+  static host = 'silent.e2e.local'
+
+  async before() {
+    // The route exists from the client's first heartbeat on, a moment after
+    // it is counted as connected, and answers 504 until then.
+    await waitFor(
+      async () => (await this.server._fetch('/hello', { host: DefaultAccessSpec.host })).status === 401,
+      { label: 'the undeclared service to be asked for a sign-in' },
+    )
+  }
+
+  async aPathWithDotsIsAskedForASignInLikeAnyOther() {
+    for (const path of ['/./hello', '/x/../hello', '/x/%2e%2e/hello']) {
+      const res = await this.server._fetch(path, { host: DefaultAccessSpec.host, pathAsIs: true })
+      assert.equal(res.status, 401, path)
+      assert.doesNotMatch(res.body, /^backend /, path)
+    }
+  }
+
+  async aShareLinkOpensTheServiceAndNothingElse() {
+    const share = await this.server._api<{ token: string }>('/aperio/api/share', {
+      method: 'POST',
+      body: JSON.stringify({ hostname: DefaultAccessSpec.host, ttl_seconds: 300 }),
+    })
+    const first = await this.server._fetch(`/hello?aperio_share=${share.token}`, {
+      host: DefaultAccessSpec.host,
+      headers: { accept: 'text/html' },
+    })
+    assert.equal(first.status, 302)
+    assert.equal(first.headers['location'], '/hello')
+    const cookie = (first.headers['set-cookie'] ?? '').split(';')[0]
+    assert.match(cookie, /^aperio_share=/)
+
+    const page = await this.server._fetch('/hello', {
+      host: DefaultAccessSpec.host,
+      headers: { cookie },
+    })
+    assert.equal(page.body, `backend ${this.backend._port} GET /hello`)
+
+    const dots = await this.server._fetch('/./hello', {
+      host: DefaultAccessSpec.host,
+      headers: { cookie },
+      pathAsIs: true,
+    })
+    assert.equal(dots.status, 401, 'a link does not cover a path with dots in it')
+  }
+}
+
 const JWT_SECRET = '0123456789abcdef-e2e-jwt-secret'
 const JWT_HOST = 'jwt.e2e.local'
 

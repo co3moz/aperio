@@ -6,6 +6,10 @@ project follows semantic versioning per release tag.
 
 ## [0.14.8] - 2026-12-27
 
+### Security
+
+- **A path with a `.` or a `..` in it no longer steps around the server's default access.** From 0.14.0 to 0.14.7, on a server whose `access` is `aperio`, the default, a request for `/./page` reached a service that declares no `access` of its own without any sign-in, while `/page` asked for one. Browsers clean such a path before they send it, a script does not have to, and a WebSocket was let in the same way. Such a path gets the same answer as any other now: a signed-in user passes, everybody else is asked to sign in. A service that declares an `access` with a sign-in was not affected, and neither was a server whose `access` is written as a method or is `deny`. **Until you can upgrade, set the server's `access` to `{method: aperio}`**: it asks for the same sign-in and was never open, though it also asks on a hostname that nothing serves at that moment. On a service that is `access: public`, a path like this asks for a sign-in as well, since the service behind it may read it as a path that was not published.
+
 ### Added
 
 - **Aperio Desktop is in the Microsoft Store.** [Get it there](https://apps.microsoft.com/detail/9PHGPJ27J3FF) on Windows 10 (version 2004) or later: Microsoft signs that copy, so Windows does not ask before it runs, and the Store keeps it up to date. The installer stays with every release.
@@ -16,6 +20,8 @@ project follows semantic versioning per release tag.
 
 ### Fixed
 
+- **A share link opens a service that declares no `access` again.** From 0.14.0 on, a server whose `access` is `aperio`, the default, sent the visitor of such a link to the login page, as if there were no link. Links to a service that writes an `access` of its own worked all along. A link made before the upgrade works after it.
+- **The route report and the server's log say that the default access asks for a sign-in.** For a service that declares no `access` on a server whose `access` is `aperio`, the dashboard's report said the hostname is served without a visitor gate, and the log warned that anyone could reach it.
 - **Aperio Desktop no longer draws a window that nobody sees.** On Windows it went on drawing at the full rate of the screen after its window was closed or minimized, or when it had started with the computer without one, and used the processor and the graphics card for it all the while. It stops now, and still says when something you share stops working. The light behind the page stands still, and the dots beside what is connected move only in the window you work in.
 - **The window of Aperio Desktop comes up in its own colour.** For up to half a second after it was opened it was white, also on a computer that is set to dark.
 - **Aperio Desktop no longer takes the keyboard when it starts with the computer.** Its window stays closed then, but was given the keyboard all the same, and what was being typed at that moment went nowhere.

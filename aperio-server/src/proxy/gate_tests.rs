@@ -1768,3 +1768,162 @@ async fn the_default_posture_answers_a_browser_and_a_script_in_their_own_way() {
     }
   }
 }
+
+/// A server at its default `access` with one service that says nothing about
+/// who may visit it, which is what most installations are made of.
+async fn default_posture_state(host: &str) -> Arc<AppState> {
+  let mut cfg = test_config();
+  cfg.default_access = crate::settings::DefaultAccess::Aperio;
+  let state = Arc::new(test_state_with(cfg));
+  state
+    .clients
+    .write()
+    .await
+    .insert("c1".to_string(), mock_client(Some(host), None));
+  state
+}
+
+/// A `.` or a `..` in the path does not switch the default posture off.
+///
+/// Such a path is answered before the rest of the gate is reached, and that
+/// early answer knew `deny` and `public` and not `aperio`, the default: a
+/// stranger was served whatever the service behind it had, by writing
+/// `/./page` instead of `/page`.
+#[tokio::test]
+async fn a_path_with_dots_does_not_step_around_the_default_posture() {
+  let state = default_posture_state("app.example.com").await;
+  let script = HeaderMap::new();
+  let mut browser = HeaderMap::new();
+  browser.insert("accept", HeaderValue::from_static("text/html"));
+  let session = admin_headers(&state).await;
+  let ask = async |headers: &HeaderMap, path: &str, host: &str| {
+    let uri: axum::http::Uri = path.parse().unwrap();
+    check_visitor_gate(&state, &axum::http::Method::GET, headers, &uri, Some(host)).await
+  };
+
+  for path in ["/./page", "/a/../page", "/a/%2e%2e/page", "/.."] {
+    for (what, headers, status) in [
+      ("a script", &script, StatusCode::UNAUTHORIZED),
+      ("a browser", &browser, StatusCode::FOUND),
+    ] {
+      match ask(headers, path, "app.example.com").await {
+        VisitorGate::Deny(resp) => assert_eq!(resp.status(), status, "{what} on {path}"),
+        VisitorGate::Allow(_) => panic!("{what} without a session was let in on {path}"),
+        VisitorGate::Undeclared(_) => panic!("{what} on {path}: a client serves this route"),
+      }
+    }
+    assert!(
+      matches!(
+        ask(&session, path, "app.example.com").await,
+        VisitorGate::Allow(Some(_))
+      ),
+      "a signed-in user reaches {path}, dots or not"
+    );
+    // Nothing serves this name. The answer is held, as it is for a plain
+    // path, so that a sleeping client can still wake and declare the route.
+    match ask(&script, path, "asleep.example.com").await {
+      VisitorGate::Undeclared(resp) => {
+        assert_eq!(resp.status(), StatusCode::GATEWAY_TIMEOUT, "{path}")
+      }
+      _ => panic!("{path} on a name nothing serves must be held as undeclared"),
+    }
+  }
+}
+
+/// A share link opens a service that declares nothing on a server at its
+/// default `access`, which is the plainest place there is to use one.
+///
+/// It did not from 0.14.0 on: the default asked for a session and looked at
+/// nothing else, so the first click went to the login page without a cookie.
+/// What the link does not cover stays closed, and so does `deny`, where a
+/// service that declares nothing is not published to anybody but this
+/// server's own users.
+#[tokio::test]
+async fn a_share_link_opens_a_service_at_the_default_posture() {
+  let state = default_posture_state("app.example.com").await;
+  let link = |path: Option<&str>| {
+    crate::share::sign_share_claims(
+      &crate::share::ShareClaims {
+        host: "app.example.com".to_string(),
+        path: path.map(str::to_string),
+        exp: None,
+        id: "share-id".to_string(),
+      },
+      &crate::share::share_signing_key(&state.config().token),
+    )
+  };
+  let ask = async |state: &Arc<AppState>, path: &str, cookie: Option<&str>| {
+    let mut headers = HeaderMap::new();
+    headers.insert("accept", HeaderValue::from_static("text/html"));
+    if let Some(token) = cookie {
+      headers.insert("cookie", format!("aperio_share={token}").parse().unwrap());
+    }
+    let uri: axum::http::Uri = path.parse().unwrap();
+    check_visitor_gate(
+      state,
+      &axum::http::Method::GET,
+      &headers,
+      &uri,
+      Some("app.example.com"),
+    )
+    .await
+  };
+  let sent_to_login = |gate: &VisitorGate| {
+    deny_status(gate).is_some_and(|(status, location)| {
+      status == StatusCode::FOUND
+        && location.is_some_and(|l| l.starts_with("/aperio/auth?redirect="))
+    })
+  };
+
+  // The first click: a clean address and the cookie that opens it.
+  let whole = link(None);
+  match ask(&state, &format!("/page?aperio_share={whole}&x=1"), None).await {
+    VisitorGate::Deny(resp) => {
+      assert_eq!(resp.status(), StatusCode::FOUND);
+      assert_eq!(resp.headers()["location"], "/page?x=1");
+      let cookie = resp.headers()["set-cookie"].to_str().unwrap();
+      assert!(cookie.starts_with("aperio_share="), "{cookie}");
+    }
+    _ => panic!("the first click is sent to the clean address"),
+  }
+  // Every request after it.
+  match ask(&state, "/page", Some(&whole)).await {
+    VisitorGate::Allow(Some(identity)) => assert_eq!(identity.how, "share"),
+    _ => panic!("the cookie opens what the link covers"),
+  }
+
+  // Outside the link's path, with dots in the path, and with a link that was
+  // tampered with: the login page, as without one.
+  let docs = link(Some("/docs"));
+  assert!(matches!(
+    ask(&state, "/docs/a", Some(&docs)).await,
+    VisitorGate::Allow(Some(_))
+  ));
+  for (what, path, cookie) in [
+    ("another path", "/admin", docs.as_str()),
+    ("dots in the path", "/docs/../admin", docs.as_str()),
+    ("dots under a whole-site link", "/./page", whole.as_str()),
+    ("a link nobody signed", "/page", "bad.token"),
+  ] {
+    assert!(
+      sent_to_login(&ask(&state, path, Some(cookie)).await),
+      "{what}"
+    );
+  }
+
+  let mut cfg = test_config();
+  cfg.default_access = crate::settings::DefaultAccess::Deny;
+  let closed = Arc::new(test_state_with(cfg));
+  closed
+    .clients
+    .write()
+    .await
+    .insert("c1".to_string(), mock_client(Some("app.example.com"), None));
+  assert!(
+    matches!(
+      ask(&closed, "/page", Some(&whole)).await,
+      VisitorGate::Undeclared(_)
+    ),
+    "under `deny` a service that declares nothing is not published"
+  );
+}

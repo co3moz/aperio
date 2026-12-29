@@ -652,7 +652,15 @@ pub(crate) async fn explain_handler(
   // of them: it is the dashboard's sign-in, and gates no visitor by being
   // configured.
   let client_gate = crate::routing::host_has_visitor_auth(&state, Some(&hostname)).await;
-  let server_gate = cfg.visitor_auth.gates();
+  // The default `access` is the `aperio` gate left unwritten, and it stands
+  // where nothing declares the route open. Asked of a route something serves,
+  // as the gate itself asks it: with no client there is nothing to sign in to,
+  // and `no_client` further down is the useful answer.
+  let default_aperio = !client_gate
+    && cfg.default_access == crate::settings::DefaultAccess::Aperio
+    && !crate::routing::route_is_public(&state, &path, Some(&hostname)).await
+    && crate::routing::route_exists(&state, &path, Some(&hostname), None).await;
+  let server_gate = cfg.visitor_auth.gates() || default_aperio;
   let server_sso = cfg.visitor_auth.has_sso();
   // The `aperio` method on either side: the route asks for this server's
   // own sign-in, which is the one gate an operator wrote without inventing a
@@ -660,7 +668,7 @@ pub(crate) async fn explain_handler(
   let client_aperio = crate::routing::route_visitor_policy(&state, &path, Some(&hostname))
     .await
     .is_some_and(|p| p.has_aperio());
-  let server_aperio = cfg.visitor_auth.has_aperio();
+  let server_aperio = cfg.visitor_auth.has_aperio() || default_aperio;
   if let Some(site) = cfg.sites.access_for(Some(&hostname), &path) {
     let (code, detail) = match site {
       crate::sites::SiteAccess::Public => ("visitor_gate.site_public", SITE_PUBLIC),

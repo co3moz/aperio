@@ -1094,6 +1094,44 @@ async fn a_route_nothing_declares_is_refused_under_the_closed_posture() {
   assert_eq!(routing["verdict"], "passes", "{routing}");
 }
 
+/// The default `access` asks for a sign-in on a route nothing declares, and
+/// the report says that and not that anyone may come in, which is what it said
+/// from 0.14.0 on. A service that is declared open is still reported open, and
+/// a name that nothing serves is left to the stage that says no client is there.
+#[tokio::test]
+async fn the_default_posture_is_reported_as_the_sign_in_it_is() {
+  let mut cfg = test_config();
+  cfg.default_access = crate::settings::DefaultAccess::Aperio;
+  let state = Arc::new(test_state_with(cfg));
+  {
+    let mut clients = state.clients.write().await;
+    clients.insert(
+      "cccccccc-1111".to_string(),
+      mock_client(Some("silent.example.com"), None),
+    );
+    let mut open = mock_client(Some("open.example.com"), None);
+    open.sole_mut().public = true;
+    clients.insert("cccccccc-2222".to_string(), open);
+  }
+  let headers = admin_headers(&state).await;
+  let gate_of = async |host: &str| {
+    let body = json_body(explain(&state, headers.clone(), q(host, None)).await).await;
+    step(&body, "visitor_gate").clone()
+  };
+
+  let silent = gate_of("silent.example.com").await;
+  assert_eq!(silent["code"], "visitor_gate.aperio_login", "{silent}");
+  assert_eq!(silent["setting"], "access", "{silent}");
+  assert_eq!(
+    gate_of("open.example.com").await["code"],
+    "visitor_gate.open"
+  );
+  assert_eq!(
+    gate_of("nobody.example.com").await["code"],
+    "visitor_gate.open"
+  );
+}
+
 /// The same server, once the service says it is open, reaches the client.
 #[tokio::test]
 async fn declaring_the_service_open_restores_the_route() {

@@ -769,7 +769,8 @@ impl ConnCtx {
     }
     // The service nothing gates, said once per connection. Under `access:
     // deny` it is refused, and the client is told which line opens it; under
-    // an open default it is reachable by anyone, and the log says so.
+    // the default, `aperio`, its visitors sign in; under an open default it is
+    // reachable by anyone, and the log says so.
     //
     // Only a service with a web target is told. The gate stands in front of
     // HTTP routes, so a carrier of tunnels or messages has nothing a visitor
@@ -796,6 +797,11 @@ impl ConnCtx {
            by default (its `access` is `deny`), so it answers as an unclaimed hostname does. \
            Write `access: public` if it is meant to be reachable by anyone, or an `access:` method."
             .to_string(),
+        );
+      } else if state.config().default_access == crate::settings::DefaultAccess::Aperio {
+        info!(
+          "Client {} declares no `access:`, so its visitors are asked for this server's own sign-in (the server's `access` is `aperio`)",
+          client_id
         );
       } else {
         warn!(
