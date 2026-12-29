@@ -58,7 +58,7 @@ aperio-client api share --hostname app.example.com --path /docs --expire 1d
 # -> https://app.example.com/docs?aperio_share=...
 ```
 
-Share links are stateless (cannot be revoked individually; rotate `APERIO_SERVER_TOKEN` to invalidate all). Keep `--path` narrow and expiries short.
+Share links are stateless (cannot be revoked individually; rotate `APERIO_SERVER_TOKEN` to invalidate all). Keep `--path` narrow and expiries short. Under `access: deny`, a link opens only a service that declares an `access` of its own: one that declares nothing is not published.
 
 ## Part 2: Tunnel Tokens
 

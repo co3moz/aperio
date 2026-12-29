@@ -488,7 +488,8 @@ async fn apply_forward_methods(
 ///    client's.
 /// 3. Otherwise the server's own gate applies: public routes skip it; a
 ///    configured server password / OIDC requires a global session or a share,
-///    and a `bearer` method may also be satisfied by the request itself.
+///    and a `bearer` method may also be satisfied by the request itself. A
+///    server that configured none answers by its default (`undeclared_gate`).
 ///
 /// `method` is here only to tell a browser navigation from a call by
 /// something that speaks in headers, which decides the shape of a refusal and
@@ -530,7 +531,7 @@ pub(crate) async fn check_visitor_gate(
       // Nothing declares this route, and that has one answer wherever it is
       // found out: a `..` in the path changes what the route covers and
       // nothing about who is asking.
-      return undeclared_gate(state, headers, uri, host, caller_ip, navigation).await;
+      return undeclared_gate(state, method, headers, uri, host, caller_ip, navigation).await;
     }
     if validate_session_for_visitor(state, headers, host).await {
       return VisitorGate::Allow(session_identity(state, headers).await);
@@ -644,7 +645,7 @@ pub(crate) async fn check_visitor_gate(
     return VisitorGate::Allow(None);
   }
   if !auth_configured {
-    return undeclared_gate(state, headers, uri, host, caller_ip, navigation).await;
+    return undeclared_gate(state, method, headers, uri, host, caller_ip, navigation).await;
   }
   admit_by_policy(
     state, policy, method, headers, uri, host, caller_ip, navigation, false,
@@ -664,6 +665,7 @@ pub(crate) async fn check_visitor_gate(
 /// posture does not compile until it is answered here.
 async fn undeclared_gate(
   state: &Arc<AppState>,
+  method: &axum::http::Method,
   headers: &HeaderMap,
   uri: &axum::http::Uri,
   host: Option<&str>,
@@ -675,12 +677,14 @@ async fn undeclared_gate(
   match posture {
     crate::settings::DefaultAccess::Allow => return VisitorGate::Allow(None),
     crate::settings::DefaultAccess::Aperio => {
-      if crate::auth::admin_session_reaches(state, headers, host).await {
-        return VisitorGate::Allow(session_identity(state, headers).await);
-      }
-      // Only a route that a live client actually serves is refused. An
+      // Only a route that a live client actually serves is gated. An
       // unclaimed one, or one whose client is asleep or still arriving, is
       // held below, so that routing can wait for it or answer 504 cleanly.
+      //
+      // The gate is the one `access: {method: aperio}` writes, through the
+      // same function: the default is that sentence left unwritten. When it
+      // was a session check of its own, a share link opened the written form
+      // and not the default.
       if crate::routing::route_exists(state, path, host, Some(caller_ip)).await {
         let aperio_only = crate::visitor_auth::Policy::compile(&aperio_config::AuthSetting::One(
           Box::new(aperio_config::AuthMethodSpec {
@@ -688,12 +692,21 @@ async fn undeclared_gate(
             ..Default::default()
           }),
         ));
-        return VisitorGate::Deny(refuse_visitor(
+        return admit_by_policy(
+          state,
           &aperio_only,
+          method,
+          headers,
+          uri,
+          host,
+          caller_ip,
           navigation,
-          "/aperio/auth",
-          &uri.to_string(),
-        ));
+          false,
+        )
+        .await;
+      }
+      if crate::auth::admin_session_reaches(state, headers, host).await {
+        return VisitorGate::Allow(session_identity(state, headers).await);
       }
     }
     crate::settings::DefaultAccess::Deny => {
