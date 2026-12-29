@@ -417,6 +417,13 @@ fn access_reads_public_a_block_and_a_list() {
   let one: Access = serde_yaml::from_str("{method: basic, users: 'a:b'}").unwrap();
   assert!(matches!(one, Access::One(ref m) if m.method == "basic"));
 
+  // The short form of the one method that has nothing to set, and the same
+  // policy as its block, so nothing after the parser tells the two apart.
+  let word: Access = serde_yaml::from_str("aperio").unwrap();
+  let block: Access = serde_yaml::from_str("{method: aperio}").unwrap();
+  assert_eq!(word, block);
+  assert!(validate_auth_setting(&word.auth_setting()).is_ok());
+
   let any: Access =
     serde_yaml::from_str("[{method: basic, users: 'a:b'}, {method: bearer, secret: s}]").unwrap();
   assert!(matches!(any, Access::Any(ref list) if list.len() == 2));
@@ -425,11 +432,15 @@ fn access_reads_public_a_block_and_a_list() {
 #[test]
 fn access_names_what_it_takes_when_given_anything_else() {
   // The scalar `user:password` of the old `auth:` is not a policy any more:
-  // a word other than `public` is refused with the two shapes that are.
-  let err = serde_yaml::from_str::<Access>("admin:secret")
-    .unwrap_err()
-    .to_string();
-  assert!(err.contains("write `public`"), "{err}");
+  // any other word is refused with what is. `deny` is among them: it is the
+  // server's word for what nobody declares, and a service that is written down
+  // is declared.
+  for word in ["admin:secret", "deny"] {
+    let err = serde_yaml::from_str::<Access>(word)
+      .unwrap_err()
+      .to_string();
+    assert!(err.contains("write `public`, `aperio`"), "{err}");
+  }
   // A mistake inside a block is reported by the block's own field, not as an
   // untagged enum matching nothing.
   let err = serde_yaml::from_str::<Access>("{method: basic, userz: 'a:b'}")
@@ -440,7 +451,7 @@ fn access_names_what_it_takes_when_given_anything_else() {
 
 #[test]
 fn access_writes_back_as_it_was_read() {
-  for text in ["public", "{method: basic, users: 'a:b'}"] {
+  for text in ["public", "aperio", "{method: basic, users: 'a:b'}"] {
     let read: Access = serde_yaml::from_str(text).unwrap();
     let written = serde_yaml::to_string(&read).unwrap();
     let again: Access = serde_yaml::from_str(&written).unwrap();

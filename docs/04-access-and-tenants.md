@@ -24,7 +24,7 @@ settings:
   # access: deny     # Stealth 504 on undeclared routes
 ```
 
-On a service or a site the Aperio login is written `access: { method: aperio }`. `deny` is for the server default alone.
+`access: aperio` works on a service and on a site as well, and is short for `access: { method: aperio }`; in a list, write the method. `deny` is for the server default alone.
 
 ### Who Has the Last Word
 

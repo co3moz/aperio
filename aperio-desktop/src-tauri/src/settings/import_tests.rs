@@ -141,6 +141,8 @@ fn who_gets_in_is_a_choice_of_the_window_or_kept_as_it_is() {
   };
   assert_eq!(gate("{method: basic, users: 'admin:s:e'}"), password);
   assert_eq!(gate("{method: basic, users: ['admin:s:e']}"), password);
+  assert_eq!(gate("aperio"), Visitors::Members);
+  assert_eq!(gate("{method: aperio}"), Visitors::Members);
   for kept in [
     "{method: basic, users: 'a:1,b:2'}",
     "{method: basic, users: 'admin:${ADMIN_PASSWORD}'}",
