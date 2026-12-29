@@ -36,12 +36,12 @@ pub struct Site {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[schemars(extend("examples" = ["/api"]))]
   pub path: Option<String>,
-  /// Who may reach this site: `public`, a method block, or a list of them,
-  /// the grammar a client's `access:` has. Written here it wins over what any
+  /// Who may reach this site: `public`, `aperio`, a method block, or a list of
+  /// them, the grammar a client's `access:` has. Written here it wins over what any
   /// client serving the site declares, so the operator, not a tunnel, has the
   /// last word on a hostname.
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  #[schemars(extend("examples" = ["public", {"method": "aperio"}]))]
+  #[schemars(extend("examples" = ["public", "aperio"]))]
   pub access: Option<Access>,
   /// Answer every request here with a redirect, without a client.
   #[serde(default, skip_serializing_if = "Option::is_none")]

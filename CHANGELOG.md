@@ -16,6 +16,7 @@ project follows semantic versioning per release tag.
 
 ### Changed
 
+- **`access: aperio` works on a service and on a site too.** The word was the server's own: its `access` took it, while a client refused the same line as "not an access policy" and asked for `{method: aperio}`, without naming it. Both mean the same now, and the message for a word that is neither names `aperio`. It is read by a client of this release or later; the block is what an earlier one understands.
 - **Aperio Desktop is one program.** The client is part of `aperio-desktop.exe` instead of an `aperio-client.exe` beside it, and what takes only an answer starts no program any more: signing in, listing what others share, trying a changed setting, asking for a public port. Security software that looks at a program each time it is started had one to look at for every one of these. The installer takes the old file away, and the client for the command line is the same as before.
 
 ### Fixed

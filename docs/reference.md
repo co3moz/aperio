@@ -73,7 +73,7 @@ Written under `defaults:` for every service, or on one `services:` entry, which 
 
 | Variable | Key | Description |
 | --- | --- | --- |
-| `APERIO_ACCESS` | `access` | Who may reach the service: `public`, one method block, or a list of them (any one admits). Unset, the server's own `access` decides, and a site's `access` on the server wins over this either way. |
+| `APERIO_ACCESS` | `access` | Who may reach the service: `public`, `aperio` (an Aperio sign-in), one method block, or a list of them (any one admits). Unset, the server's own `access` decides, and a site's `access` on the server wins over this either way. |
 | `APERIO_ALLOWED_IPS` | `allowed_ips` | Visitor IPs/CIDRs allowed to reach the service; unset = everyone. Enforced by the server before dispatch. |
 | `APERIO_CACHE_ENABLED` | `cache.enabled` | Let the server cache this service's GET/HEAD responses when no more specific rule under `rules:` matches. Default: `false`. |
 | `APERIO_CACHE_OFFLINE` | `cache.offline` | Keep serving this service's cached responses (marked, even past their lifetime) while no healthy client is connected, instead of failing with 504. Default: `false`. |

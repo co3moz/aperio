@@ -583,11 +583,12 @@ impl Connections {
 /// `defaults:` reaches every service that does not write its own.
 #[derive(Deserialize, Serialize, Default, Clone, Debug, JsonSchema)]
 pub struct ServicePolicy {
-  /// Who may reach the service: `public`, one method block, or a list of
-  /// them (any one admits). Unset, the server's own `access` decides, and a
-  /// site's `access` on the server wins over this either way.
+  /// Who may reach the service: `public`, `aperio` (an Aperio sign-in), one
+  /// method block, or a list of them (any one admits). Unset, the server's own
+  /// `access` decides, and a site's `access` on the server wins over this
+  /// either way.
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  #[schemars(extend("examples" = ["public", {"method": "basic", "users": "admin:${ADMIN_PASSWORD}"}]))]
+  #[schemars(extend("examples" = ["public", "aperio", {"method": "basic", "users": "admin:${ADMIN_PASSWORD}"}]))]
   pub access: Option<Access>,
   /// Visitor IPs/CIDRs allowed to reach the service; unset = everyone.
   /// Enforced by the server before dispatch.

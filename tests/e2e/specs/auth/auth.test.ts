@@ -488,6 +488,16 @@ export class DeclaredOpenClient extends ClientFor(() => ClosedServer, () => Clos
   }
 }
 
+/** Asks for the server's own sign-in, in the word the server's `access` has. */
+export class DeclaredAperioClient extends ClientFor(() => ClosedServer, () => ClosedBackend) {
+  _hostname() {
+    return ''
+  }
+  _env() {
+    return { APERIO_HOSTNAME: 'signin.e2e.local', APERIO_ACCESS: 'aperio' }
+  }
+}
+
 export class ClosedByDefaultSpec extends Test({
   timeout: 90_000,
   dependencies: {
@@ -495,8 +505,23 @@ export class ClosedByDefaultSpec extends Test({
     backend: () => ClosedBackend,
     undeclared: () => UndeclaredClient,
     declared: () => DeclaredOpenClient,
+    signin: () => DeclaredAperioClient,
   },
 }) {
+  async theWordAperioOnAServicePublishesItBehindASignIn() {
+    // Declared, so it is not the 504 of what declares nothing, and not open.
+    await waitFor(
+      async () => (await this.server._fetch('/hello', { host: 'signin.e2e.local' })).status === 401,
+      { label: 'the service to ask for a sign-in' },
+    )
+    const cookie = await this.server._login()
+    const res = await this.server._fetch('/hello', {
+      host: 'signin.e2e.local',
+      headers: { cookie },
+    })
+    assert.equal(res.body, `backend ${this.backend._port} GET /hello`)
+  }
+
   async whatDeclaresItselfOpenIsServed() {
     const res = await this.server._fetch('/hello', { host: 'declared.e2e.local' })
     assert.equal(res.status, 200)

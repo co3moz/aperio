@@ -39,7 +39,8 @@ pub struct OtelBridge {
   pub queue: Option<usize>,
 }
 
-/// Who may reach a route: `public`, one method block, or a list of them.
+/// Who may reach a route: `public`, `aperio`, one method block, or a list of
+/// them.
 ///
 /// One grammar wherever a route's access is written: a client service's
 /// `access:`, a site's `access`, and the server's own `access` (which adds
@@ -51,7 +52,8 @@ pub struct OtelBridge {
 pub enum Access {
   /// `public`: anyone, with no login (needs a token that allows it).
   Public,
-  /// One method: `{method: basic, users: "admin:${PASS}"}`.
+  /// One method: `{method: basic, users: "admin:${PASS}"}`. The word `aperio`
+  /// is read as `{method: aperio}`, the one method with nothing to set.
   One(Box<AuthMethodSpec>),
   /// Several methods, any one of which admits the visitor.
   Any(Vec<AuthMethodSpec>),
@@ -65,12 +67,13 @@ impl JsonSchema for Access {
   fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let method = generator.subschema_for::<AuthMethodSpec>();
     schemars::json_schema!({
-      "description": "`public`, one method block, or a list of them (any one admits).",
+      "description": "`public`, `aperio`, one method block, or a list of them (any one admits).",
       // Written whole in the environment (`APERIO_ACCESS=public`, or the
       // block as yaml): a method's fields are not settings of their own.
       "x-env": "whole",
       "anyOf": [
         { "type": "string", "const": "public", "description": "Anyone, with no login (needs a token that allows it)." },
+        { "type": "string", "const": "aperio", "description": "Whoever signs in with an account of the Aperio server, short for `{method: aperio}` (needs a token that allows it)." },
         method,
         { "type": "array", "items": method }
       ]
@@ -96,8 +99,17 @@ impl<'de> Deserialize<'de> for Access {
     // than as an untagged enum matching nothing.
     match serde_json::Value::deserialize(d)? {
       serde_json::Value::String(word) if word.trim() == "public" => Ok(Access::Public),
+      // The word the server's own `access` has for it. A method with settings
+      // needs its block; this one has none, and refusing the word here while
+      // taking it there only sent people looking for what they had misspelt.
+      serde_json::Value::String(word) if word.trim() == "aperio" => {
+        Ok(Access::One(Box::new(AuthMethodSpec {
+          method: "aperio".to_string(),
+          ..Default::default()
+        })))
+      }
       serde_json::Value::String(word) => Err(D::Error::custom(format!(
-        "`{word}` is not an access policy; write `public`, or a method block such as \
+        "`{word}` is not an access policy; write `public`, `aperio`, or a method block such as \
          {{method: basic, users: \"user:password\"}}"
       ))),
       value @ serde_json::Value::Object(_) => serde_json::from_value(value)
@@ -107,7 +119,8 @@ impl<'de> Deserialize<'de> for Access {
         .map(Access::Any)
         .map_err(D::Error::custom),
       other => Err(D::Error::custom(format!(
-        "`{other}` is not an access policy; write `public`, a method block, or a list of them"
+        "`{other}` is not an access policy; write `public`, `aperio`, a method block, or a list \
+         of them"
       ))),
     }
   }

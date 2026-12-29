@@ -149,7 +149,7 @@ fn visitors_of(access: Value) -> Visitors {
   if access == json!("public") {
     return Visitors::Everyone;
   }
-  if access == json!({ "method": "aperio" }) {
+  if access == json!("aperio") || access == json!({ "method": "aperio" }) {
     return Visitors::Members;
   }
   let only_users = access.as_object().is_some_and(|a| a.len() == 2);
