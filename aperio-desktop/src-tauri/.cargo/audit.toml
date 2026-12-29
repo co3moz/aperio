@@ -1,0 +1,19 @@
+# `cargo audit` configuration of Aperio Desktop, read when it is run from
+# `src-tauri/`. The workspace has one of its own at the root, and what is
+# ignored here is still a failure there.
+
+[advisories]
+ignore = [
+  # RUSTSEC-2026-0724, zbus: a message with an unknown header field cuts a
+  # program off from D-Bus. Fixed in 6.9.0, and nothing is fixed for the 5.x
+  # that three plugins of Tauri ask for (notification, opener and
+  # single-instance).
+  #
+  # It does not apply to what is shipped. D-Bus is Linux, the app is built for
+  # Windows and the Mac, and `cargo tree --target` finds no zbus for either:
+  # it is in the lockfile because a lockfile is written for every target.
+  #
+  # Revisit when those plugins take zbus 6, or before there is an app for
+  # Linux, at which point this stops being inapplicable.
+  "RUSTSEC-2026-0724",
+]

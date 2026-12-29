@@ -199,9 +199,11 @@ jobs:
       - name: Audit dependencies
         run: cargo audit
 
-      # A workspace and a lockfile of its own, and the client is in there.
+      # A workspace and a lockfile of its own, and the client is in there. Run
+      # from its folder, whose `.cargo/audit.toml` is about that app alone.
       - name: Audit the dependencies of Aperio Desktop
-        run: cargo audit --file aperio-desktop/src-tauri/Cargo.lock
+        working-directory: aperio-desktop/src-tauri
+        run: cargo audit
 
   deny:
     name: Licenses, Sources & Bans
