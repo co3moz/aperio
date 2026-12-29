@@ -1768,3 +1768,64 @@ async fn the_default_posture_answers_a_browser_and_a_script_in_their_own_way() {
     }
   }
 }
+
+/// A server at its default `access` with one service that says nothing about
+/// who may visit it, which is what most installations are made of.
+async fn default_posture_state(host: &str) -> Arc<AppState> {
+  let mut cfg = test_config();
+  cfg.default_access = crate::settings::DefaultAccess::Aperio;
+  let state = Arc::new(test_state_with(cfg));
+  state
+    .clients
+    .write()
+    .await
+    .insert("c1".to_string(), mock_client(Some(host), None));
+  state
+}
+
+/// A `.` or a `..` in the path does not switch the default posture off.
+///
+/// Such a path is answered before the rest of the gate is reached, and that
+/// early answer knew `deny` and `public` and not `aperio`, the default: a
+/// stranger was served whatever the service behind it had, by writing
+/// `/./page` instead of `/page`.
+#[tokio::test]
+async fn a_path_with_dots_does_not_step_around_the_default_posture() {
+  let state = default_posture_state("app.example.com").await;
+  let script = HeaderMap::new();
+  let mut browser = HeaderMap::new();
+  browser.insert("accept", HeaderValue::from_static("text/html"));
+  let session = admin_headers(&state).await;
+  let ask = async |headers: &HeaderMap, path: &str, host: &str| {
+    let uri: axum::http::Uri = path.parse().unwrap();
+    check_visitor_gate(&state, &axum::http::Method::GET, headers, &uri, Some(host)).await
+  };
+
+  for path in ["/./page", "/a/../page", "/a/%2e%2e/page", "/.."] {
+    for (what, headers, status) in [
+      ("a script", &script, StatusCode::UNAUTHORIZED),
+      ("a browser", &browser, StatusCode::FOUND),
+    ] {
+      match ask(headers, path, "app.example.com").await {
+        VisitorGate::Deny(resp) => assert_eq!(resp.status(), status, "{what} on {path}"),
+        VisitorGate::Allow(_) => panic!("{what} without a session was let in on {path}"),
+        VisitorGate::Undeclared(_) => panic!("{what} on {path}: a client serves this route"),
+      }
+    }
+    assert!(
+      matches!(
+        ask(&session, path, "app.example.com").await,
+        VisitorGate::Allow(Some(_))
+      ),
+      "a signed-in user reaches {path}, dots or not"
+    );
+    // Nothing serves this name. The answer is held, as it is for a plain
+    // path, so that a sleeping client can still wake and declare the route.
+    match ask(&script, path, "asleep.example.com").await {
+      VisitorGate::Undeclared(resp) => {
+        assert_eq!(resp.status(), StatusCode::GATEWAY_TIMEOUT, "{path}")
+      }
+      _ => panic!("{path} on a name nothing serves must be held as undeclared"),
+    }
+  }
+}

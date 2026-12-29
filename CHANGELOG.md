@@ -6,6 +6,10 @@ project follows semantic versioning per release tag.
 
 ## [0.14.8] - 2026-12-27
 
+### Security
+
+- **A path with a `.` or a `..` in it no longer steps around the server's default access.** From 0.14.0 to 0.14.7, on a server whose `access` is `aperio`, the default, a request for `/./page` reached a service that declares no `access` of its own without any sign-in, while `/page` asked for one. Browsers clean such a path before they send it, a script does not have to, and a WebSocket was let in the same way. Such a path gets the same answer as any other now: a signed-in user passes, everybody else is asked to sign in. A service that declares an `access` with a sign-in was not affected, and neither was a server whose `access` is written as a method or is `deny`. **Until you can upgrade, set the server's `access` to `{method: aperio}`**: it asks for the same sign-in and was never open, though it also asks on a hostname that nothing serves at that moment. On a service that is `access: public`, a path like this asks for a sign-in as well, since the service behind it may read it as a path that was not published.
+
 ### Added
 
 - **Aperio Desktop is in the Microsoft Store.** [Get it there](https://apps.microsoft.com/detail/9PHGPJ27J3FF) on Windows 10 (version 2004) or later: Microsoft signs that copy, so Windows does not ask before it runs, and the Store keeps it up to date. The installer stays with every release.

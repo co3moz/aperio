@@ -527,33 +527,10 @@ pub(crate) async fn check_visitor_gate(
       if state.config().sites.public_on_host(host) {
         return VisitorGate::Allow(None);
       }
-      // The closed posture is decided here too, not only in section 2 below.
-      // Section 2 is where it used to be checked and a traversal path returns
-      // before ever reaching it, so `deny` was the one posture a `.` in the
-      // path could switch off. It gives the same two answers section 2 gives,
-      // because a `..` in the path changes what the route covers and nothing
-      // about who is asking: this server's own signed-in users reach an
-      // undeclared route there and reach it here, and for everyone else the
-      // answer is held rather than returned, so a sleeping client still gets
-      // its chance to wake and declare the route. Until it did both, a
-      // traversal path was the one place where the same session meant a 504
-      // and where the posture had quietly switched cold start off.
-      if state.config().default_access == crate::settings::DefaultAccess::Deny {
-        if validate_session_for_visitor(state, headers, host).await {
-          return VisitorGate::Allow(session_identity(state, headers).await);
-        }
-        tracing::debug!(
-          "Nothing declares {} on {} open, the posture is closed, and the caller carries no Aperio session",
-          path,
-          host.unwrap_or("-")
-        );
-        return VisitorGate::Undeclared(gateway_timeout_response(
-          state,
-          host,
-          crate::proxy::NOT_PUBLISHED,
-        ));
-      }
-      return VisitorGate::Allow(None);
+      // Nothing declares this route, and that has one answer wherever it is
+      // found out: a `..` in the path changes what the route covers and
+      // nothing about who is asking.
+      return undeclared_gate(state, headers, uri, host, caller_ip, navigation).await;
     }
     if validate_session_for_visitor(state, headers, host).await {
       return VisitorGate::Allow(session_identity(state, headers).await);
@@ -667,13 +644,43 @@ pub(crate) async fn check_visitor_gate(
     return VisitorGate::Allow(None);
   }
   if !auth_configured {
-    if config.default_access == crate::settings::DefaultAccess::Aperio {
+    return undeclared_gate(state, headers, uri, host, caller_ip, navigation).await;
+  }
+  admit_by_policy(
+    state, policy, method, headers, uri, host, caller_ip, navigation, false,
+  )
+  .await
+}
+
+/// What a route that nothing declares answers, which is the server's `access`
+/// and nothing else.
+///
+/// **One function, because the question is asked in two places**: of a plain
+/// path once every gate has been looked for, and of a path with a `.` or a
+/// `..` in it before any of them is. It was written out in both, and the
+/// copies came apart each time a posture was added: `deny` could once be
+/// switched off by a dot in the path, and `aperio`, the default, could be
+/// from 0.14.0 on. The match has no arm for "anything else", so the next
+/// posture does not compile until it is answered here.
+async fn undeclared_gate(
+  state: &Arc<AppState>,
+  headers: &HeaderMap,
+  uri: &axum::http::Uri,
+  host: Option<&str>,
+  caller_ip: std::net::IpAddr,
+  navigation: bool,
+) -> VisitorGate {
+  let path = uri.path();
+  let posture = state.config().default_access;
+  match posture {
+    crate::settings::DefaultAccess::Allow => return VisitorGate::Allow(None),
+    crate::settings::DefaultAccess::Aperio => {
       if crate::auth::admin_session_reaches(state, headers, host).await {
         return VisitorGate::Allow(session_identity(state, headers).await);
       }
-      // Only gate routes that a live healthy client actually serves; unclaimed,
-      // dead, or waking (scale-to-zero / connect-to-declare) routes return
-      // `Undeclared(504)` so routing can wait or answer 504 cleanly.
+      // Only a route that a live client actually serves is refused. An
+      // unclaimed one, or one whose client is asleep or still arriving, is
+      // held below, so that routing can wait for it or answer 504 cleanly.
       if crate::routing::route_exists(state, path, host, Some(caller_ip)).await {
         let aperio_only = crate::visitor_auth::Policy::compile(&aperio_config::AuthSetting::One(
           Box::new(aperio_config::AuthMethodSpec {
@@ -688,22 +695,13 @@ pub(crate) async fn check_visitor_gate(
           &uri.to_string(),
         ));
       }
-      return VisitorGate::Undeclared(gateway_timeout_response(
-        state,
-        host,
-        crate::proxy::NOT_PUBLISHED,
-      ));
     }
-    // Nothing gates this route for third parties. Under the default posture
-    // that has always meant "serve it"; under `deny` it means the route was
-    // never declared reachable *by the public*, which is a narrower statement
-    // than it used to make here.
-    if config.default_access == crate::settings::DefaultAccess::Deny {
-      // Undeclared means not published, not unreachable. `auth:` on a service
-      // is the door for third parties, people who hold no Aperio credential,
-      // so its absence says nothing about whether this server's own users may
-      // look. They may: the same session check the configured-gate branch
-      // below makes, with the same organization fence, so one identity does
+    crate::settings::DefaultAccess::Deny => {
+      // Undeclared means not published, not unreachable. `access:` on a
+      // service is the door for third parties, people who hold no Aperio
+      // credential, so its absence says nothing about whether this server's
+      // own users may look. They may: the same session check a configured
+      // gate makes, with the same organization fence, so one identity does
       // not mean two things depending on whether a server password happens to
       // be set. Without this the operator holding the master token got the
       // same opaque 504 as a stranger, on their own route, which is how a
@@ -711,26 +709,24 @@ pub(crate) async fn check_visitor_gate(
       if validate_session_for_visitor(state, headers, host).await {
         return VisitorGate::Allow(session_identity(state, headers).await);
       }
-      // For everyone else the posture holds, and the answer is the one an
-      // unclaimed hostname already gives, so the existence of something here
-      // does not leak to a caller who was never going to be let in.
-      tracing::debug!(
-        "Nothing declares {} on {} open, the posture is closed, and the caller carries no Aperio session",
-        path,
-        host.unwrap_or("-")
-      );
-      return VisitorGate::Undeclared(gateway_timeout_response(
-        state,
-        host,
-        crate::proxy::NOT_PUBLISHED,
-      ));
     }
-    return VisitorGate::Allow(None);
   }
-  admit_by_policy(
-    state, policy, method, headers, uri, host, caller_ip, navigation, false,
-  )
-  .await
+  // For everyone else the answer is the one an unclaimed hostname already
+  // gives, so the existence of something here does not leak to a caller who
+  // was never going to be let in. It is held rather than returned as a
+  // refusal, so a sleeping client still gets its chance to wake and declare
+  // the route.
+  tracing::debug!(
+    "Nothing declares {} on {} open (the server's `access` is {:?}), and the caller carries no Aperio session",
+    path,
+    host.unwrap_or("-"),
+    posture
+  );
+  VisitorGate::Undeclared(gateway_timeout_response(
+    state,
+    host,
+    crate::proxy::NOT_PUBLISHED,
+  ))
 }
 
 /// Lets a visitor through a gate the operator wrote, the server's own
