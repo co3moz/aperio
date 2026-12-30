@@ -94,6 +94,7 @@ export const ja: Record<string, string> = {
   'Create API token': 'API Token を作成',
   'Create Token': 'Token を作成',
   'Create link': 'リンクを作成',
+  Open: '開く',
   'Creates a dynamic tunnel token with a restricted scope.':
     '制限されたスコープを持つ動的トンネル Token を作成します。',
   DOWN: '停止',

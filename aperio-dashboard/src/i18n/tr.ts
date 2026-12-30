@@ -96,6 +96,7 @@ export const tr: Record<string, string> = {
   'Create API token': "API token'ı oluştur",
   'Create Token': 'Token Oluştur',
   'Create link': 'Bağlantı oluştur',
+  Open: 'Aç',
   'Creates a dynamic tunnel token with a restricted scope.':
     'Kısıtlı kapsamlı dinamik bir tünel token\'ı oluşturur.',
   DOWN: 'KAPALI',
