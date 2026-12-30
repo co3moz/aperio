@@ -60,6 +60,8 @@ aperio-client api share --hostname app.example.com --path /docs --expire 1d
 
 Share links are stateless (cannot be revoked individually; rotate `APERIO_SERVER_TOKEN` to invalidate all). Keep `--path` narrow and expiries short. Under `access: deny`, a link opens only a service that declares an `access` of its own: one that declares nothing is not published.
 
+A link is made for a hostname of the organization you are in. From `master` you can also make one for any organization where you are an operator or admin, which the server admin is everywhere, without switching to it first. It is recorded in that organization's audit log.
+
 ## Part 2: Tunnel Tokens
 
 ![The API Tokens page: scoped credentials with their permissions, limits and expiry](images/dashboard-tokens.png)

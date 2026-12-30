@@ -467,6 +467,141 @@ async fn share_create_refuses_a_hostname_another_organization_serves() {
   assert_eq!(resp.status(), StatusCode::OK);
 }
 
+/// Asks for a link to `hostname` and answers with the status.
+async fn mint(
+  state: &std::sync::Arc<AppState>,
+  headers: &axum::http::HeaderMap,
+  hostname: &str,
+) -> StatusCode {
+  share_create_handler(
+    State(state.clone()),
+    ConnectInfo(test_peer()),
+    headers.clone(),
+    Json(ShareCreateRequest {
+      hostname: hostname.to_string(),
+      path: None,
+      ttl_seconds: None,
+    }),
+  )
+  .await
+  .status()
+}
+
+/// A named user holding `grants`, signed in and acting in master.
+async fn user_in_master(
+  state: &AppState,
+  name: &str,
+  grants: Vec<crate::store::grants::Grant>,
+) -> axum::http::HeaderMap {
+  state
+    .users
+    .lock()
+    .await
+    .create_with_grants(name, "correct horse battery", None, grants)
+    .unwrap();
+  let token = seed_session(state, crate::store::users::Role::Viewer, Some(name), None).await;
+  cookie_headers(&token)
+}
+
+/// The organization the last `share_created` was filed under.
+async fn filed_under(state: &AppState) -> Option<String> {
+  let audit = state.audit.lock().await;
+  audit
+    .recent()
+    .into_iter()
+    .rfind(|e| e.event == "share_created")
+    .expect("a share_created record")
+    .org_id
+}
+
+#[tokio::test]
+async fn share_create_from_master_reaches_the_organizations_the_caller_could_switch_to() {
+  // The server admin could always switch into the organization and mint the
+  // same link there, so refusing it from master protected nothing.
+  let (state, _) = state_with_fenced_org(&["x.com", "*.x.com"]).await;
+  let (acme, beta) = {
+    let mut orgs = state.org_store.lock().await;
+    let beta = orgs.create("beta", Vec::new(), None).unwrap().id;
+    let acme = orgs.list().iter().find(|o| o.name == "acme").unwrap();
+    (acme.id.clone(), beta)
+  };
+  let mut client = mock_client(Some("app.example.com"), None);
+  client.perms.org_id = Some(beta.clone());
+  state
+    .clients
+    .write()
+    .await
+    .insert("beta-conn".to_string(), client);
+  let headers = admin_headers(&state).await;
+
+  // By its fence, with no client up.
+  assert_eq!(mint(&state, &headers, "app.x.com").await, StatusCode::OK);
+  assert_eq!(filed_under(&state).await, Some(acme));
+  // By a client that serves the name, for an organization with no fence.
+  assert_eq!(
+    mint(&state, &headers, "app.example.com").await,
+    StatusCode::OK
+  );
+  assert_eq!(filed_under(&state).await, Some(beta));
+  // And master's own names as before.
+  assert_eq!(
+    mint(&state, &headers, "own.example.org").await,
+    StatusCode::OK
+  );
+  assert_eq!(filed_under(&state).await, None);
+}
+
+#[tokio::test]
+async fn share_create_from_master_needs_the_role_in_that_organization() {
+  use crate::store::grants::{Grant, GrantOrg};
+  use crate::store::users::Role;
+
+  let (state, _) = state_with_fenced_org(&["*.x.com"]).await;
+  let acme = state.org_store.lock().await.list()[0].id.clone();
+  let in_acme = |role| Grant::new(GrantOrg::Child(acme.clone()), role);
+  let in_master = || Grant::new(GrantOrg::Master, Role::Admin);
+
+  // Master's admin is an organization's admin like any other: it cannot
+  // switch into a tenant, so it hands out nothing of the tenant's.
+  let headers = user_in_master(&state, "ann", vec![in_master()]).await;
+  assert_eq!(
+    mint(&state, &headers, "app.x.com").await,
+    StatusCode::FORBIDDEN
+  );
+  let headers = user_in_master(&state, "bob", vec![in_master(), in_acme(Role::Viewer)]).await;
+  assert_eq!(
+    mint(&state, &headers, "app.x.com").await,
+    StatusCode::FORBIDDEN
+  );
+  let headers = user_in_master(&state, "cem", vec![in_master(), in_acme(Role::Operator)]).await;
+  assert_eq!(mint(&state, &headers, "app.x.com").await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn share_create_from_master_needs_every_claim_on_the_name() {
+  // Master is never fenced, so its own client may serve a name inside a
+  // tenant's fence. Neither side may share it alone; who holds both may.
+  use crate::store::grants::{Grant, GrantOrg};
+  use crate::store::users::Role;
+
+  let (state, _) = state_with_fenced_org(&["*.x.com"]).await;
+  state.clients.write().await.insert(
+    "master-conn".to_string(),
+    mock_client(Some("app.x.com"), None),
+  );
+
+  let master_only = vec![Grant::new(GrantOrg::Master, Role::Admin)];
+  let headers = user_in_master(&state, "ann", master_only).await;
+  assert_eq!(
+    mint(&state, &headers, "app.x.com").await,
+    StatusCode::FORBIDDEN
+  );
+
+  let headers = admin_headers(&state).await;
+  assert_eq!(mint(&state, &headers, "app.x.com").await, StatusCode::OK);
+  assert_eq!(filed_under(&state).await, None, "the one that serves it");
+}
+
 #[test]
 pub(crate) fn test_share_token_roundtrip() {
   let key = share_signing_key("master-token");

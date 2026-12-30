@@ -4,6 +4,12 @@ All notable changes to Aperio are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows semantic versioning per release tag.
 
+## [Unreleased]
+
+### Changed
+
+- **A share link can be made from the master organization for a hostname of any organization you could switch to.** It was refused with "that hostname is not served by your organization" until you switched there, which protected nothing. You need to be an operator or admin of the organization the hostname belongs to, as the server admin is of all of them; a role in master alone still reaches no other organization. The link is recorded in the audit log of the organization whose hostname it opens, and its webhooks get the event.
+
 ## [0.14.8] - 2026-12-29
 
 ### Security
