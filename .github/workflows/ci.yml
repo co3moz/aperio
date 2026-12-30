@@ -200,7 +200,8 @@ jobs:
         run: cargo audit
 
       # A workspace and a lockfile of its own, and the client is in there. Run
-      # from its folder, whose `.cargo/audit.toml` is about that app alone.
+      # from its folder, so that what the workspace's `.cargo/audit.toml`
+      # ignores for the server is still a failure here.
       - name: Audit the dependencies of Aperio Desktop
         working-directory: aperio-desktop/src-tauri
         run: cargo audit
