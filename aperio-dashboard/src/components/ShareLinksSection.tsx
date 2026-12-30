@@ -1,7 +1,7 @@
-import { Link2Icon } from 'lucide-react'
+import { ExternalLinkIcon, Link2Icon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { CopyButton, SectionHeader } from './shared'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
@@ -126,6 +126,14 @@ export function ShareLinksSection() {
             <div className="flex flex-wrap items-center gap-2 rounded-3xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
               <code className="min-w-0 break-all font-mono text-sm">{result.url}</code>
               <CopyButton value={result.url} />
+              <a
+                href={result.url}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: 'outline', size: 'xs' })}
+              >
+                <ExternalLinkIcon /> {t('Open')}
+              </a>
               <span className="text-xs text-muted-foreground">
                 {result.expires_at
                   ? t('valid until {date}', { date: formatDateTime(result.expires_at * 1000, lang) })

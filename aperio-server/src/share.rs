@@ -7,6 +7,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tracing::info;
@@ -64,22 +65,18 @@ pub(crate) async fn share_create_handler(
     }
   };
 
-  // Isolation: a share link may only be minted for a hostname the caller's own
-  // organization serves, so one org cannot hand out access to another's site.
-  // The link is redeemed by hostname and path alone, so this gate is the
-  // whole of it, and it asks who serves the name rather than only whose
-  // fence covers it.
-  let org = crate::auth::effective_org(&state, &headers).await;
-  if !state
-    .org_may_act_on_hostname(org.as_deref(), &hostname)
-    .await
-  {
+  // Isolation: a share link may only be minted for a hostname that is the
+  // caller's to share, so one organization cannot hand out access to
+  // another's site. The link is redeemed by hostname and path alone, so this
+  // gate is the whole of it, and it asks who serves the name rather than only
+  // whose fence covers it.
+  let Some(org) = org_to_share_for(&state, &headers, &hostname).await else {
     return (
       StatusCode::FORBIDDEN,
       "that hostname is not served by your organization",
     )
       .into_response();
-  }
+  };
   let path = match payload
     .path
     .as_deref()
@@ -129,11 +126,16 @@ pub(crate) async fn share_create_handler(
     "Share link created: id={} host={} path={:?} expires_at={:?}",
     claims.id, hostname, path, claims.exp
   );
+  // Filed under the organization whose hostname it is, which from master is
+  // not the one the caller is acting in: the tenant's own trail has to say
+  // that somebody was let into its site.
+  let actor = state.session_actor(&headers).await;
   state
-    .audit_session(
+    .audit_in(
       "share_created",
-      &headers,
+      &actor,
       &actor_ip,
+      org.clone(),
       &format!(
         "id={} hostname={} path={:?} expires_at={:?}",
         claims.id, hostname, path, claims.exp
@@ -144,7 +146,7 @@ pub(crate) async fn share_create_handler(
     .emit_event_in(
       "share_created",
       serde_json::json!({"id": claims.id, "hostname": hostname, "path": path, "expires_at": claims.exp}),
-      org.clone(),
+      org,
     )
     .await;
 
@@ -158,6 +160,64 @@ pub(crate) async fn share_create_handler(
     })),
   )
     .into_response()
+}
+
+/// The organization a link to `hostname` is minted for (`Some(None)` =
+/// master), or `None` when the name is not the caller's to share.
+///
+/// Whoever acts inside a tenant shares that tenant's names and no others.
+/// From master it is also every name the caller could share by switching
+/// first: refusing until they did protected nothing, since the switch is
+/// theirs to make. That is why the question is the role held in each
+/// organization that has a claim on the name, by its fence or by serving it,
+/// and not whether the caller is in master: a role in master alone reaches no
+/// tenant, and is refused as it always was.
+async fn org_to_share_for(
+  state: &AppState,
+  headers: &HeaderMap,
+  hostname: &str,
+) -> Option<Option<String>> {
+  use crate::store::orgs::hostname_in_org_allowlist;
+  use crate::store::users::Role;
+
+  let caller = crate::auth::resolve_caller(state, headers).await;
+  let acting = caller.as_ref().and_then(|c| c.effective_org());
+  if state
+    .org_may_act_on_hostname(acting.as_deref(), hostname)
+    .await
+  {
+    return Some(acting);
+  }
+  if acting.is_some() {
+    return None;
+  }
+  let caller = caller?;
+
+  // A name can have two claims on it: master is never fenced, so a client of
+  // its own may be serving one inside a tenant's fence. Sharing it takes the
+  // role in both, and it is filed under the one that serves it.
+  let serving: BTreeSet<Option<String>> = state
+    .clients
+    .read()
+    .await
+    .values()
+    .filter(|c| c.effective_hostnames().iter().any(|h| *h == hostname))
+    .map(|c| c.perms.org_id.clone())
+    .collect();
+  let fenced: BTreeSet<Option<String>> = state
+    .org_store
+    .lock()
+    .await
+    .list()
+    .iter()
+    .filter(|o| !o.hostnames.is_empty() && hostname_in_org_allowlist(hostname, &o.hostnames))
+    .map(|o| Some(o.id.clone()))
+    .collect();
+  let holds = |org: &Option<String>| caller.role_in(org.as_deref()) >= Some(Role::Operator);
+  if !serving.iter().chain(&fenced).all(holds) {
+    return None;
+  }
+  serving.into_iter().chain(fenced).next()
 }
 
 // --- Share links: signed, expiring, hostname/path-scoped access tokens ---

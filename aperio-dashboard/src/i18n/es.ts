@@ -96,6 +96,7 @@ export const es: Record<string, string> = {
   'Create API token': 'Crear token de API',
   'Create Token': 'Crear token',
   'Create link': 'Crear enlace',
+  Open: 'Abrir',
   'Creates a dynamic tunnel token with a restricted scope.':
     'Crea un token de túnel dinámico con alcance restringido.',
   DOWN: 'CAÍDO',

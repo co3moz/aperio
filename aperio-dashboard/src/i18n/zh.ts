@@ -94,6 +94,7 @@ export const zh: Record<string, string> = {
   'Create API token': '创建 API Token',
   'Create Token': '创建 Token',
   'Create link': '创建链接',
+  Open: '打开',
   'Creates a dynamic tunnel token with a restricted scope.': '创建具有受限范围的动态隧道 Token。',
   DOWN: '离线',
   'Daily traffic quota (MB, 0 = no quota, empty = keep)': '每日流量配额（MB，0 = 无配额，留空 = 保持）',
