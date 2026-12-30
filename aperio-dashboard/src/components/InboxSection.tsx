@@ -112,7 +112,12 @@ export function InboxSection() {
 
   return (
     <section className="flex flex-col gap-3">
-      <SectionHeader title={t('Webhook Inbox')}>
+      <SectionHeader
+        title={t('Webhook Inbox')}
+        description={t(
+          'Services with webhook_inbox: true get every inbound POST persisted here, browse the payloads and re-fire any event to the connected client.',
+        )}
+      >
         <Freshness updatedAt={updatedAt} onRefresh={reload} />
         <AlertDialog>
           <AlertDialogTrigger
@@ -139,12 +144,6 @@ export function InboxSection() {
           </AlertDialogContent>
         </AlertDialog>
       </SectionHeader>
-
-      <p className="max-w-3xl text-sm text-muted-foreground">
-        {t(
-          'Services with webhook_inbox: true get every inbound POST persisted here, browse the payloads and re-fire any event to the connected client.',
-        )}
-      </p>
 
       <RecordList>
         {entries === null ? (

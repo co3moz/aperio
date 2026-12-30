@@ -13,6 +13,7 @@ project follows semantic versioning per release tag.
 ### Changed
 
 - **A share link can be made from the master organization for a hostname of any organization you could switch to.** It was refused with "that hostname is not served by your organization" until you switched there, which protected nothing. You need to be an operator or admin of the organization the hostname belongs to, as the server admin is of all of them; a role in master alone still reaches no other organization. The link is recorded in the audit log of the organization whose hostname it opens, and its webhooks get the event.
+- **The long description of a dashboard page waits behind its info button.** It opened by itself on every page until you closed it there once, and again in every other browser. Now it is closed until you press the button beside the title, and a description of one sentence still stands under the title.
 
 ## [0.14.8] - 2026-12-29
 

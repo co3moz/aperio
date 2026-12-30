@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { useI18n } from '@/i18n'
-import { ABOUT_FOLD_CHARS, aboutClosed, rememberAbout } from '@/lib/about'
 import { highlight } from '@/lib/highlight'
 import { cn } from '@/lib/utils'
 
@@ -97,6 +96,10 @@ export function CopyButton({
   )
 }
 
+/** The descriptions long enough to fold away; a sentence stays under the
+ *  title. */
+const ABOUT_FOLD_CHARS = 140
+
 /** Section heading with an optional action area on the right. */
 export function SectionHeader({
   title,
@@ -108,18 +111,11 @@ export function SectionHeader({
   children?: ReactNode
 }) {
   const { t } = useI18n()
-  // A sentence stays under the title. A paragraph is the page's "about":
-  // useful the first time, noise the fiftieth, and in the way of the table
-  // it explains, so it folds behind the title's info button and stays
-  // folded once the reader closed it (planned_features #161).
+  // A sentence stays under the title. A paragraph is the page's "about", and
+  // in the way of the table it explains, so it waits behind the title's info
+  // button until somebody asks for it (planned_features #161).
   const folds = !!description && description.length > ABOUT_FOLD_CHARS
-  const [open, setOpen] = useState(() => !folds || !aboutClosed(title))
-  const toggle = () => {
-    setOpen((was) => {
-      rememberAbout(title, was)
-      return !was
-    })
-  }
+  const [open, setOpen] = useState(false)
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -128,7 +124,7 @@ export function SectionHeader({
           {folds && (
             <button
               type="button"
-              onClick={toggle}
+              onClick={() => setOpen((was) => !was)}
               aria-expanded={open}
               aria-label={t('About this page')}
               title={t('About this page')}
